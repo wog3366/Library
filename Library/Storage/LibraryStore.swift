@@ -1,0 +1,363 @@
+import Foundation
+import Observation
+import SwiftData
+
+struct FolderSummary: Identifiable, Hashable {
+    let id: UUID
+    let name: String
+    let createdAt: Date
+    let lastAddedAt: Date?
+    let isInbox: Bool
+    let count: Int
+    let cover: PhotoRef?
+    let photoSort: PhotoSort
+}
+
+struct PresetSummary: Identifiable, Hashable {
+    let id: UUID
+    let name: String
+    let folderIDs: [UUID]
+    let shuffle: Bool
+}
+
+struct ImportProgress: Equatable {
+    var done: Int
+    var total: Int
+}
+
+struct AppAlert: Identifiable, Equatable {
+    let id = UUID()
+    let title: String
+    let message: String
+}
+
+enum LibraryError: LocalizedError {
+    case unreadableImage
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadableImage: return "画像として読み込めませんでした。"
+        }
+    }
+}
+
+/// The single owner of the database. Views read value snapshots (`FolderSummary`, `PhotoRef`)
+/// and call the mutating methods here; `version` changes after every successful change.
+@MainActor
+@Observable
+final class LibraryStore {
+    static let inboxName = "未分類"
+    static let maxNameLength = 60
+
+    let container: ModelContainer
+    private(set) var version = 0
+    private(set) var folders: [FolderSummary] = []
+    private(set) var presets: [PresetSummary] = []
+    var importProgress: ImportProgress?
+    var alert: AppAlert?
+    @ObservationIgnored private var isImportingInbox = false
+
+    private var context: ModelContext { container.mainContext }
+
+    init(container: ModelContainer) {
+        self.container = container
+        ensureInboxFolder()
+        reload()
+    }
+
+    static func open() throws -> LibraryStore {
+        try LibraryPaths.prepare()
+        let schema = Schema([Folder.self, Photo.self, SlideshowPreset.self])
+        let configuration = ModelConfiguration(schema: schema, url: LibraryPaths.store, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [configuration])
+        return LibraryStore(container: container)
+    }
+
+    var inboxFolderID: UUID? { folders.first(where: \.isInbox)?.id }
+
+    func folder(id: UUID) -> FolderSummary? { folders.first { $0.id == id } }
+
+    // MARK: - Reading
+
+    func reload() {
+        reloadFolders()
+        reloadPresets()
+        version &+= 1
+    }
+
+    private func reloadFolders() {
+        let all = (try? context.fetch(FetchDescriptor<Folder>(sortBy: [SortDescriptor(\Folder.createdAt)]))) ?? []
+        folders = all.map { folder in
+            let id = folder.id
+            let sort = PhotoSort(rawValue: folder.photoSortRaw) ?? .addedNewest
+            let count = (try? context.fetchCount(FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }))) ?? 0
+            var coverDescriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }, sortBy: sort.descriptors)
+            coverDescriptor.fetchLimit = 1
+            let cover = (try? context.fetch(coverDescriptor))?.first.map { PhotoRef($0) }
+            return FolderSummary(id: id, name: folder.name, createdAt: folder.createdAt,
+                                 lastAddedAt: folder.lastAddedAt, isInbox: folder.isSystemInbox,
+                                 count: count, cover: cover, photoSort: sort)
+        }
+    }
+
+    private func reloadPresets() {
+        let all = (try? context.fetch(FetchDescriptor<SlideshowPreset>(sortBy: [SortDescriptor(\SlideshowPreset.createdAt)]))) ?? []
+        presets = all.map { PresetSummary(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle) }
+    }
+
+    /// Photos of one folder in the folder's chosen order.
+    func photos(in folderID: UUID) -> [PhotoRef] {
+        let sort = folder(id: folderID)?.photoSort ?? .addedNewest
+        let descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == folderID }, sortBy: sort.descriptors)
+        return ((try? context.fetch(descriptor)) ?? []).map { PhotoRef($0) }
+    }
+
+    /// Photos of several folders, folder by folder (used by custom slideshows).
+    func photos(inFolders folderIDs: [UUID]) -> [PhotoRef] {
+        var seen = Set<UUID>()
+        return folderIDs.filter { seen.insert($0).inserted }.flatMap { photos(in: $0) }
+    }
+
+    func editRecipe(for photoID: UUID) -> EditRecipe? {
+        guard let data = photoModel(photoID)?.editRecipe else { return nil }
+        return try? JSONDecoder().decode(EditRecipe.self, from: data)
+    }
+
+    // MARK: - Folders
+
+    @discardableResult
+    func createFolder(named rawName: String) -> UUID? {
+        let name = Self.cleanName(rawName)
+        guard !name.isEmpty else { return nil }
+        let folder = Folder(name: name)
+        context.insert(folder)
+        commit()
+        return folder.id
+    }
+
+    func renameFolder(_ id: UUID, to rawName: String) {
+        let name = Self.cleanName(rawName)
+        guard !name.isEmpty, let folder = folderModel(id), !folder.isSystemInbox else { return }
+        folder.name = name
+        commit()
+    }
+
+    func setPhotoSort(_ sort: PhotoSort, for folderID: UUID) {
+        guard let folder = folderModel(folderID) else { return }
+        folder.photoSortRaw = sort.rawValue
+        commit()
+    }
+
+    /// Deletes a folder, its photos and their files. "未分類" cannot be deleted.
+    func deleteFolder(_ id: UUID) {
+        guard let folder = folderModel(id), !folder.isSystemInbox else { return }
+        let photos = (try? context.fetch(FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }))) ?? []
+        let files = photos.map { RemovedFile($0) }
+        photos.forEach { context.delete($0) }
+        context.delete(folder)
+        let presetModels = (try? context.fetch(FetchDescriptor<SlideshowPreset>())) ?? []
+        for preset in presetModels where preset.folderIDs.contains(id) {
+            preset.folderIDs.removeAll { $0 == id }
+        }
+        if save() { Self.removeFiles(files) }
+        reload()
+    }
+
+    // MARK: - Photos
+
+    func addPhotos(_ items: [PhotoFiles.Stored], to folderID: UUID, addedAt start: Date = .now) {
+        guard !items.isEmpty else { return }
+        guard let target = folderModel(folderID) ?? inboxFolderModel() else { return }
+        for (offset, item) in items.enumerated() {
+            let added = item.addedAt ?? start.addingTimeInterval(Double(offset) * 0.001)
+            context.insert(Photo(folderID: target.id, fileName: item.fileName, addedAt: added,
+                                 takenAt: item.info.captureDate ?? added,
+                                 pixelWidth: item.info.pixelWidth, pixelHeight: item.info.pixelHeight,
+                                 fileSize: item.fileSize))
+        }
+        target.lastAddedAt = .now
+        commit()
+    }
+
+    func deletePhotos(_ ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        let models = photoModels(ids)
+        let files = models.map { RemovedFile($0) }
+        models.forEach { context.delete($0) }
+        if save() { Self.removeFiles(files) }
+        reload()
+    }
+
+    func movePhotos(_ ids: Set<UUID>, to folderID: UUID) {
+        guard !ids.isEmpty, let target = folderModel(folderID) else { return }
+        for photo in photoModels(ids) { photo.folderID = target.id }
+        target.lastAddedAt = .now
+        commit()
+    }
+
+    /// Records a rendered edit (or, with `renderedFileName == nil`, a return to the original).
+    func applyEdit(photoID: UUID, renderedFileName: String?, recipe: EditRecipe?, pixelWidth: Int, pixelHeight: Int) {
+        guard let photo = photoModel(photoID) else {
+            if let renderedFileName { try? FileManager.default.removeItem(at: PhotoFiles.editedURL(renderedFileName)) }
+            return
+        }
+        let previousEdited = photo.editedFileName
+        let previousRevision = photo.revision
+        photo.editedFileName = renderedFileName
+        photo.editRecipe = recipe.flatMap { try? JSONEncoder().encode($0) }
+        photo.pixelWidth = pixelWidth
+        photo.pixelHeight = pixelHeight
+        photo.revision = previousRevision + 1
+        if save() {
+            if let previousEdited, previousEdited != renderedFileName {
+                try? FileManager.default.removeItem(at: PhotoFiles.editedURL(previousEdited))
+            }
+            ImagePipeline.shared.removeDiskThumbnails(for: photoID, upToRevision: previousRevision)
+        } else if let renderedFileName {
+            try? FileManager.default.removeItem(at: PhotoFiles.editedURL(renderedFileName))
+        }
+        reload()
+    }
+
+    // MARK: - Slideshows
+
+    func createPreset(name rawName: String, folderIDs: [UUID], shuffle: Bool) {
+        let name = Self.cleanName(rawName)
+        guard !name.isEmpty, !folderIDs.isEmpty else { return }
+        context.insert(SlideshowPreset(name: name, folderIDs: folderIDs, shuffle: shuffle))
+        commit()
+    }
+
+    func updatePreset(_ id: UUID, name rawName: String, folderIDs: [UUID], shuffle: Bool) {
+        let name = Self.cleanName(rawName)
+        guard !name.isEmpty, !folderIDs.isEmpty, let preset = presetModel(id) else { return }
+        preset.name = name
+        preset.folderIDs = folderIDs
+        preset.shuffle = shuffle
+        commit()
+    }
+
+    func deletePreset(_ id: UUID) {
+        guard let preset = presetModel(id) else { return }
+        context.delete(preset)
+        commit()
+    }
+
+    // MARK: - Shared inbox
+
+    /// Moves images saved by the share extension into "未分類".
+    func importSharedInbox() {
+        guard !isImportingInbox, SharedInbox.directoryURL != nil else { return }
+        isImportingInbox = true
+        Task {
+            let stored = await Task.detached(priority: .userInitiated) { () -> [PhotoFiles.Stored] in
+                SharedInbox.removeStaleTemporaryFiles()
+                return SharedInbox.pendingFiles().compactMap { url in
+                    let created = SharedInbox.creationDate(of: url)
+                    do {
+                        var item = try PhotoFiles.adopt(url, move: true)
+                        item.addedAt = created == .distantPast ? nil : created
+                        return item
+                    } catch LibraryError.unreadableImage {
+                        try? FileManager.default.removeItem(at: url)
+                        return nil
+                    } catch {
+                        return nil
+                    }
+                }
+            }.value
+            if !stored.isEmpty, let inbox = inboxFolderID {
+                addPhotos(stored, to: inbox)
+            }
+            isImportingInbox = false
+        }
+    }
+
+    // MARK: - Helpers
+
+    private struct RemovedFile: Sendable {
+        let id: UUID
+        let name: String
+        let edited: String?
+        let revision: Int
+
+        init(_ photo: Photo) {
+            id = photo.id
+            name = photo.fileName
+            edited = photo.editedFileName
+            revision = photo.revision
+        }
+    }
+
+    /// Deletes photo files and their thumbnails in the background once the records are gone.
+    private static func removeFiles(_ files: [RemovedFile]) {
+        guard !files.isEmpty else { return }
+        Task.detached(priority: .utility) {
+            for file in files {
+                PhotoFiles.remove(fileName: file.name, editedFileName: file.edited)
+                ImagePipeline.shared.removeDiskThumbnails(for: file.id, upToRevision: file.revision)
+            }
+        }
+    }
+
+    static func cleanName(_ raw: String) -> String {
+        let visible = String(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
+        let trimmed = visible.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String(trimmed.prefix(maxNameLength))
+    }
+
+    private func ensureInboxFolder() {
+        let descriptor = FetchDescriptor<Folder>(predicate: #Predicate<Folder> { $0.isSystemInbox == true })
+        guard ((try? context.fetchCount(descriptor)) ?? 0) == 0 else { return }
+        context.insert(Folder(name: Self.inboxName, isSystemInbox: true))
+        try? context.save()
+    }
+
+    private func folderModel(_ id: UUID) -> Folder? {
+        var descriptor = FetchDescriptor<Folder>(predicate: #Predicate<Folder> { $0.id == id })
+        descriptor.fetchLimit = 1
+        return (try? context.fetch(descriptor))?.first
+    }
+
+    private func inboxFolderModel() -> Folder? {
+        var descriptor = FetchDescriptor<Folder>(predicate: #Predicate<Folder> { $0.isSystemInbox == true })
+        descriptor.fetchLimit = 1
+        return (try? context.fetch(descriptor))?.first
+    }
+
+    private func photoModel(_ id: UUID) -> Photo? {
+        var descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.id == id })
+        descriptor.fetchLimit = 1
+        return (try? context.fetch(descriptor))?.first
+    }
+
+    private func photoModels(_ ids: Set<UUID>) -> [Photo] {
+        let list = Array(ids)
+        let descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { list.contains($0.id) })
+        return (try? context.fetch(descriptor)) ?? []
+    }
+
+    private func presetModel(_ id: UUID) -> SlideshowPreset? {
+        var descriptor = FetchDescriptor<SlideshowPreset>(predicate: #Predicate<SlideshowPreset> { $0.id == id })
+        descriptor.fetchLimit = 1
+        return (try? context.fetch(descriptor))?.first
+    }
+
+    /// Saves, or rolls back and reports the error. Returns whether the change was kept.
+    @discardableResult
+    private func save() -> Bool {
+        do {
+            try context.save()
+            return true
+        } catch {
+            context.rollback()
+            alert = AppAlert(title: "保存できませんでした", message: error.localizedDescription)
+            return false
+        }
+    }
+
+    private func commit() {
+        save()
+        reload()
+    }
+}

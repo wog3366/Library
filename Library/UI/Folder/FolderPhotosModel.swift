@@ -1,0 +1,95 @@
+import Observation
+import SwiftUI
+
+/// Photos of one open folder plus the grid geometry the viewer needs for its zoom transition.
+@MainActor
+@Observable
+final class FolderPhotosModel {
+    static let spacing: CGFloat = 2
+
+    let folderID: UUID
+    private(set) var photos: [PhotoRef] = []
+    private(set) var version = 0
+    @ObservationIgnored private var indexByID: [UUID: Int] = [:]
+    /// Global frame of the grid content and of the scroll view; updated while scrolling, so
+    /// they are not observed (reading them never re-renders a view).
+    @ObservationIgnored var gridFrame: CGRect = .zero
+    @ObservationIgnored var viewportFrame: CGRect = .zero
+    @ObservationIgnored var columns = 4
+
+    init(folderID: UUID) {
+        self.folderID = folderID
+    }
+
+    func reload(from library: LibraryStore) {
+        let fresh = library.photos(in: folderID)
+        guard fresh != photos else { return }
+        photos = fresh
+        indexByID = Dictionary(fresh.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        version &+= 1
+    }
+
+    func index(of id: UUID) -> Int? { indexByID[id] }
+
+    func photo(id: UUID) -> PhotoRef? {
+        indexByID[id].map { photos[$0] }
+    }
+
+    var metrics: GridMetrics {
+        GridMetrics(columns: columns, spacing: Self.spacing, width: gridFrame.width)
+    }
+
+    /// Where the photo's cell is on screen (global coordinates), even if it is scrolled away.
+    func cellFrame(for id: UUID) -> CGRect? {
+        guard let index = indexByID[id], gridFrame.width > 0 else { return nil }
+        return metrics.frame(at: index, origin: gridFrame.origin)
+    }
+
+    func photoID(atGlobal point: CGPoint) -> UUID? {
+        guard let index = metrics.index(at: point, origin: gridFrame.origin, count: photos.count) else { return nil }
+        return photos[index].id
+    }
+
+    /// True when the cell is on screen and not hidden under the navigation or bottom bar.
+    func isComfortablyVisible(_ id: UUID) -> Bool {
+        guard let frame = cellFrame(for: id), viewportFrame.height > 0 else { return false }
+        let safe = CGRect(x: viewportFrame.minX, y: viewportFrame.minY + 110,
+                          width: viewportFrame.width, height: max(0, viewportFrame.height - 220))
+        return safe.contains(CGPoint(x: frame.midX, y: frame.midY))
+    }
+}
+
+/// A square thumbnail that shows the cached image immediately and loads a sharper one if needed.
+struct PhotoThumbnailView: View {
+    let ref: PhotoRef
+    let pixelSide: Int
+    @State private var image: UIImage?
+
+    init(ref: PhotoRef, pixelSide: Int) {
+        self.ref = ref
+        self.pixelSide = pixelSide
+        _image = State(initialValue: ImagePipeline.shared.cachedThumbnail(for: ref, pixelSide: pixelSide)
+                       ?? ImagePipeline.shared.bestCachedImage(for: ref))
+    }
+
+    var body: some View {
+        Rectangle()
+            .fill(Color(.secondarySystemFill))
+            .overlay {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                }
+            }
+            .clipped()
+            .task(id: "\(ref.cacheKey)-\(ImagePipeline.bucket(forPixelSide: pixelSide))") {
+                if let cached = ImagePipeline.shared.cachedThumbnail(for: ref, pixelSide: pixelSide) {
+                    image = cached
+                    return
+                }
+                let loaded = await ImagePipeline.shared.thumbnail(for: ref, pixelSide: pixelSide)
+                if let loaded, !Task.isCancelled { image = loaded }
+            }
+    }
+}

@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "source.json"
+      - "docs/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DESTINATION: "platform=iOS Simulator,name=iPhone 17 Pro,OS=latest"
+
+jobs:
+  build-and-test:
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Show tools
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i ios || true
+
+      - name: Install XcodeGen
+        run: bash scripts/install-xcodegen.sh
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Build for testing
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project Library.xcodeproj -scheme Library \
+            -destination "$DESTINATION" \
+            -derivedDataPath build/DerivedData | xcbeautify
+
+      - name: Run unit and UI tests
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project Library.xcodeproj -scheme Library \
+            -destination "$DESTINATION" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/Tests.xcresult | xcbeautify
+
+      - name: Export screenshots
+        if: always()
+        run: |
+          if [ -d build/Tests.xcresult ]; then
+            bash scripts/export-screenshots.sh build/Tests.xcresult build/screenshots
+          fi
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screenshots
+          path: build/screenshots/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Render the app icon
+        if: always()
+        continue-on-error: true
+        run: bash scripts/export-icon.sh build/icon
+
+      - name: Upload the app icon
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: icon
+          path: build/icon/*.png
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Build the Release IPA
+        run: bash scripts/build-ipa.sh 0.0.0 "${{ github.run_number }}" build/ipa

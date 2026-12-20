@@ -1,0 +1,33 @@
+{
+  "name": "Library（個人用）",
+  "identifier": "io.github.wog3366.library.source",
+  "sourceURL": "https://raw.githubusercontent.com/wog3366/Library/main/source.json",
+  "subtitle": "自分専用の写真アプリ",
+  "description": "オフラインで写真を整理・閲覧する個人用アプリ Library の配信元です。",
+  "iconURL": "https://raw.githubusercontent.com/wog3366/Library/main/docs/icon.png",
+  "website": "https://github.com/wog3366/Library",
+  "tintColor": "5E57E1",
+  "apps": [
+    {
+      "name": "Library",
+      "bundleIdentifier": "io.github.wog3366.library",
+      "developerName": "Personal",
+      "subtitle": "オフラインの写真フォルダとスライドショー",
+      "localizedDescription": "写真アプリとは別に、端末の中だけで写真をフォルダに整理して眺めるアプリです。写真アプリからの読み込み、Safari や X の共有からの保存、ズームできる詳細表示、間隔を選べるスライドショー（順番・シャッフル・フォルダを組み合わせたカスタム）、切り取り・回転・明るさなどの編集ができます。通信は一切行いません。",
+      "iconURL": "https://raw.githubusercontent.com/wog3366/Library/main/docs/icon.png",
+      "tintColor": "5E57E1",
+      "category": "photo-video",
+      "appPermissions": {
+        "entitlements": [
+          "com.apple.security.application-groups"
+        ],
+        "privacy": {
+          "NSPhotoLibraryAddUsageDescription": "書き出した写真を写真アプリに保存するときに使います。",
+          "NSPhotoLibraryUsageDescription": "「読み込み後に写真アプリから削除」をオンにしたとき、読み込んだ元の写真を削除するために使います。"
+        }
+      },
+      "versions": []
+    }
+  ],
+  "news": []
+}

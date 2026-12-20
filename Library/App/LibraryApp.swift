@@ -1,0 +1,48 @@
+import SwiftUI
+
+@main
+struct LibraryApp: App {
+    @State private var library: LibraryStore?
+    @State private var startupError: String?
+    @State private var app = AppModel()
+
+    init() {
+        #if DEBUG
+        DebugSeeder.resetIfRequested()
+        #endif
+        do {
+            let store = try LibraryStore.open()
+            #if DEBUG
+            DebugSeeder.seedIfRequested(store)
+            #endif
+            _library = State(initialValue: store)
+        } catch {
+            _startupError = State(initialValue: error.localizedDescription)
+        }
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            if let library {
+                RootView()
+                    .environment(library)
+                    .environment(app)
+            } else {
+                StartupErrorView(message: startupError ?? "")
+            }
+        }
+    }
+}
+
+/// Shown instead of the library when the database cannot be opened. Nothing is deleted or reset.
+struct StartupErrorView: View {
+    let message: String
+
+    var body: some View {
+        ContentUnavailableView {
+            Label("ライブラリを開けませんでした", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text("写真のデータは消していません。アプリを再起動しても直らない場合は、次の内容を確認してください。\n\n\(message)")
+        }
+    }
+}

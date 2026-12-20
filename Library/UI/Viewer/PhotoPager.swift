@@ -1,0 +1,367 @@
+import SwiftUI
+import UIKit
+
+/// Horizontally paged, zoomable photos (UIKit, for Photos-app-like gestures):
+/// pinch and double-tap to zoom, tap to toggle the bars, drag down at normal size to close.
+struct PhotoPager: UIViewRepresentable {
+    let photos: [PhotoRef]
+    let version: Int
+    let currentID: UUID
+    let displayPixelSize: Int
+    let onPageChange: (UUID) -> Void
+    let onTap: () -> Void
+    let onDismissProgress: (CGFloat) -> Void
+    let onDismiss: (CGRect, UIImage?) -> Void
+
+    func makeUIView(context: Context) -> PhotoPagerView {
+        let view = PhotoPagerView(frame: .zero)
+        apply(to: view)
+        return view
+    }
+
+    func updateUIView(_ view: PhotoPagerView, context: Context) {
+        apply(to: view)
+    }
+
+    private func apply(to view: PhotoPagerView) {
+        view.onPageChange = onPageChange
+        view.onTap = onTap
+        view.onDismissProgress = onDismissProgress
+        view.onDismiss = onDismiss
+        view.displayPixelSize = displayPixelSize
+        view.update(photos: photos, version: version, currentID: currentID)
+    }
+}
+
+final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionViewDelegate,
+                            UICollectionViewDataSourcePrefetching, UIGestureRecognizerDelegate {
+    static let pageGap: CGFloat = 20
+
+    var onPageChange: ((UUID) -> Void)?
+    var onTap: (() -> Void)?
+    var onDismissProgress: ((CGFloat) -> Void)?
+    var onDismiss: ((CGRect, UIImage?) -> Void)?
+    var displayPixelSize = 2048
+
+    private let layout = UICollectionViewFlowLayout()
+    private let collectionView: UICollectionView
+    private let dismissPan = UIPanGestureRecognizer()
+    private var photos: [PhotoRef] = []
+    private var version = -1
+    private var currentID: UUID?
+    private var laidOutSize: CGSize = .zero
+    private var isAdjustingOffset = false
+
+    override init(frame: CGRect) {
+        collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        super.init(frame: frame)
+        backgroundColor = .clear
+
+        layout.scrollDirection = .horizontal
+        layout.minimumLineSpacing = Self.pageGap
+        layout.minimumInteritemSpacing = 0
+        layout.sectionInset = UIEdgeInsets(top: 0, left: Self.pageGap / 2, bottom: 0, right: Self.pageGap / 2)
+
+        collectionView.backgroundColor = .clear
+        collectionView.isPagingEnabled = true
+        collectionView.showsHorizontalScrollIndicator = false
+        collectionView.showsVerticalScrollIndicator = false
+        collectionView.alwaysBounceVertical = false
+        collectionView.contentInsetAdjustmentBehavior = .never
+        collectionView.dataSource = self
+        collectionView.delegate = self
+        collectionView.prefetchDataSource = self
+        collectionView.register(ZoomCell.self, forCellWithReuseIdentifier: ZoomCell.reuseIdentifier)
+        collectionView.accessibilityIdentifier = "viewer.pager"
+        addSubview(collectionView)
+
+        dismissPan.addTarget(self, action: #selector(handleDismissPan(_:)))
+        dismissPan.delegate = self
+        collectionView.addGestureRecognizer(dismissPan)
+        collectionView.panGestureRecognizer.require(toFail: dismissPan)
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        let singleTap = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
+        singleTap.require(toFail: doubleTap)
+        collectionView.addGestureRecognizer(doubleTap)
+        collectionView.addGestureRecognizer(singleTap)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        guard size != laidOutSize else { return }
+        laidOutSize = size
+        isAdjustingOffset = true
+        collectionView.frame = CGRect(x: -Self.pageGap / 2, y: 0, width: size.width + Self.pageGap, height: size.height)
+        layout.itemSize = size
+        layout.invalidateLayout()
+        collectionView.layoutIfNeeded()
+        isAdjustingOffset = false
+        scrollToCurrent()
+    }
+
+    func update(photos newPhotos: [PhotoRef], version newVersion: Int, currentID newID: UUID) {
+        if newVersion != version {
+            version = newVersion
+            photos = newPhotos
+            currentID = newID
+            isAdjustingOffset = true
+            collectionView.reloadData()
+            collectionView.layoutIfNeeded()
+            isAdjustingOffset = false
+            scrollToCurrent()
+        } else if newID != currentID {
+            currentID = newID
+            scrollToCurrent()
+        }
+    }
+
+    private func scrollToCurrent() {
+        guard let id = currentID, let index = photos.firstIndex(where: { $0.id == id }), bounds.width > 0 else { return }
+        isAdjustingOffset = true
+        collectionView.setContentOffset(CGPoint(x: CGFloat(index) * (bounds.width + Self.pageGap), y: 0), animated: false)
+        isAdjustingOffset = false
+    }
+
+    private func currentCell() -> ZoomCell? {
+        guard let id = currentID else { return nil }
+        return collectionView.visibleCells.compactMap { $0 as? ZoomCell }.first { $0.photoID == id }
+    }
+
+    // MARK: - Data source
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        photos.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: ZoomCell.reuseIdentifier, for: indexPath)
+        if let zoomCell = cell as? ZoomCell, indexPath.item < photos.count {
+            zoomCell.configure(with: photos[indexPath.item], displayPixelSize: displayPixelSize)
+        }
+        return cell
+    }
+
+    func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
+        for indexPath in indexPaths where indexPath.item < photos.count {
+            ImagePipeline.shared.prefetchDisplayImage(for: photos[indexPath.item], maxPixel: displayPixelSize)
+        }
+    }
+
+    // MARK: - Paging
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        guard !isAdjustingOffset, scrollView === collectionView, bounds.width > 0, !photos.isEmpty else { return }
+        let page = Int((scrollView.contentOffset.x / (bounds.width + Self.pageGap)).rounded())
+        let id = photos[min(max(page, 0), photos.count - 1)].id
+        if id != currentID {
+            currentID = id
+            onPageChange?(id)
+        }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        guard scrollView === collectionView else { return }
+        for cell in collectionView.visibleCells.compactMap({ $0 as? ZoomCell }) where cell.photoID != currentID {
+            cell.resetZoom()
+        }
+    }
+
+    // MARK: - Gestures
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === dismissPan else { return true }
+        guard let cell = currentCell(), cell.isAtMinimumZoom, !collectionView.isDecelerating else { return false }
+        let velocity = dismissPan.velocity(in: self)
+        return velocity.y > 0 && abs(velocity.y) > abs(velocity.x) * 1.2
+    }
+
+    @objc private func handleDismissPan(_ recognizer: UIPanGestureRecognizer) {
+        guard let cell = currentCell() else { return }
+        let translation = recognizer.translation(in: self)
+        let progress = max(0, min(1, translation.y / max(bounds.height * 0.45, 1)))
+        switch recognizer.state {
+        case .began, .changed:
+            let scale = 1 - 0.3 * progress
+            cell.scrollView.transform = CGAffineTransform(translationX: translation.x, y: translation.y)
+                .scaledBy(x: scale, y: scale)
+            onDismissProgress?(progress)
+        case .ended, .cancelled, .failed:
+            let velocity = recognizer.velocity(in: self)
+            if recognizer.state == .ended && (translation.y > 110 || velocity.y > 900) {
+                let frame = cell.imageView.convert(cell.imageView.bounds, to: nil)
+                onDismiss?(frame, cell.imageView.image)
+            } else {
+                UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.86,
+                               initialSpringVelocity: 0, options: [.allowUserInteraction]) {
+                    cell.scrollView.transform = .identity
+                }
+                onDismissProgress?(0)
+            }
+        default:
+            break
+        }
+    }
+
+    @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+        guard let cell = currentCell() else { return }
+        cell.toggleZoom(at: recognizer.location(in: cell))
+    }
+
+    @objc private func handleSingleTap(_ recognizer: UITapGestureRecognizer) {
+        onTap?()
+    }
+}
+
+/// One page: a zooming scroll view holding the photo, sized to fit the screen.
+final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
+    static let reuseIdentifier = "ZoomCell"
+
+    let scrollView = UIScrollView()
+    let imageView = UIImageView()
+    private var ref: PhotoRef?
+    private var displayPixelSize = 2048
+    private var loadTask: Task<Void, Never>?
+    private var detailTask: Task<Void, Never>?
+    private var hasDetail = false
+
+    var photoID: UUID? { ref?.id }
+    var isAtMinimumZoom: Bool { scrollView.zoomScale <= scrollView.minimumZoomScale + 0.01 }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        scrollView.delegate = self
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.contentInsetAdjustmentBehavior = .never
+        scrollView.decelerationRate = .fast
+        scrollView.minimumZoomScale = 1
+        scrollView.maximumZoomScale = 4
+        scrollView.bouncesZoom = true
+        imageView.contentMode = .scaleAspectFill
+        imageView.clipsToBounds = true
+        imageView.isAccessibilityElement = true
+        imageView.accessibilityTraits = .image
+        scrollView.addSubview(imageView)
+        contentView.addSubview(scrollView)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        loadTask?.cancel()
+        detailTask?.cancel()
+        scrollView.transform = .identity
+        scrollView.setZoomScale(1, animated: false)
+        imageView.image = nil
+        ref = nil
+    }
+
+    func configure(with ref: PhotoRef, displayPixelSize: Int) {
+        guard self.ref != ref else { return }
+        self.ref = ref
+        self.displayPixelSize = displayPixelSize
+        loadTask?.cancel()
+        detailTask?.cancel()
+        hasDetail = false
+        scrollView.transform = .identity
+        scrollView.setZoomScale(1, animated: false)
+        imageView.image = ImagePipeline.shared.bestCachedImage(for: ref)
+        imageView.accessibilityLabel = ref.accessibilityDescription
+        setNeedsLayout()
+        loadTask = Task { @MainActor [weak self] in
+            let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: displayPixelSize)
+            guard let self, let image, self.ref == ref, !Task.isCancelled, !self.hasDetail else { return }
+            self.imageView.image = image
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if scrollView.bounds.size != contentView.bounds.size {
+            scrollView.transform = .identity
+            scrollView.frame = contentView.bounds
+            scrollView.setZoomScale(1, animated: false)
+            layoutImage()
+        } else if isAtMinimumZoom {
+            layoutImage()
+        }
+    }
+
+    private func layoutImage() {
+        guard let ref else { return }
+        let size = scrollView.bounds.size
+        guard size.width > 0, size.height > 0 else { return }
+        let fit = ViewerGeometry.fitRect(aspect: ref.aspectRatio, in: CGRect(origin: .zero, size: size))
+        imageView.frame = CGRect(origin: .zero, size: fit.size)
+        scrollView.contentSize = fit.size
+        let pixelLongSide = CGFloat(min(max(ref.pixelWidth, ref.pixelHeight), 4096))
+        let fitLongSide = max(fit.width, fit.height) * max(traitCollection.displayScale, 1)
+        scrollView.maximumZoomScale = max(3, pixelLongSide / max(fitLongSide, 1) * 1.5)
+        centerImage()
+        scrollView.contentOffset = CGPoint(x: -scrollView.contentInset.left, y: -scrollView.contentInset.top)
+    }
+
+    private func centerImage() {
+        let bounds = scrollView.bounds.size
+        let content = scrollView.contentSize
+        let insetX = max(0, (bounds.width - content.width) / 2)
+        let insetY = max(0, (bounds.height - content.height) / 2)
+        scrollView.contentInset = UIEdgeInsets(top: insetY, left: insetX, bottom: insetY, right: insetX)
+    }
+
+    func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+        imageView
+    }
+
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        centerImage()
+        if scrollView.zoomScale > 1.3 { loadDetailIfNeeded() }
+    }
+
+    func resetZoom() {
+        guard !isAtMinimumZoom else { return }
+        scrollView.setZoomScale(scrollView.minimumZoomScale, animated: false)
+    }
+
+    /// Double tap: zoom in around the tapped point (to fill the screen), or back out.
+    func toggleZoom(at point: CGPoint) {
+        guard isAtMinimumZoom else {
+            scrollView.setZoomScale(scrollView.minimumZoomScale, animated: true)
+            return
+        }
+        let bounds = scrollView.bounds.size
+        let imageSize = imageView.frame.size
+        let fill = max(bounds.width / max(imageSize.width, 1), bounds.height / max(imageSize.height, 1))
+        let target = min(scrollView.maximumZoomScale, max(2, fill))
+        let location = imageView.convert(point, from: self)
+        let size = CGSize(width: bounds.width / target, height: bounds.height / target)
+        let rect = CGRect(x: location.x - size.width / 2, y: location.y - size.height / 2,
+                          width: size.width, height: size.height)
+        scrollView.zoom(to: rect, animated: true)
+    }
+
+    /// Loads a sharper decode the first time the user zooms in.
+    private func loadDetailIfNeeded() {
+        guard !hasDetail, let ref else { return }
+        hasDetail = true
+        let longSide = max(ref.pixelWidth, ref.pixelHeight)
+        guard longSide > displayPixelSize else { return }
+        let maxPixel = min(longSide, 4096)
+        detailTask = Task { @MainActor [weak self] in
+            let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: maxPixel)
+            guard let self, let image, self.ref == ref, !Task.isCancelled else { return }
+            self.imageView.image = image
+        }
+    }
+}
