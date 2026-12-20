@@ -47,7 +47,7 @@ enum LibraryError: LocalizedError {
 @Observable
 final class LibraryStore {
     static let inboxName = "未分類"
-    static let maxNameLength = 60
+    nonisolated static let maxNameLength = 60
 
     let container: ModelContainer
     private(set) var version = 0
@@ -300,7 +300,7 @@ final class LibraryStore {
         }
     }
 
-    static func cleanName(_ raw: String) -> String {
+    nonisolated static func cleanName(_ raw: String) -> String {
         let visible = String(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) })
         let trimmed = visible.trimmingCharacters(in: .whitespacesAndNewlines)
         return String(trimmed.prefix(maxNameLength))

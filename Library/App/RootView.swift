@@ -17,11 +17,13 @@ struct RootView: View {
 
             if let viewer = app.viewer {
                 ViewerOverlay(session: viewer)
+                    .id(ObjectIdentifier(viewer))
                     .zIndex(1)
             }
 
             if let slideshow = app.slideshow {
                 SlideshowOverlay(session: slideshow)
+                    .id(ObjectIdentifier(slideshow))
                     .transition(.opacity)
                     .zIndex(2)
             }

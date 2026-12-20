@@ -65,8 +65,8 @@ struct ViewerOverlay: View {
                 .opacity(chromeOpacity)
                 .allowsHitTesting(session.phase == .presented && session.chromeVisible)
         }
-        .statusBarHidden(!session.chromeVisible || session.phase != .presented)
-        .persistentSystemOverlays(session.chromeVisible ? .automatic : .hidden)
+        .statusBarHidden(app.slideshow != nil || !session.chromeVisible || session.phase != .presented)
+        .persistentSystemOverlays(app.slideshow == nil && session.chromeVisible ? .automatic : .hidden)
         .accessibilityAction(.escape) { close() }
         .confirmationDialog("この写真を削除しますか？", isPresented: $confirmingDelete, titleVisibility: .visible) {
             Button("写真を削除", role: .destructive) { deleteCurrent() }

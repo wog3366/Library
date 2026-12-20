@@ -176,8 +176,9 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
 
     // MARK: - Gestures
 
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        guard gestureRecognizer === dismissPan else { return true }
+    // UIView already declares this method; the same selector also serves as the pan's delegate method.
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === dismissPan else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         guard let cell = currentCell(), cell.isAtMinimumZoom, !collectionView.isDecelerating else { return false }
         let velocity = dismissPan.velocity(in: self)
         return velocity.y > 0 && abs(velocity.y) > abs(velocity.x) * 1.2

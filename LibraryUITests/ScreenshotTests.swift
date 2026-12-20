@@ -9,11 +9,6 @@ final class ScreenshotTests: XCTestCase {
         continueAfterFailure = false
     }
 
-    override func tearDown() {
-        XCUIDevice.shared.appearance = .light
-        app = nil
-    }
-
     @MainActor
     private func launch(_ appearance: XCUIDevice.Appearance, arguments: [String] = []) {
         XCUIDevice.shared.appearance = appearance
