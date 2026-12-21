@@ -25,6 +25,10 @@ final class SlideshowSession {
     var intervalIndex: Int
     // Set by the pager, read by the clock.
     @ObservationIgnored var isTouching = false
+    #if DEBUG
+    /// What the last swipes did, shown to the UI tests (`debug.gesture`) when a swipe goes wrong.
+    var debugGesture = ""
+    #endif
     @ObservationIgnored var isTransitioning = false
     @ObservationIgnored var dragAxis: DragAxis = .none
     /// The current photo is pinched larger: the clock waits until it is back at its normal size

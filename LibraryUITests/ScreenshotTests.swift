@@ -31,6 +31,15 @@ final class ScreenshotTests: XCTestCase {
         return target
     }
 
+    /// Swipes the slideshow down and checks that it ended; on failure, says what the swipe did.
+    @MainActor
+    private func swipeDownToEnd(_ slideshow: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        slideshow.swipeDown(velocity: .fast)
+        guard !element("slideshow.view").waitForNonExistence(timeout: 3) else { return }
+        let info = element("debug.gesture")
+        XCTFail("swiping down ends the slideshow: \(info.exists ? info.label : "no gesture info")", file: file, line: line)
+    }
+
     @MainActor
     private func waitForChange(of target: XCUIElement, from label: String, timeout: TimeInterval,
                                file: StaticString = #filePath, line: UInt = #line) {
@@ -78,9 +87,8 @@ final class ScreenshotTests: XCTestCase {
         snap("\(prefix)-04-slideshow-start", settle: 0)
         let slideshow = waitFor("slideshow.view")
         snap("\(prefix)-05-slideshow", settle: 2.5)
-        slideshow.swipeDown(velocity: .fast)
+        swipeDownToEnd(slideshow)
         waitFor("viewer.close")
-        XCTAssertFalse(element("slideshow.view").exists, "swiping down ends the slideshow")
         snap("\(prefix)-06-after-slideshow")
 
         waitFor("viewer.edit").tap()
@@ -107,7 +115,7 @@ final class ScreenshotTests: XCTestCase {
         waitFor("preset.旅行と空").tap()
         let presetShow = waitFor("slideshow.view")
         Thread.sleep(forTimeInterval: 1)
-        presetShow.swipeDown(velocity: .fast)
+        swipeDownToEnd(presetShow)
         waitFor("viewer.close")
         snap("\(prefix)-11-after-custom-slideshow")
     }
@@ -123,9 +131,8 @@ final class ScreenshotTests: XCTestCase {
         let slideshow = waitFor("slideshow.view")
         waitForChange(of: slideshow, from: slideshow.label, timeout: 6)
 
-        slideshow.swipeDown(velocity: .fast)
+        swipeDownToEnd(slideshow)
         waitFor("viewer.close")
-        XCTAssertFalse(element("slideshow.view").exists)
     }
 
     /// Swiping moves between photos (automatic advance off, so only the swipe can change it).
@@ -238,7 +245,7 @@ final class ScreenshotTests: XCTestCase {
         waitFor("viewer.play").tap()
         let slideshow = waitFor("slideshow.view")
         snap("light-14-slideshow-landscape", settle: 0.3)
-        slideshow.swipeDown(velocity: .fast)
+        swipeDownToEnd(slideshow)
         waitFor("viewer.close").tap()
         waitFor("photo.0")
         snap("light-15-grid-landscape")
@@ -454,7 +461,7 @@ final class ScreenshotTests: XCTestCase {
         let slideshow = waitFor("slideshow.view")
         XCTAssertFalse(element("slideshow.interval").waitForExistence(timeout: 1.5), "the slider can be turned off")
         snap("light-27-slideshow-zoomed", settle: 0.5)
-        slideshow.swipeDown(velocity: .fast)
+        swipeDownToEnd(slideshow)
         waitFor("viewer.close").tap()
         // A custom slideshow ends on its photo in that photo's folder; go back to the folders.
         app.navigationBars.buttons.element(boundBy: 0).tap()

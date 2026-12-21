@@ -34,6 +34,19 @@ struct SlideshowOverlay: View {
                     .padding(.top, 8)
                     .transition(.opacity)
             }
+
+            #if DEBUG
+            if DebugSeeder.isRequested {
+                // Read by the UI tests when a swipe did not do what they expected.
+                Text(session.debugGesture)
+                    .font(.system(size: 2))
+                    .opacity(0.05)
+                    .frame(width: 4, height: 4)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(session.debugGesture)
+                    .accessibilityIdentifier("debug.gesture")
+            }
+            #endif
         }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)

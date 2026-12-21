@@ -102,7 +102,16 @@ enum SlidePaging {
     /// Swiping down far enough, or fast enough, ends the slideshow. The speed counts for where a
     /// flick would come to rest, as a scroll view (and SwiftUI's predicted end) works it out.
     static func endsSlideshow(distance: CGFloat, velocity: CGFloat) -> Bool {
-        distance > 140 || distance + velocity * 0.5 > 320
+        // Flicked back up: the photo goes back.
+        guard velocity > -flickSpeed else { return false }
+        return distance > 110 || distance + velocity * 0.5 > 320
+    }
+
+    /// Whether a drag that just started goes sideways (otherwise up or down). The distance moved
+    /// decides; when the finger has hardly moved yet, the direction it is moving in.
+    static func isSideways(translation: CGPoint, velocity: CGPoint) -> Bool {
+        let direction = hypot(translation.x, translation.y) >= 4 ? translation : velocity
+        return abs(direction.x) >= abs(direction.y)
     }
 
     /// 0...1 as the photo is pulled down half the screen.
@@ -261,6 +270,9 @@ final class SlideshowPagerView: UIView {
             laidOutSize = bounds.size
             for recognizer in [pan, pinch] as [UIGestureRecognizer]
             where recognizer.state == .began || recognizer.state == .changed {
+                #if DEBUG
+                note("cancelled by a new size \(Int(bounds.width))x\(Int(bounds.height))")
+                #endif
                 recognizer.isEnabled = false
                 recognizer.isEnabled = true
             }
@@ -375,6 +387,9 @@ final class SlideshowPagerView: UIView {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        #if DEBUG
+        note("touches cancelled")
+        #endif
         endTouches(touches, cancelled: true)
     }
 
@@ -461,18 +476,22 @@ final class SlideshowPagerView: UIView {
         case .began:
             swiped = true
             let translation = recognizer.translation(in: self)
+            let velocity = recognizer.velocity(in: self)
             if pages[1].isZoomed, abs(offset) <= 1 {
                 drag = .panning
                 pages[1].stopZoomAnimation()
                 panStartPhoto = pages[1].pan
-            } else if abs(offset) > 1 || abs(translation.x) >= abs(translation.y) {
+            } else if abs(offset) > 1 || SlidePaging.isSideways(translation: translation, velocity: velocity) {
                 // Photos caught on their way can only go on sideways.
                 drag = .paging
-            } else if translation.y > 0 {
+            } else if (abs(translation.y) >= 1 ? translation.y : velocity.y) > 0 {
                 drag = .pullingDown
             } else {
                 drag = .none
             }
+            #if DEBUG
+            note("began t=\(Int(translation.x)),\(Int(translation.y)) v=\(Int(velocity.x)),\(Int(velocity.y)) offset=\(Int(offset)) drag=\(drag)")
+            #endif
             session.dragAxis = switch drag {
             case .none: .none
             case .pullingDown: .vertical
@@ -518,6 +537,9 @@ final class SlideshowPagerView: UIView {
             session.dragAxis = .none
             let translation = recognizer.translation(in: self)
             let velocity = recognizer.state == .ended ? recognizer.velocity(in: self) : .zero
+            #if DEBUG
+            note("end state=\(recognizer.state.rawValue) t=\(Int(translation.x)),\(Int(translation.y)) v=\(Int(velocity.x)),\(Int(velocity.y)) drag=\(ended)")
+            #endif
             switch ended {
             case .paging:
                 turnPage(velocity: velocity.x)
@@ -689,6 +711,14 @@ final class SlideshowPagerView: UIView {
         onExit?()
         return true
     }
+
+    #if DEBUG
+    /// Keeps the last few gesture events for the UI tests (only with the test data).
+    private func note(_ event: String) {
+        guard DebugSeeder.isRequested, let session else { return }
+        session.debugGesture = String((session.debugGesture + " | " + event).suffix(600))
+    }
+    #endif
 }
 
 /// One photo fitted to the screen. With `zoomTenths` ("自動で写真を拡大する") it is enlarged until it

@@ -90,11 +90,21 @@ final class SlidePagingTests: XCTestCase {
 
     func testSwipingDownEndsTheSlideshow() {
         XCTAssertTrue(SlidePaging.endsSlideshow(distance: 150, velocity: 0))
+        XCTAssertTrue(SlidePaging.endsSlideshow(distance: 115, velocity: 0))
         XCTAssertFalse(SlidePaging.endsSlideshow(distance: 100, velocity: 0))
         XCTAssertTrue(SlidePaging.endsSlideshow(distance: 100, velocity: 1000), "a fast short swipe")
         XCTAssertFalse(SlidePaging.endsSlideshow(distance: 60, velocity: 300))
         XCTAssertTrue(SlidePaging.endsSlideshow(distance: 40, velocity: 600), "a quick flick")
         XCTAssertFalse(SlidePaging.endsSlideshow(distance: 120, velocity: -800), "pulled down, then flicked back up")
+        XCTAssertFalse(SlidePaging.endsSlideshow(distance: 300, velocity: -400), "pulled far, then flicked back up")
+    }
+
+    func testDirectionOfADragThatJustStarted() {
+        XCTAssertFalse(SlidePaging.isSideways(translation: CGPoint(x: 2, y: 30), velocity: .zero))
+        XCTAssertTrue(SlidePaging.isSideways(translation: CGPoint(x: -30, y: 8), velocity: .zero))
+        // Hardly moved yet: the direction of movement decides.
+        XCTAssertFalse(SlidePaging.isSideways(translation: .zero, velocity: CGPoint(x: 0, y: 1500)))
+        XCTAssertTrue(SlidePaging.isSideways(translation: CGPoint(x: 1, y: 0), velocity: CGPoint(x: 900, y: 100)))
         XCTAssertEqual(SlidePaging.dismissProgress(distance: 200, height: 800), 0.5)
         XCTAssertEqual(SlidePaging.dismissProgress(distance: -50, height: 800), 0)
         XCTAssertEqual(SlidePaging.dismissProgress(distance: 900, height: 800), 1)
