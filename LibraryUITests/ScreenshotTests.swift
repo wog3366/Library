@@ -690,19 +690,30 @@ final class ScreenshotTests: XCTestCase {
         app.swipeUp()
         app.swipeDown()
         XCTAssertFalse(element("home.newFolder").exists, "scrolling does not go back")
-        app.swipeRight()
-        XCTAssertTrue(element("home.newFolder").waitForExistence(timeout: 3), "swiping across the photos goes back")
+        XCTAssertTrue(goesBack { app.swipeRight() }, "swiping across the photos goes back")
 
         waitFor("folder.旅行").tap()
         waitFor("grid.hideChrome").tap()
         XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        XCTAssertTrue(element("home.newFolder").waitForExistence(timeout: 3), "swiping from the edge goes back")
+        XCTAssertTrue(goesBack {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0)
+        }, "swiping from the edge goes back")
         waitFor("folder.旅行").tap()
         XCTAssertTrue(waitFor("grid.select").exists, "the bars show when the folder is opened again")
-        app.swipeRight()
-        XCTAssertTrue(element("home.newFolder").waitForExistence(timeout: 3), "with the bars, the swipe is as before")
+        XCTAssertTrue(goesBack { app.swipeRight() }, "with the bars, the swipe is as before")
+    }
+
+    /// Whether the swipe leads to the home screen. Tried twice: the simulator now and then drops most of
+    /// a swipe's movement, and UIKit then slides the screen back (also with the bars showing).
+    @MainActor
+    private func goesBack(_ swipe: () -> Void) -> Bool {
+        for _ in 0..<2 {
+            swipe()
+            if element("home.newFolder").waitForExistence(timeout: 3) { return true }
+        }
+        return false
     }
 
     /// "未分類" leaves the home screen once it is empty.

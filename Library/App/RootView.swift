@@ -14,13 +14,10 @@ struct RootView: View {
                         FolderGridView(folderID: folderID)
                     }
             }
-            // VoiceOver must not reach what is covered.
-            .accessibilityHidden(app.viewer != nil || app.slideshow != nil)
 
             if let viewer = app.viewer {
                 ViewerOverlay(session: viewer)
                     .id(ObjectIdentifier(viewer))
-                    .accessibilityHidden(app.slideshow != nil)
                     .zIndex(1)
             }
 

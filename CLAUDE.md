@@ -87,7 +87,7 @@
 - 編集の操作：切り取り中のピンチと移動は `CropGestureLayer`（UIKit の pinch と pan を同時に認識し、指の数が変わるたびに基準を取り直す）。角と辺のドラッグ中は写真を止め（`EditorLayout.make(canvas:)`）、離すと枠が画面いっぱいに戻る。傾きのスライダーは動かし始めの範囲から計算するので、戻すと範囲も大きく戻る。
 
 ## 1.0.7 で足した事（2026-12-22）
-- 「写真だけを表示」中の戻るスワイプ：バーを隠すと UIKit が戻るスワイプ（端・画面内の両方）を断るので、その間だけ `SwipeBackWhileBarHidden`（`UI/Components/SwipeBack.swift`）が認識器の delegate を差し替える。答えるのは「始めてよいか」だけで、ほかは元の delegate に渡す。
+- 「写真だけを表示」中の戻るスワイプ：バーを隠すと UIKit が戻るスワイプ（端・画面内の両方）を断るので、その間だけ `SwipeBackWhileBarHidden`（`UI/Components/SwipeBack.swift`）が認識器の delegate を差し替える。元の delegate には何も渡さない（非公開の `_gestureRecognizer:shouldReceiveEvent:` でタッチを断るため、答えない分を渡していた時は効かなかった。CI の記録で確認）。
 - スライドショー：上は間隔のスライダーだけ（戻るボタンはない。下へのスワイプで終わる）。設定「スライドショー中にUIを表示する」（`slideshowShowsChrome`、既定オン）がオフなら、タップしても何も出さない。一時停止の間は画面の自動ロックを止めない。
 - 共有拡張：iOS 26 は拡張の画面の後ろに不透明な背景を敷くので、`clearContainers` が親のビューすべての背景を透明にする。保存が 10 秒進まない時は、触ると閉じられる。
 - 空の「未分類」はホームに出さない（`FolderSummary.isShownOnHome`）。並べ替えの保存では、隠れた未分類を元の位置に残す（`homeOrder`）。保存先の選択と、写真の移動先には今までどおり出る。

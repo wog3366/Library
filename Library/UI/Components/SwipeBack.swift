@@ -77,14 +77,14 @@ struct SwipeBackWhileBarHidden: UIViewRepresentable {
     }
 }
 
-/// Stands in for UIKit's own delegate of a swipe back and asks it everything else; only whether to
-/// begin is answered here, since with the bar hidden UIKit always says no.
+/// Stands in for UIKit's own delegate of a swipe back. UIKit's is asked nothing meanwhile: with the bar
+/// hidden it turns the touches away before they reach the swipe (in a private delegate method, seen in
+/// the simulator), so handing on what is not answered here kept the swipe from working.
 @MainActor
 final class SwipeBackDelegate: NSObject, UIGestureRecognizerDelegate {
     private weak var navigation: UINavigationController?
     private weak var recognizer: UIGestureRecognizer?
-    /// Read by the forwarding below, which UIKit calls on the main thread.
-    nonisolated(unsafe) private weak var original: (any UIGestureRecognizerDelegate)?
+    private weak var original: (any UIGestureRecognizerDelegate)?
 
     init(navigation: UINavigationController, recognizer: UIGestureRecognizer) {
         self.navigation = navigation
@@ -101,31 +101,14 @@ final class SwipeBackDelegate: NSObject, UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         guard let navigation, navigation.viewControllers.count > 1,
               navigation.transitionCoordinator == nil else { return false }
-        guard gestureRecognizer === navigation.interactiveContentPopGestureRecognizer else {
-            // The swipe from the edge: the recognizer itself only begins at the edge.
-            return true
-        }
+        // The swipe from the edge: the recognizer itself only begins at the edge.
+        guard gestureRecognizer === navigation.interactiveContentPopGestureRecognizer,
+              let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
         // Across the content only a swipe toward the previous screen goes back, so that scrolling
         // the photos stays scrolling.
-        guard let pan = gestureRecognizer as? UIPanGestureRecognizer else {
-            return original?.gestureRecognizerShouldBegin?(gestureRecognizer) ?? false
-        }
         var moved = pan.translation(in: pan.view)
         if moved == .zero { moved = pan.velocity(in: pan.view) }
         let towardBack = navigation.view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -moved.x : moved.x
         return towardBack > abs(moved.y)
-    }
-
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        true
-    }
-
-    nonisolated override func responds(to aSelector: Selector!) -> Bool {
-        super.responds(to: aSelector) || (original?.responds(to: aSelector) ?? false)
-    }
-
-    nonisolated override func forwardingTarget(for aSelector: Selector!) -> Any? {
-        if let original, original.responds(to: aSelector) { return original }
-        return super.forwardingTarget(for: aSelector)
     }
 }
