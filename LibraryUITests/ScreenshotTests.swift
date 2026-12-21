@@ -690,6 +690,7 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// The names of the grid events since the last touch down ("sys", "quick", "menu" and so on).
+    @MainActor
     private func lastPressEvents() -> [String] {
         let words = element("debug.grid").label.split(separator: " ").map(String.init)
         let start = words.lastIndex { $0.hasPrefix("rx(") } ?? 0
