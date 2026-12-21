@@ -315,13 +315,18 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(waitFor("photo.1").value as? String, second, "then the second selected photo")
         snap("light-22-custom-order", settle: 0)
 
+        // Like a person: hold until the menu is fully shown, then move slowly and rest on the target
+        // so the drop lands there. The photo goes there and back, so both drags have to work.
         let moving = waitFor("photo.0").value as? String
-        // Hold until the photo lifts, move slowly and rest on the target so the drop lands there.
-        waitFor("photo.0").press(forDuration: 1.0, thenDragTo: waitFor("photo.2"),
-                                 withVelocity: .slow, thenHoldForDuration: 1.0)
-        Thread.sleep(forTimeInterval: 1.5)
-        snap("light-23-custom-drag", settle: 0)
-        XCTAssertEqual(waitFor("photo.2").value as? String, moving, "a long-press drag moves the photo")
+        for (from, to) in [(0, 2), (2, 0)] {
+            waitFor("photo.\(from)").press(forDuration: 2.0, thenDragTo: waitFor("photo.\(to)"),
+                                           withVelocity: .slow, thenHoldForDuration: 1.0)
+            Thread.sleep(forTimeInterval: 1.5)
+            if to == 2 { snap("light-23-custom-drag", settle: 0) }
+            XCTAssertEqual(waitFor("photo.\(to)").value as? String, moving,
+                           "a long-press drag moves the photo from \(from) to \(to) "
+                               + "(menu still open: \(app.buttons["共有"].exists))")
+        }
     }
 
     /// Settings: hiding the slider, automatic zoom and the appearance choice.

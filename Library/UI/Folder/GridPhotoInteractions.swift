@@ -89,8 +89,8 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
         private var displayLink: CADisplayLink?
         private var lastTimestamp: CFTimeInterval = 0
 
-        private let edgeZone: CGFloat = 70
-        private let maxSpeed: CGFloat = 900
+        private let edgeZone: CGFloat = 50
+        private let maxSpeed: CGFloat = 800
 
         func attach(to scrollView: UIScrollView?) {
             guard scrollView !== self.scrollView else { return }
@@ -123,8 +123,11 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
                 }
                 menuAttached = parent.menuEnabled
             }
-            // Dragging is off by default on iPhone.
-            dragInteraction.isEnabled = parent.reorderEnabled
+            // Dragging is off by default on iPhone. Set it only when it changes: the grid redraws
+            // while the menu opens, and touching the setting then could cancel a lift in progress.
+            if dragInteraction.isEnabled != parent.reorderEnabled {
+                dragInteraction.isEnabled = parent.reorderEnabled
+            }
         }
 
         private func windowPoint(_ location: CGPoint) -> CGPoint? {
