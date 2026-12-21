@@ -38,7 +38,7 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。以下は
 3. iPhone の **設定 › 一般 › VPN とデバイス管理** で、「デベロッパ App」の自分の Apple ID を開いて「信頼」。再起動を求められたら許可してパスコードを入れる。
 4. **設定 › プライバシーとセキュリティ › デベロッパモード** をオンにして再起動（初回のみ）。
 5. サインインに使う設定（Anisette）を変える。2026 年 11 月に Apple 側が変わり、SideStore の最初の設定（On-Device Anisette がオン）のままではサインインできない（公式のトラブル対処「Login Errors」と同じ手順。項目名は SideStore 0.7.0-alpha のコードで確認）。
-   1. SideStore の **Settings › User Customizations** で **On-Device Anisette** をオフにし、**Restart Now**。SideStore を開き直す。
+   1. SideStore を開く（通知の許可を求められたら **許可**。許可しないと 11 の 7 DAYS が失敗する）。**Settings › User Customizations** で **On-Device Anisette** をオフにし、**Restart Now**。SideStore を開き直す。
    2. **Settings** の ADVANCED SETTINGS に出てくる **Anisette Servers** で「SideStore (New)」を選び、いちばん下の **Enable Auto Rotation** をオフ。
    3. **User Customizations › Anisette Client Configuration** の下の方の **Remote Server Sync** で小さな **Fetch** を押し、その下の **Save as Overrides** を押す（上の大きな Save Overrides ではない）。
    4. **User Customizations › Reset adi.pb** を押し、**Keep header customizations** に印が付いたまま **Reset & Sign Out**。
@@ -62,13 +62,22 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。以下は
 
 ### うまくいかない時
 - サインインできない：上の 5 の設定をもう一度行い、5-2 で選ぶサーバーを「Lill q」「jkcoxson」「SideStore (Windows ADI)」などに変えて再試行（公式のトラブル対処による）。何度も失敗して Apple ID がロックされたら <https://iforgot.apple.com/> で解除する。
+- 7 DAYS を押すと数秒後に失敗し、通知（notification）のことが書かれている：SideStore は更新の最後に期限切れ前のお知らせを予約し、通知が許可されていないとそこで失敗する（0.7.0-alpha の `PipelineRunner` で確認）。**設定 › 通知 › SideStore** で「通知を許可」をオンにして、下の「SideStore を使う時の手順」でやり直す。
 - 入れる・更新する途中で失敗する：Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、**Developer Options › Start EMProxy** を押してからやり直す。
 - iPhone を更新・リセットしたあとに動かない：iloader でペアリングファイルを作り直す（[公式の手順](https://docs.sidestore.io/docs/advanced/pairing-file)）。
 
 ## 更新と 7 日ごとの再署名
 
+### SideStore を使う時の手順
+入れる・更新する・再署名する時は、毎回この順に行います。iPhone を再起動したあとや、失敗してやり直す時もここから始めます（Anisette の設定・WireGuard への取り込み・サインインはやり直さなくて構いません）。
+1. Wi-Fi につなぐ。
+2. WireGuard で「SideStore」をオンにする。
+3. SideStore が開いていたら上にスワイプして閉じ、開き直す（WireGuard をオンにしてから開く）。
+4. **Settings › TECHY THINGS › Health Check** で「SideStore Ready」と出るのを確かめる。「Action Required」なら、一覧（Wi-Fi・VPN・Pairing file など）で満たされていない項目を確かめる。
+5. **My Apps** で、アプリの右の「◯ DAYS」を押す。
+
 - **アプリの更新**：新しい版を公開すると、SideStore の **My Apps** に「Update」が出ます。押すだけで更新され、写真やフォルダはそのまま残ります。
-- **7 日ごとの再署名**：無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限前に Wi-Fi につなぎ、WireGuard の「SideStore」をオンにした状態で SideStore の **My Apps** を開き、アプリの右の「7 DAYS」などの表示を押して更新（Refresh）してください。期限が切れてもデータは消えず、再署名すればまた開けます。
+- **7 日ごとの再署名**：無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限前に、上の手順でアプリの右の「7 DAYS」などの表示を押して更新（Refresh）してください。期限が切れてもデータは消えず、再署名すればまた開けます。
 
 ### 無料 Apple ID の制限
 - 同時に入れておけるアプリは 3 つまで（SideStore 自身を含む。SideStore と Library で 2 つ使います）。
