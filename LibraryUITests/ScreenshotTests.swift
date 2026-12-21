@@ -649,12 +649,12 @@ final class ScreenshotTests: XCTestCase {
         let shuffle = waitFor("grid.shuffle")
         XCTAssertEqual((play.frame.minX + shuffle.frame.maxX) / 2, app.frame.midX, accuracy: 12,
                        "the slideshow buttons are in the middle")
-        snap("light-38-grid-bars", settle: 0.5)
+        snap("light-47-grid-bars", settle: 0.5)
         waitFor("grid.hideChrome").tap()
         XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3), "the bars are hidden")
         XCTAssertFalse(element("grid.play").exists, "the bottom bar too")
         XCTAssertTrue(waitFor("grid.header").exists, "the folder's name stays")
-        snap("light-39-grid-photos-only", settle: 0.5)
+        snap("light-48-grid-photos-only", settle: 0.5)
         waitFor("grid.header").tap()
         XCTAssertTrue(waitFor("grid.select").exists, "tapping the name brings the bars back")
 
@@ -672,15 +672,28 @@ final class ScreenshotTests: XCTestCase {
         launch(dark: false)
         waitFor("folder.旅行", timeout: 20).tap()
         let before = (0..<4).map { waitFor("photo.\($0)").value as? String }
-        waitFor("photo.0").press(forDuration: 1.2, thenDragTo: waitFor("photo.2"),
-                                 withVelocity: .slow, thenHoldForDuration: 1.0)
-        Thread.sleep(forTimeInterval: 1.5)
-        attachGridEvents("events-drag-without-custom-order")
-        let after = (0..<4).map { waitFor("photo.\($0)").value as? String }
-        XCTAssertEqual(after, before, "the order stays (events: \(element("debug.grid").label))")
-        if app.buttons["共有"].exists {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        // Moving soon after the press (before the menu), then from the open menu.
+        for hold in [0.5, 2.0] {
+            waitFor("photo.0").press(forDuration: hold, thenDragTo: waitFor("photo.2"),
+                                     withVelocity: .slow, thenHoldForDuration: 1.0)
+            Thread.sleep(forTimeInterval: 1.5)
+            attachGridEvents("events-drag-without-custom-order-\(hold)")
+            let events = lastPressEvents()
+            XCTAssertTrue(events.contains("sys") || events.contains("quick"),
+                          "holding \(hold) s and moving lifts the photo (events: \(events.joined(separator: " ")))")
+            let after = (0..<4).map { waitFor("photo.\($0)").value as? String }
+            XCTAssertEqual(after, before, "the photo goes back and the order stays")
+            if app.buttons["共有"].exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+            }
         }
+    }
+
+    /// The names of the grid events since the last touch down ("sys", "quick", "menu" and so on).
+    private func lastPressEvents() -> [String] {
+        let words = element("debug.grid").label.split(separator: " ").map(String.init)
+        let start = words.lastIndex { $0.hasPrefix("rx(") } ?? 0
+        return words[start...].map { String($0.split(separator: "@").first ?? "") }
     }
 
     /// "サムネイルに設定" pins a photo as the folder's thumbnail; on the home screen the folder's menu
@@ -701,7 +714,7 @@ final class ScreenshotTests: XCTestCase {
         waitFor("folder.旅行").press(forDuration: 1.2)
         let release = app.buttons["使用中のサムネイルを解除"].firstMatch
         XCTAssertTrue(release.waitForExistence(timeout: 3), "a pinned thumbnail can be released")
-        snap("light-40-folder-thumbnail-menu", settle: 0.5)
+        snap("light-49-folder-thumbnail-menu", settle: 0.5)
         release.tap()
         Thread.sleep(forTimeInterval: 1)
 
@@ -712,7 +725,7 @@ final class ScreenshotTests: XCTestCase {
         choose.tap()
         waitFor("cover.5").tap()
         Thread.sleep(forTimeInterval: 1)
-        snap("light-41-folder-thumbnail-chosen", settle: 0.5)
+        snap("light-50-folder-thumbnail-chosen", settle: 0.5)
         waitFor("folder.旅行").press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["使用中のサムネイルを解除"].firstMatch.waitForExistence(timeout: 3),
                       "the photo chosen in the list is pinned")
