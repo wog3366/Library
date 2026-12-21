@@ -14,6 +14,7 @@ struct HomeView: View {
     @State private var nameAlert: NameAlert?
     @State private var nameText = ""
     @State private var deletingFolder: FolderSummary?
+    @State private var coverPickerFolder: FolderSummary?
     @State private var pinchBaseColumns: Int?
     @State private var pinchEndedAt = Date.distantPast
     @State private var menuFolderID: UUID?
@@ -100,7 +101,7 @@ struct HomeView: View {
                 }
                 .background {
                     ScrollViewGridInteractions(menuEnabled: true,
-                                               reorderEnabled: true,
+                                               dragEnabled: true,
                                                cornerRadius: FolderTile.cornerRadius(columns: columns),
                                                itemAt: folderHit(at:),
                                                frameOf: { tileFrames.covers[$0] },
@@ -131,6 +132,9 @@ struct HomeView: View {
         .sheet(isPresented: $showingSettings) {
             SettingsView()
         }
+        .sheet(item: $coverPickerFolder) { folder in
+            CoverPickerView(folder: folder)
+        }
         .alert(nameAlert == .create ? String(localized: "新しいフォルダ") : String(localized: "名前を変更"),
                isPresented: Binding(get: { nameAlert != nil }, set: { if !$0 { nameAlert = nil } })) {
             TextField("名前", text: $nameText)
@@ -141,18 +145,30 @@ struct HomeView: View {
         }
     }
 
-    /// The long-press menu of a folder; "未分類" has none.
+    /// The long-press menu of a folder: its thumbnail, and for folders other than "未分類" the name
+    /// and deleting.
     private func folderMenuItems(_ id: UUID) -> [GridMenuItem] {
-        guard let folder = library.folder(id: id), !folder.isInbox else { return [] }
-        return [
-            GridMenuItem(title: String(localized: "名前を変更"), systemImage: "pencil") {
-                nameText = folder.name
-                nameAlert = .rename(folder.id)
-            },
-            GridMenuItem(title: String(localized: "フォルダを削除"), systemImage: "trash", isDestructive: true) {
-                deletingFolder = folder
-            },
-        ]
+        guard let folder = library.folder(id: id) else { return [] }
+        var items: [GridMenuItem] = []
+        if folder.count > 0 {
+            items.append(GridMenuItem(title: String(localized: "サムネイル設定"), systemImage: "photo") {
+                coverPickerFolder = folder
+            })
+        }
+        if folder.hasPinnedCover {
+            items.append(GridMenuItem(title: String(localized: "使用中のサムネイルを解除"), systemImage: "pin.slash") {
+                library.setCover(nil, for: folder.id)
+            })
+        }
+        guard !folder.isInbox else { return items }
+        items.append(GridMenuItem(title: String(localized: "名前を変更"), systemImage: "pencil") {
+            nameText = folder.name
+            nameAlert = .rename(folder.id)
+        })
+        items.append(GridMenuItem(title: String(localized: "フォルダを削除"), systemImage: "trash", isDestructive: true) {
+            deletingFolder = folder
+        })
+        return items
     }
 
     // MARK: - Rearranging
@@ -255,7 +271,8 @@ struct HomeView: View {
                                      message: String(localized: "「\(preset.name)」のフォルダに写真がありません。"))
             return
         }
-        app.startSlideshow(photos: photos, startID: nil, shuffle: preset.shuffle, origin: .preset)
+        app.startSlideshow(photos: photos, startID: nil, shuffle: preset.shuffle,
+                           origin: .preset(returnsToStart: preset.returnsToStart))
     }
 
     private func open(_ folder: FolderSummary) {

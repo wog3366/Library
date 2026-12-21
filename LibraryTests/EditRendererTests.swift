@@ -111,4 +111,65 @@ final class EditRendererTests: XCTestCase {
         XCTAssertEqual(info.pixelHeight, 32)
         XCTAssertEqual(info.typeIdentifier, "public.heic")
     }
+
+    /// A solid image of one grey (0…1 as seen), 40 × 30 pixels.
+    private func solid(_ grey: CGFloat, width: Int = 40, height: Int = 30) -> CIImage {
+        CIImage(color: CIColor(red: grey, green: grey, blue: grey, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!)
+            .cropped(to: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+
+    /// The colour (0…255 as seen) of the pixel at x, y (from the top left) of a rendered image.
+    private func color(of image: CIImage, x: Int, y: Int) throws -> (r: Int, g: Int, b: Int, a: Int) {
+        let context = CIContext()
+        let cgImage = try XCTUnwrap(context.createCGImage(image, from: image.extent, format: .RGBA8,
+                                                          colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!))
+        let rendered = try pixels(of: cgImage)
+        let i = (y * rendered.width + x) * 4
+        return (Int(rendered.rgba[i]), Int(rendered.rgba[i + 1]), Int(rendered.rgba[i + 2]), Int(rendered.rgba[i + 3]))
+    }
+
+    /// Straightened and cropped to the largest frame, the saved photo is the frame's size and has no
+    /// transparent corners.
+    func testStraightenedRenderFillsTheCrop() throws {
+        var recipe = EditRecipe()
+        recipe.angle = 12
+        let space = recipe.cropSpace(for: CGSize(width: 400, height: 300))
+        recipe.crop = space.largest(ratio: 4.0 / 3.0, around: EditRecipe.fullCrop)
+        let output = EditRenderer.apply(recipe, to: solid(0.5, width: 400, height: 300))
+        let canvas = space.canvasSize
+        XCTAssertEqual(output.extent.width, (recipe.crop.width * canvas.width).rounded(), accuracy: 1)
+        XCTAssertEqual(output.extent.height, (recipe.crop.height * canvas.height).rounded(), accuracy: 1)
+        let width = Int(output.extent.width)
+        let height = Int(output.extent.height)
+        for (x, y) in [(0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)] {
+            XCTAssertEqual(try color(of: output, x: x, y: y).a, 255, "corner \(x), \(y) is on the photo")
+        }
+    }
+
+    /// Each adjustment moves the colours the way its name says.
+    func testAdjustmentsGoTheRightWay() throws {
+        func render(_ grey: CGFloat = 0.5, _ change: (inout EditRecipe) -> Void) throws -> (r: Int, g: Int, b: Int, a: Int) {
+            var recipe = EditRecipe()
+            change(&recipe)
+            return try color(of: EditRenderer.apply(recipe, to: solid(grey)), x: 20, y: 15)
+        }
+        let plain = try render { _ in }
+        XCTAssertGreaterThan(try render { $0.exposure = 1 }.g, plain.g + 20, "exposure up brightens")
+        XCTAssertLessThan(try render { $0.exposure = -1 }.g, plain.g - 20)
+        let warm = try render { $0.warmth = 1 }
+        XCTAssertGreaterThan(warm.r, warm.b + 10, "warmth up is redder")
+        let magenta = try render { $0.tint = 1 }
+        XCTAssertLessThan(magenta.g, magenta.r - 5, "tint up is more magenta")
+        let darkPlain = try render(0.2) { _ in }
+        XCTAssertGreaterThan(try render(0.2) { $0.shadows = 1 }.g, darkPlain.g + 5, "shadows up lighten dark greys")
+        XCTAssertLessThan(try render(0.2) { $0.blackPoint = 1 }.g, darkPlain.g - 5, "black point up darkens them")
+        let lightPlain = try render(0.8) { _ in }
+        XCTAssertLessThan(try render(0.8) { $0.highlights = -1 }.g, lightPlain.g - 5, "highlights down darken light greys")
+
+        // The vignette darkens the corners, not the middle.
+        var recipe = EditRecipe()
+        recipe.vignette = 1
+        let vignetted = EditRenderer.apply(recipe, to: solid(0.6))
+        XCTAssertLessThan(try color(of: vignetted, x: 0, y: 0).g, try color(of: vignetted, x: 20, y: 15).g - 10)
+    }
 }

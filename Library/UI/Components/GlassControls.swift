@@ -5,12 +5,20 @@ struct GlassIconButton: View {
     let title: LocalizedStringKey
     let systemImage: String
     var size: CGFloat = 48
+    /// Moves the symbol up by this share of the button's size, for a symbol whose weight sits low.
+    var symbolLift: CGFloat = 0
     let action: () -> Void
+
+    /// "square.and.arrow.up" looks low in its circle: its box is centred 1 pt below the circle's centre
+    /// and its ink (mostly the tray) 2.3 pt below (measured on the viewer, 48 pt). Moved up halfway
+    /// between the two (1.7 pt), it looks centred.
+    static let shareSymbolLift: CGFloat = 0.035
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
                 .font(.system(size: size * 0.38, weight: .semibold))
+                .offset(y: -size * symbolLift)
                 .frame(width: size, height: size)
                 .contentShape(.circle)
         }

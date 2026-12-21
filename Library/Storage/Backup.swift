@@ -17,6 +17,8 @@ struct BackupManifest: Codable, Sendable {
         var photoSort: String
         /// The folder order "カスタム" (1.0.5 and later).
         var sortIndex: Double?
+        /// The photo chosen as the thumbnail (1.0.6 and later).
+        var coverPhotoID: UUID?
     }
 
     struct PhotoRecord: Codable, Sendable {
@@ -45,6 +47,8 @@ struct BackupManifest: Codable, Sendable {
         var createdAt: Date
         /// The order of the custom slideshows (1.0.5 and later).
         var sortIndex: Double?
+        /// Whether it goes back to where it was started when it ends (1.0.6 and later).
+        var returnsToStart: Bool?
     }
 
     var format = BackupManifest.formatName

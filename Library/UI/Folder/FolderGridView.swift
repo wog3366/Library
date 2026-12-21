@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// The photos of one folder as square thumbnails. Pinch to change between 1 and 10 columns.
-/// Long-press a photo for share / move / delete. In selection mode a sideways swipe selects a range.
-/// With the "カスタム" order, a photo is rearranged by long-pressing and dragging it
-/// (`ScrollViewGridInteractions`).
+/// Long-press a photo for share / move / thumbnail / delete. In selection mode a sideways swipe selects
+/// a range. A long-pressed photo can be dragged (`ScrollViewGridInteractions`): with the "カスタム"
+/// order it is rearranged, with the others it only follows the finger and goes back, as in Photos.
+/// "写真だけを表示" hides the bars until another screen is opened; the folder's name then scrolls
+/// with the photos, and tapping it brings the bars back.
 struct FolderGridView: View {
     let folderID: UUID
     @Environment(LibraryStore.self) private var library
@@ -29,6 +31,8 @@ struct FolderGridView: View {
     @State private var menuDeleteID: UUID?
     @State private var movingIDs = Set<UUID>()
     @State private var showingMoveSheet = false
+    /// "写真だけを表示": no bars, only the photos (and the folder's name above them).
+    @State private var chromeHidden = false
 
     /// A drag across the grid in selection mode: photos between `anchor` and `current` are
     /// added to (or removed from) the selection that existed when the drag began.
@@ -60,6 +64,8 @@ struct FolderGridView: View {
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(selecting)
             .toolbar { toolbarContent }
+            .toolbarVisibility(chromeHidden ? .hidden : .automatic, for: .navigationBar, .bottomBar)
+            .scrollEdgeEffectHidden(chromeHidden, for: .all)
             .photoImporter(isPresented: $showingImporter, folderID: folderID, library: library)
             .sheet(isPresented: $showingMoveSheet) {
                 MoveToFolderSheet(currentFolderID: folderID, count: movingIDs.count) { target in
@@ -67,6 +73,13 @@ struct FolderGridView: View {
                 }
             }
             .onAppear(perform: appeared)
+            // Another screen brings the bars back: going back, or a photo opened. Under the viewer once
+            // it covers the screen, so that the photo zooms out of its cell where it was, and back into
+            // it where it is now.
+            .onDisappear { chromeHidden = false }
+            .onChange(of: app.viewer?.phase == .presented) { _, presented in
+                if presented { chromeHidden = false }
+            }
             .onChange(of: library.version) { libraryChanged() }
             .onChange(of: columns) { _, value in model.columns = value }
             .onChange(of: app.viewer?.currentID) { _, id in followViewer(id) }
@@ -79,35 +92,62 @@ struct FolderGridView: View {
 
     private var grid: some View {
         ScrollView {
-            LazyVGrid(columns: gridColumns, spacing: FolderPhotosModel.spacing) {
-                ForEach(model.photos) { ref in
-                    cell(for: ref)
-                }
+            VStack(alignment: .leading, spacing: 0) {
+                if chromeHidden { header }
+                photoGrid
             }
-            .background {
-                ScrollViewPinch(onChange: pinchChanged, onEnd: pinchEnded)
-            }
-            .background {
-                ScrollViewDragSelect(isEnabled: selecting, onBegin: dragSelectBegan,
-                                     onChange: dragSelectChanged, onEnd: { dragSelect = nil })
-            }
-            .background {
-                ScrollViewGridInteractions(menuEnabled: !selecting,
-                                           reorderEnabled: isCustomOrder && !selecting,
-                                           itemAt: photoHit(at:),
-                                           frameOf: { model.cellFrame(for: $0) },
-                                           menuItems: photoMenu,
-                                           onMenuItemChange: { menuPhotoID = $0 },
-                                           onReorderBegin: { draggingID = $0 },
-                                           onReorderMove: reorderMoved,
-                                           onReorderEnd: finishReorder)
-            }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.gridFrame = $0 }
         }
         .accessibilityIdentifier("grid.scroll")
         .scrollPosition($position)
         .scrollDisabled(pinchBaseColumns != nil)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportChanged($0) }
+    }
+
+    /// The name stays where the bar showed it, but scrolls with the photos while the bars are hidden;
+    /// tapping it brings them back.
+    private var header: some View {
+        Button {
+            withAnimation(.easeInOut(duration: 0.25)) { chromeHidden = false }
+        } label: {
+            Text(navigationTitle)
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .padding(.horizontal, 60)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("ボタンを表示します")
+        .accessibilityIdentifier("grid.header")
+        .transition(.opacity)
+    }
+
+    private var photoGrid: some View {
+        LazyVGrid(columns: gridColumns, spacing: FolderPhotosModel.spacing) {
+            ForEach(model.photos) { ref in
+                cell(for: ref)
+            }
+        }
+        .background {
+            ScrollViewPinch(onChange: pinchChanged, onEnd: pinchEnded)
+        }
+        .background {
+            ScrollViewDragSelect(isEnabled: selecting, onBegin: dragSelectBegan,
+                                 onChange: dragSelectChanged, onEnd: { dragSelect = nil })
+        }
+        .background {
+            ScrollViewGridInteractions(menuEnabled: !selecting,
+                                       dragEnabled: !selecting,
+                                       itemAt: photoHit(at:),
+                                       frameOf: { model.cellFrame(for: $0) },
+                                       menuItems: photoMenu,
+                                       onMenuItemChange: { menuPhotoID = $0 },
+                                       onReorderBegin: { draggingID = $0 },
+                                       onReorderMove: reorderMoved,
+                                       onReorderEnd: finishReorder)
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.gridFrame = $0 }
     }
 
     private var decoratedGrid: some View {
@@ -215,19 +255,21 @@ struct FolderGridView: View {
         let isSelected = selection.contains(ref.id)
         let isShownInViewer = app.viewer?.folder === model && app.viewer?.currentID == ref.id
         let markSize = min(24, max(14, CGFloat(pixelSide) / displayScale * 0.28))
+        // As in Photos: only a selected photo is marked, and it darkens a little.
         return PhotoThumbnailView(ref: ref, pixelSide: pixelSide)
             .aspectRatio(1, contentMode: .fit)
             .overlay {
-                if selecting && isSelected { Color.white.opacity(0.2) }
+                if selecting && isSelected { Color.black.opacity(0.25) }
             }
             .overlay(alignment: .bottomTrailing) {
-                if selecting {
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                if selecting && isSelected {
+                    Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: markSize, weight: .semibold))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.white, isSelected ? Color.libraryAccent : Color.black.opacity(0.2))
+                        .foregroundStyle(Color.white, Color.libraryAccent)
+                        .background(Circle().fill(Color.white).padding(-1.5))
                         .shadow(color: .black.opacity(0.3), radius: 2)
-                        .padding(4)
+                        .padding(5)
                 }
             }
             .opacity(isShownInViewer || menuPhotoID == ref.id ? 0 : (draggingID == ref.id ? 0.35 : 1))
@@ -260,6 +302,7 @@ struct FolderGridView: View {
                 if !selecting {
                     Button("共有") { share(ref.id) }
                     Button("フォルダへ移動") { startMove(ref.id) }
+                    Button("サムネイルに設定") { library.setCover(ref.id, for: folderID) }
                     Button("削除") { menuDeleteID = ref.id }
                 }
                 if isCustomOrder && !selecting {
@@ -294,9 +337,7 @@ struct FolderGridView: View {
         guard pinchBaseColumns == nil, model.viewportFrame.contains(point),
               let id = model.photoID(atGlobal: point), let ref = model.photo(id: id),
               let frame = model.cellFrame(for: id) else { return nil }
-        let image = ImagePipeline.shared.cachedThumbnail(for: ref, pixelSide: pixelSide)
-            ?? ImagePipeline.shared.bestCachedImage(for: ref)
-        return GridItemHit(id: id, frame: frame, image: image)
+        return GridItemHit(id: id, frame: frame, image: ImagePipeline.shared.thumbnailNow(for: ref, pixelSide: pixelSide))
     }
 
     /// The long-press menu of one photo.
@@ -304,6 +345,9 @@ struct FolderGridView: View {
         [
             GridMenuItem(title: String(localized: "共有"), systemImage: "square.and.arrow.up") { share(id) },
             GridMenuItem(title: String(localized: "フォルダへ移動"), systemImage: "folder") { startMove(id) },
+            GridMenuItem(title: String(localized: "サムネイルに設定"), systemImage: "pin") {
+                library.setCover(id, for: folderID)
+            },
             GridMenuItem(title: String(localized: "削除"), systemImage: "trash", isDestructive: true) { menuDeleteID = id },
         ]
     }
@@ -320,9 +364,10 @@ struct FolderGridView: View {
 
     // MARK: - Custom order
 
-    /// While dragging, the photo takes the place of the photo under the finger; it is saved when let go.
+    /// While dragging in the "カスタム" order, the photo takes the place of the photo under the finger;
+    /// it is saved when let go. In the other orders nothing moves, and the photo goes back.
     private func reorderMoved(_ id: UUID, to point: CGPoint) {
-        guard let from = model.index(of: id),
+        guard isCustomOrder, let from = model.index(of: id),
               let to = model.metrics.nearestIndex(at: point, origin: model.gridFrame.origin, count: model.photos.count),
               from != to else { return }
         var order = model.photos.map(\.id)
@@ -331,11 +376,11 @@ struct FolderGridView: View {
         withAnimation(.smooth(duration: 0.25)) { model.applyOrder(order) }
     }
 
-    /// The photo was let go: keep the order shown.
+    /// The photo was let go: keep the order shown ("カスタム").
     private func finishReorder() {
         guard draggingID != nil else { return }
         draggingID = nil
-        library.setCustomOrder(model.photos.map(\.id), in: folderID)
+        if isCustomOrder { library.setCustomOrder(model.photos.map(\.id), in: folderID) }
     }
 
     /// Moves a photo to the place of another photo and keeps that order.
@@ -417,6 +462,7 @@ struct FolderGridView: View {
     private func openPendingViewer() {
         guard let pending = app.pendingViewer, pending.folderID == folderID else { return }
         app.pendingViewer = nil
+        chromeHidden = false
         model.reload(from: library)
         guard model.index(of: pending.photoID) != nil else { return }
         reveal(pending.photoID)
@@ -510,14 +556,16 @@ struct FolderGridView: View {
                 }
             }
         } else {
+            // Two separate glass buttons, as in Photos.
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     ForEach(PhotoSort.allCases) { sortToggle($0) }
                 } label: {
-                    Label("並び順", systemImage: "arrow.up.arrow.down")
+                    Label("並び順", systemImage: "line.3.horizontal.decrease")
                 }
                 .accessibilityIdentifier("grid.sort")
             }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
                 Button("選択") {
                     setSelection([])
@@ -534,6 +582,7 @@ struct FolderGridView: View {
                 }
                 .accessibilityIdentifier("grid.import")
             }
+            // The slideshow buttons in the middle, where the viewer has them.
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItemGroup(placement: .bottomBar) {
                 Button {
@@ -550,6 +599,16 @@ struct FolderGridView: View {
                 }
                 .disabled(model.photos.isEmpty)
                 .accessibilityIdentifier("grid.shuffle")
+            }
+            ToolbarSpacer(.flexible, placement: .bottomBar)
+            ToolbarItem(placement: .bottomBar) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.25)) { chromeHidden = true }
+                } label: {
+                    Label("写真だけを表示", systemImage: "arrow.up.left.and.arrow.down.right")
+                }
+                .disabled(model.photos.isEmpty)
+                .accessibilityIdentifier("grid.hideChrome")
             }
         }
     }

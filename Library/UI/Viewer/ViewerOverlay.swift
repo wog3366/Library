@@ -198,7 +198,8 @@ struct ViewerOverlay: View {
         GlassEffectContainer(spacing: 16) {
             ZStack {
                 HStack(spacing: 12) {
-                    GlassIconButton(title: "書き出す", systemImage: "square.and.arrow.up") { export() }
+                    GlassIconButton(title: "書き出す", systemImage: "square.and.arrow.up",
+                                    symbolLift: GlassIconButton.shareSymbolLift) { export() }
                         .accessibilityIdentifier("viewer.export")
                     Spacer()
                     GlassIconButton(title: "削除", systemImage: "trash") { confirmingDelete = true }

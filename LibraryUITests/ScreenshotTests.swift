@@ -99,6 +99,10 @@ final class ScreenshotTests: XCTestCase {
         snap("\(prefix)-04-slideshow-start", settle: 0)
         let slideshow = waitFor("slideshow.view")
         snap("\(prefix)-05-slideshow", settle: 2.5)
+        // A tap shows the buttons (they hide again after 2 seconds).
+        slideshow.tap()
+        waitFor("slideshow.play")
+        snap("\(prefix)-05b-slideshow-buttons", settle: 0.3)
         swipeDownToEnd(slideshow)
         waitFor("viewer.close")
         snap("\(prefix)-06-after-slideshow")
@@ -143,6 +147,16 @@ final class ScreenshotTests: XCTestCase {
         let slideshow = waitFor("slideshow.view")
         waitForChange(of: slideshow, from: slideshow.label, timeout: 6)
 
+        // The button of the order playing pauses the slideshow, and pressed again plays it on.
+        slideshow.tap()
+        waitFor("slideshow.play").tap()
+        let paused = slideshow.label
+        Thread.sleep(forTimeInterval: 3)
+        XCTAssertEqual(slideshow.label, paused, "the paused 1-second slideshow stays on its photo")
+        if !element("slideshow.play").exists { slideshow.tap() }
+        waitFor("slideshow.play").tap()
+        waitForChange(of: slideshow, from: paused, timeout: 4)
+
         swipeDownToEnd(slideshow)
         waitFor("viewer.close")
     }
@@ -155,17 +169,19 @@ final class ScreenshotTests: XCTestCase {
         waitFor("photo.0")
         waitFor("grid.play").tap()
 
-        // Checked straight after the tap: the slider is only shown for the first 2 seconds.
+        // The slideshow starts without its buttons; holding the photo only stops it, and a tap shows
+        // the buttons with the interval slider, which hide again after 2 seconds.
         let interval = element("slideshow.interval")
-        XCTAssertTrue(interval.waitForExistence(timeout: 3), "the interval slider shows when the slideshow starts")
         let slideshow = waitFor("slideshow.view")
-        XCTAssertTrue(interval.waitForNonExistence(timeout: 6), "the interval slider hides after 2 seconds")
-        // Holding the photo only stops the slideshow; a tap brings the slider back.
+        XCTAssertFalse(element("slideshow.play").waitForExistence(timeout: 1.5), "the slideshow starts without buttons")
+        XCTAssertFalse(interval.exists, "and without the interval slider")
         slideshow.press(forDuration: 1)
-        XCTAssertFalse(interval.exists, "holding the photo does not bring the slider back")
+        XCTAssertFalse(interval.exists, "holding the photo does not show the buttons")
         slideshow.tap()
-        XCTAssertTrue(interval.waitForExistence(timeout: 2), "a tap brings the interval slider back")
-        XCTAssertTrue(interval.waitForNonExistence(timeout: 6), "and it hides again")
+        XCTAssertTrue(interval.waitForExistence(timeout: 2), "a tap shows the buttons and the interval slider")
+        XCTAssertTrue(element("slideshow.share").exists)
+        XCTAssertTrue(element("slideshow.delete").exists)
+        XCTAssertTrue(interval.waitForNonExistence(timeout: 6), "and they hide again")
         let first = slideshow.label
         slideshow.swipeLeft(velocity: .fast)
         waitForChange(of: slideshow, from: first, timeout: 3)
@@ -477,7 +493,9 @@ final class ScreenshotTests: XCTestCase {
 
         waitFor("preset.旅行と空").tap()
         let slideshow = waitFor("slideshow.view")
-        XCTAssertFalse(element("slideshow.interval").waitForExistence(timeout: 1.5), "the slider can be turned off")
+        slideshow.tap()
+        waitFor("slideshow.play")
+        XCTAssertFalse(element("slideshow.interval").exists, "the slider can be turned off")
         snap("light-27-slideshow-zoomed", settle: 0.5)
         swipeDownToEnd(slideshow)
         waitFor("viewer.close").tap()
@@ -571,11 +589,6 @@ final class ScreenshotTests: XCTestCase {
             }
         }
         XCTAssertEqual(waitFor("folder.猫").frame.midX, places[1].midX, accuracy: 2, "猫 is back in its place")
-
-        waitFor("home.settings").tap()
-        let sort = reveal("settings.folderSort", label: "フォルダの並び順")
-        XCTAssertTrue(sort.label.contains("カスタム") || (sort.value as? String ?? "").contains("カスタム"),
-                      "the folder order is now カスタム (\(sort.label), \(sort.value ?? ""))")
     }
 
     /// Settings › カスタムスライドショー: the handles change the order, and the delete confirmation
@@ -623,5 +636,134 @@ final class ScreenshotTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         XCTAssertLessThan(waitFor("folder.旅行").frame.width, larger * 0.8, "pinching in shows more folder columns")
         snap("light-29-home-pinched", settle: 0)
+    }
+
+    /// "写真だけを表示" hides the bars (the slideshow buttons are in the middle of the bottom bar);
+    /// tapping the folder's name, or opening a photo, brings them back.
+    @MainActor
+    func testGridHidesBars() {
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        waitFor("photo.0")
+        let play = waitFor("grid.play")
+        let shuffle = waitFor("grid.shuffle")
+        XCTAssertEqual((play.frame.minX + shuffle.frame.maxX) / 2, app.frame.midX, accuracy: 12,
+                       "the slideshow buttons are in the middle")
+        snap("light-38-grid-bars", settle: 0.5)
+        waitFor("grid.hideChrome").tap()
+        XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3), "the bars are hidden")
+        XCTAssertFalse(element("grid.play").exists, "the bottom bar too")
+        XCTAssertTrue(waitFor("grid.header").exists, "the folder's name stays")
+        snap("light-39-grid-photos-only", settle: 0.5)
+        waitFor("grid.header").tap()
+        XCTAssertTrue(waitFor("grid.select").exists, "tapping the name brings the bars back")
+
+        waitFor("grid.hideChrome").tap()
+        XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3))
+        waitFor("photo.0").tap()
+        waitFor("viewer.close").tap()
+        XCTAssertTrue(waitFor("grid.select").exists, "the bars are back after a photo was opened")
+    }
+
+    /// Without the "カスタム" order a long-pressed photo can be dragged, but it goes back and the
+    /// order stays.
+    @MainActor
+    func testDragWithoutCustomOrder() {
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        let before = (0..<4).map { waitFor("photo.\($0)").value as? String }
+        waitFor("photo.0").press(forDuration: 1.2, thenDragTo: waitFor("photo.2"),
+                                 withVelocity: .slow, thenHoldForDuration: 1.0)
+        Thread.sleep(forTimeInterval: 1.5)
+        attachGridEvents("events-drag-without-custom-order")
+        let after = (0..<4).map { waitFor("photo.\($0)").value as? String }
+        XCTAssertEqual(after, before, "the order stays (events: \(element("debug.grid").label))")
+        if app.buttons["共有"].exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        }
+    }
+
+    /// "サムネイルに設定" pins a photo as the folder's thumbnail; on the home screen the folder's menu
+    /// then offers to release it, and "サムネイル設定" picks another one.
+    @MainActor
+    func testFolderThumbnail() {
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        waitFor("photo.3").press(forDuration: 1.2)
+        let pin = app.buttons["サムネイルに設定"].firstMatch
+        XCTAssertTrue(pin.waitForExistence(timeout: 3), "the photo menu offers サムネイルに設定")
+        pin.tap()
+        Thread.sleep(forTimeInterval: 1)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        waitFor("folder.旅行").press(forDuration: 1.2)
+        let release = app.buttons["使用中のサムネイルを解除"].firstMatch
+        XCTAssertTrue(release.waitForExistence(timeout: 3), "a pinned thumbnail can be released")
+        snap("light-40-folder-thumbnail-menu", settle: 0.5)
+        release.tap()
+        Thread.sleep(forTimeInterval: 1)
+
+        waitFor("folder.旅行").press(forDuration: 1.2)
+        let choose = app.buttons["サムネイル設定"].firstMatch
+        XCTAssertTrue(choose.waitForExistence(timeout: 3), "the folder menu offers サムネイル設定")
+        XCTAssertFalse(app.buttons["使用中のサムネイルを解除"].exists, "nothing is pinned after releasing")
+        choose.tap()
+        waitFor("cover.5").tap()
+        Thread.sleep(forTimeInterval: 1)
+        snap("light-41-folder-thumbnail-chosen", settle: 0.5)
+        waitFor("folder.旅行").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["使用中のサムネイルを解除"].firstMatch.waitForExistence(timeout: 3),
+                      "the photo chosen in the list is pinned")
+    }
+
+    /// A custom slideshow set to "元の画面に戻る" ends on the home screen instead of its last photo.
+    @MainActor
+    func testPresetReturnsToStart() {
+        launch(dark: false)
+        waitFor("home.settings", timeout: 20).tap()
+        waitFor("settings.preset.旅行と空").tap()
+        waitFor("preset.whenEnded").tap()
+        app.buttons["元の画面に戻る"].firstMatch.tap()
+        snap("light-42-preset-when-ended", settle: 0.5)
+        waitFor("preset.save").tap()
+        waitFor("settings.done").tap()
+
+        waitFor("preset.旅行と空").tap()
+        let slideshow = waitFor("slideshow.view")
+        Thread.sleep(forTimeInterval: 1)
+        swipeDownToEnd(slideshow)
+        XCTAssertTrue(waitFor("folder.旅行").exists, "the slideshow went back to the home screen")
+        XCTAssertFalse(element("viewer.close").exists, "no photo was opened")
+    }
+
+    /// The editor: pinching the photo under the frame keeps less of it, straightening turns it, and
+    /// the vignette darkens the edges. Leaving asks before discarding.
+    @MainActor
+    func testEditorCropAndAdjust() {
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        waitFor("photo.0").tap()
+        waitFor("viewer.edit").tap()
+        let crop = waitFor("editor.crop")
+        let before = crop.value as? String ?? ""
+        crop.pinch(withScale: 2, velocity: 1)
+        Thread.sleep(forTimeInterval: 0.5)
+        let after = crop.value as? String ?? ""
+        XCTAssertNotEqual(after, before, "pinching zooms the photo in the frame: \(before) → \(after)")
+        snap("light-43-editor-zoomed", settle: 0.5)
+
+        waitFor("editor.straighten").adjust(toNormalizedSliderPosition: 0.62)
+        snap("light-44-editor-straightened", settle: 0.8)
+
+        app.buttons["調整"].firstMatch.tap()
+        waitFor("editor.tool.vignette").tap()
+        waitFor("editor.slider").adjust(toNormalizedSliderPosition: 1)
+        snap("light-45-editor-vignette", settle: 1)
+
+        waitFor("editor.cancel").tap()
+        let discard = app.buttons["変更を破棄"].firstMatch
+        XCTAssertTrue(discard.waitForExistence(timeout: 3), "leaving asks before discarding the changes")
+        discard.tap()
+        waitFor("viewer.close")
     }
 }

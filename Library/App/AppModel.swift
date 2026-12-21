@@ -37,15 +37,19 @@ final class AppModel {
         }
     }
 
-    /// Ends the slideshow and shows `photo` in the viewer, as the specification asks.
-    func finishSlideshow(showing photo: PhotoRef) {
+    /// Ends the slideshow and shows `photo` in the viewer, as the specification asks; a custom
+    /// slideshow set to go back where it started only closes. Nil (its last photo was deleted) only closes.
+    func finishSlideshow(showing photo: PhotoRef?) {
         guard let session = slideshow else { return }
-        switch session.origin {
-        case .viewer(let folder):
+        switch (session.origin, photo) {
+        case (_, nil):
+            break
+        case (.viewer(let folder), let photo?):
             if folder.index(of: photo.id) != nil { viewer?.currentID = photo.id }
-        case .grid(let folder):
+        case (.grid(let folder), let photo?):
             openViewer(folder: folder, photoID: photo.id, animated: false)
-        case .preset:
+        case (.preset(let returnsToStart), let photo?):
+            guard !returnsToStart else { break }
             pendingViewer = PendingViewer(folderID: photo.folderID, photoID: photo.id)
             if path.last != photo.folderID { path = [photo.folderID] }
         }

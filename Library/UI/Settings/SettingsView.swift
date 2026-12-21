@@ -41,13 +41,8 @@ struct SettingsView: View {
                     }
                 }
 
+                // The folders are put in order on the home screen, by dragging them ("カスタム").
                 Section("ライブラリ") {
-                    Picker("フォルダの並び順", selection: folderSortBinding) {
-                        ForEach(FolderSort.allCases) { sort in
-                            Text(sort.title).tag(sort.rawValue)
-                        }
-                    }
-                    .accessibilityIdentifier("settings.folderSort")
                     Picker("保存先フォルダ", selection: shareDestinationBinding) {
                         ForEach(sortedFolders) { folder in
                             Text(folder.name).tag(folder.isInbox ? "" : folder.id.uuidString)
@@ -139,16 +134,6 @@ struct SettingsView: View {
 
     private var sortedFolders: [FolderSummary] {
         (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders)
-    }
-
-    /// Choosing "カスタム" starts from the order shown until then.
-    private var folderSortBinding: Binding<String> {
-        Binding(get: { folderSortRaw }, set: { newValue in
-            if newValue == FolderSort.custom.rawValue, folderSortRaw != newValue {
-                library.setFolderOrder(sortedFolders.map(\.id))
-            }
-            folderSortRaw = newValue
-        })
     }
 
     /// "未分類" unless another folder that still exists was chosen.
@@ -290,6 +275,7 @@ struct PresetEditorView: View {
     @State private var name: String
     @State private var selected: Set<UUID>
     @State private var shuffle: Bool
+    @State private var returnsToStart: Bool
     @State private var confirmingDelete = false
 
     init(preset: PresetSummary?, isSheet: Bool) {
@@ -298,6 +284,7 @@ struct PresetEditorView: View {
         _name = State(initialValue: preset?.name ?? "")
         _selected = State(initialValue: Set(preset?.folderIDs ?? []))
         _shuffle = State(initialValue: preset?.shuffle ?? true)
+        _returnsToStart = State(initialValue: preset?.returnsToStart ?? false)
     }
 
     private var folders: [FolderSummary] {
@@ -317,6 +304,11 @@ struct PresetEditorView: View {
             }
             Section {
                 Toggle("シャッフル再生", isOn: $shuffle)
+                Picker("終了したとき", selection: $returnsToStart) {
+                    Text("その写真を開く").tag(false)
+                    Text("元の画面に戻る").tag(true)
+                }
+                .accessibilityIdentifier("preset.whenEnded")
             }
             Section {
                 ForEach(folders) { folder in
@@ -372,9 +364,10 @@ struct PresetEditorView: View {
     private func save() {
         let ordered = folders.map(\.id).filter { selected.contains($0) }
         if let preset {
-            library.updatePreset(preset.id, name: name, folderIDs: ordered, shuffle: shuffle)
+            library.updatePreset(preset.id, name: name, folderIDs: ordered, shuffle: shuffle,
+                                 returnsToStart: returnsToStart)
         } else {
-            library.createPreset(name: name, folderIDs: ordered, shuffle: shuffle)
+            library.createPreset(name: name, folderIDs: ordered, shuffle: shuffle, returnsToStart: returnsToStart)
         }
         dismiss()
     }

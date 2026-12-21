@@ -3,10 +3,17 @@ import UIKit
 /// Hands photos to the system share sheet (save to Photos, AirDrop, other apps…).
 @MainActor
 enum ExportService {
-    static func share(_ refs: [PhotoRef]) {
-        guard !refs.isEmpty else { return }
+    /// `completion` runs when the share sheet has closed (or could not open).
+    static func share(_ refs: [PhotoRef], completion: (() -> Void)? = nil) {
+        guard !refs.isEmpty else {
+            completion?()
+            return
+        }
         let urls = prepareFiles(refs)
-        guard !urls.isEmpty, let presenter = UIApplication.shared.topViewController else { return }
+        guard !urls.isEmpty, let presenter = UIApplication.shared.topViewController else {
+            completion?()
+            return
+        }
         let controller = UIActivityViewController(activityItems: urls, applicationActivities: nil)
         if let bundleIdentifier = Bundle.main.bundleIdentifier {
             // Our own share extension would just put the photos back into "未分類".
@@ -16,6 +23,7 @@ enum ExportService {
             if let directory = urls.first?.deletingLastPathComponent() {
                 try? FileManager.default.removeItem(at: directory)
             }
+            completion?()
         }
         controller.popoverPresentationController?.sourceView = presenter.view
         presenter.present(controller, animated: true)

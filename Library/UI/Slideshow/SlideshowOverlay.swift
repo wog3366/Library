@@ -2,12 +2,15 @@ import SwiftUI
 
 /// Full-screen slideshow. Photos change on their own after the chosen interval (cross-fade);
 /// swiping left/right moves and restarts the interval; touching stops it at once, and it waits
-/// while the photo is pinched larger; a tap brings the interval slider back; swiping down or
-/// leaving the app ends it.
-/// The photos and the swipes are `SlideshowPager`; this view adds the clock and the interval slider.
+/// while the photo is pinched larger; swiping down or leaving the app ends it.
+/// A tap shows the viewer's buttons (with the interval slider in place of "編集") or hides them;
+/// they start hidden and hide again 2 seconds after they were last used. The button of the order
+/// playing pauses; sharing and deleting keep the photo on screen until they are done.
+/// The photos and the swipes are `SlideshowPager`; this view adds the clock and the buttons.
 struct SlideshowOverlay: View {
     @Bindable var session: SlideshowSession
     @Environment(AppModel.self) private var app
+    @Environment(LibraryStore.self) private var library
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(SettingsKeys.slideshowTransition) private var transitionIndex = SlideshowTransition.defaultIndex
@@ -15,23 +18,22 @@ struct SlideshowOverlay: View {
     @AppStorage(SettingsKeys.slideshowZoomPortrait) private var zoomPortrait = SlideshowZoom.defaultTenths
     @AppStorage(SettingsKeys.slideshowZoomLandscape) private var zoomLandscape = SlideshowZoom.defaultTenths
     @State private var pixelSize = 2048
+    @State private var confirmingDelete = false
 
     var body: some View {
-        ZStack(alignment: .top) {
+        ZStack {
             GeometryReader { proxy in
                 SlideshowPager(session: session, preceding: session.preceding, current: session.current,
                                upcoming: session.upcoming, maxPixel: pixelSize,
                                zoomTenths: zoomTenths(for: proxy.size), reduceMotion: reduceMotion,
-                               onTap: { session.revealSlider() }, onExit: { exit() })
+                               onTap: { session.toggleChrome() }, onExit: { exit() })
                     .onAppear { updatePixelSize(for: proxy.size) }
                     .onChange(of: proxy.size) { updatePixelSize(for: proxy.size) }
             }
             .ignoresSafeArea()
 
-            if session.sliderVisible {
-                sliderPanel
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
+            if session.chromeVisible {
+                chrome
                     .transition(.opacity)
             }
 
@@ -54,12 +56,85 @@ struct SlideshowOverlay: View {
         .task { await runClock() }
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
-            session.scheduleSliderHide()
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
         }
         .onChange(of: session.intervalIndex) { session.elapsed = 0 }
+        .onChange(of: confirmingDelete) { _, open in
+            if !open { session.setHeld(false) }
+        }
+    }
+
+    // MARK: - Buttons
+
+    /// The viewer's buttons, on dark glass over the photo.
+    private var chrome: some View {
+        VStack(spacing: 0) {
+            topBar
+            Spacer(minLength: 0)
+            bottomBar
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var topBar: some View {
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                GlassIconButton(title: "閉じる", systemImage: "chevron.backward") { exit() }
+                    .accessibilityIdentifier("slideshow.close")
+                if session.showsSlider {
+                    sliderPanel
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                } else {
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+    }
+
+    private var bottomBar: some View {
+        GlassEffectContainer(spacing: 16) {
+            ZStack {
+                HStack(spacing: 12) {
+                    GlassIconButton(title: "書き出す", systemImage: "square.and.arrow.up",
+                                    symbolLift: GlassIconButton.shareSymbolLift) { share() }
+                        .accessibilityIdentifier("slideshow.share")
+                    Spacer()
+                    GlassIconButton(title: "削除", systemImage: "trash") {
+                        session.setHeld(true)
+                        confirmingDelete = true
+                    }
+                    .accessibilityIdentifier("slideshow.delete")
+                    // Attached to the button so the dialog points at it.
+                    .confirmationDialog("この写真を削除しますか？", isPresented: $confirmingDelete,
+                                        titleVisibility: .visible) {
+                        Button("写真を削除", role: .destructive) { deleteCurrent() }
+                        Button("キャンセル", role: .cancel) {}
+                    } message: {
+                        Text("Library から完全に削除されます。この操作は取り消せません。")
+                    }
+                }
+                GlassButtonGroup {
+                    playButton(shuffle: false)
+                    playButton(shuffle: true)
+                }
+            }
+        }
+    }
+
+    /// Play or shuffle; the one of the order playing is the pause button.
+    private func playButton(shuffle: Bool) -> some View {
+        let pauses = session.showsPause(shuffle: shuffle)
+        let title: LocalizedStringKey = pauses ? "一時停止" : (shuffle ? "シャッフル再生" : "スライドショー")
+        return PlainIconButton(title: title,
+                               systemImage: pauses ? "pause.fill" : (shuffle ? "shuffle" : "play.fill")) {
+            session.pressPlay(shuffle: shuffle)
+        }
+        .contentTransition(.symbolEffect(.replace))
+        .accessibilityIdentifier(shuffle ? "slideshow.shuffle" : "slideshow.play")
     }
 
     /// Only the interval slider and the current value, on one glass capsule.
@@ -67,7 +142,7 @@ struct SlideshowOverlay: View {
         HStack(spacing: 14) {
             StepSlider.interval(index: $session.intervalIndex) { editing in
                 session.sliderInteracting = editing
-                if !editing { session.scheduleSliderHide() }
+                if !editing { session.scheduleChromeHide() }
             }
             Text(SlideshowInterval.label(at: session.intervalIndex))
                 .font(.footnote.weight(.semibold))
@@ -78,10 +153,8 @@ struct SlideshowOverlay: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 18)
-        .padding(.vertical, 8)
-        .frame(maxWidth: 480)
+        .frame(maxWidth: 480, minHeight: 48)
         .glassEffect(.regular, in: .capsule)
-        .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("slideshow.interval")
     }
@@ -106,6 +179,25 @@ struct SlideshowOverlay: View {
     private func exit() {
         session.isTransitioning = true
         app.finishSlideshow(showing: session.current)
+    }
+
+    // MARK: - Sharing and deleting
+
+    /// The photo stays while the share sheet is open; the slideshow is not paused.
+    private func share() {
+        session.setHeld(true)
+        ExportService.share([session.current]) { session.setHeld(false) }
+    }
+
+    /// Deletes the photo shown and goes on with the next one; the last photo ends the slideshow.
+    private func deleteCurrent() {
+        let deleting = session.current
+        let wasLast = !session.removeCurrent()
+        library.deletePhotos([deleting.id])
+        if wasLast {
+            session.isTransitioning = true
+            app.finishSlideshow(showing: nil)
+        }
     }
 
     // MARK: - Clock

@@ -10,6 +10,8 @@ struct FolderSummary: Identifiable, Hashable {
     let isInbox: Bool
     let count: Int
     let cover: PhotoRef?
+    /// The cover is a photo chosen with "サムネイルに設定" (not just the first photo).
+    var hasPinnedCover = false
     let photoSort: PhotoSort
     /// Place in the folder order "カスタム".
     let sortIndex: Double
@@ -20,6 +22,8 @@ struct PresetSummary: Identifiable, Hashable {
     let name: String
     let folderIDs: [UUID]
     let shuffle: Bool
+    /// Ends on the screen it was started from instead of the photo it ended on.
+    var returnsToStart = false
 }
 
 struct ImportProgress: Equatable {
@@ -97,21 +101,35 @@ final class LibraryStore {
             let id = folder.id
             let sort = PhotoSort(rawValue: folder.photoSortRaw) ?? .addedNewest
             let count = (try? context.fetchCount(FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }))) ?? 0
-            var coverDescriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }, sortBy: sort.descriptors)
-            coverDescriptor.fetchLimit = 1
-            let cover = (try? context.fetch(coverDescriptor))?.first.map { PhotoRef($0) }
+            // The photo chosen as the thumbnail while it is in the folder, else the first photo.
+            var pinned: PhotoRef?
+            if let pinnedID = folder.coverPhotoID {
+                var descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.id == pinnedID && $0.folderID == id })
+                descriptor.fetchLimit = 1
+                pinned = (try? context.fetch(descriptor))?.first.map { PhotoRef($0) }
+            }
+            var cover = pinned
+            if cover == nil {
+                var coverDescriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }, sortBy: sort.descriptors)
+                coverDescriptor.fetchLimit = 1
+                cover = (try? context.fetch(coverDescriptor))?.first.map { PhotoRef($0) }
+            }
             // "未分類" is named in the language shown, whatever it was called when it was made.
             let name = folder.isSystemInbox ? String(localized: "未分類") : folder.name
             return FolderSummary(id: id, name: name, createdAt: folder.createdAt,
                                  lastAddedAt: folder.lastAddedAt, isInbox: folder.isSystemInbox,
-                                 count: count, cover: cover, photoSort: sort, sortIndex: folder.sortIndex)
+                                 count: count, cover: cover, hasPinnedCover: pinned != nil,
+                                 photoSort: sort, sortIndex: folder.sortIndex)
         }
     }
 
     private func reloadPresets() {
         let order = [SortDescriptor(\SlideshowPreset.sortIndex), SortDescriptor(\SlideshowPreset.createdAt)]
         let all = (try? context.fetch(FetchDescriptor<SlideshowPreset>(sortBy: order))) ?? []
-        presets = all.map { PresetSummary(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle) }
+        presets = all.map {
+            PresetSummary(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle,
+                          returnsToStart: $0.returnsToStart)
+        }
     }
 
     /// Photos of one folder in the folder's chosen order.
@@ -158,6 +176,26 @@ final class LibraryStore {
             entry.element.sortIndex = Double(index)
         }
         commit()
+    }
+
+    /// "サムネイルに設定": shows this photo of the folder on its tile. Nil goes back to the first photo.
+    func setCover(_ photoID: UUID?, for folderID: UUID) {
+        guard let folder = folderModel(folderID), folder.coverPhotoID != photoID else { return }
+        if let photoID {
+            guard photoModel(photoID)?.folderID == folderID else { return }
+        }
+        folder.coverPhotoID = photoID
+        commit()
+    }
+
+    /// Photos leaving their folder stop being its thumbnail.
+    private func releaseCovers(of photos: [Photo]) {
+        let ids = Set(photos.map(\.id))
+        guard !ids.isEmpty else { return }
+        let pinned = (try? context.fetch(FetchDescriptor<Folder>(predicate: #Predicate<Folder> { $0.coverPhotoID != nil }))) ?? []
+        for folder in pinned where folder.coverPhotoID.map(ids.contains) == true {
+            folder.coverPhotoID = nil
+        }
     }
 
     func renameFolder(_ id: UUID, to rawName: String) {
@@ -248,6 +286,7 @@ final class LibraryStore {
         guard !ids.isEmpty else { return }
         let models = photoModels(ids)
         let files = models.map { RemovedFile($0) }
+        releaseCovers(of: models)
         models.forEach { context.delete($0) }
         if save() { Self.removeFiles(files) }
         reload()
@@ -260,6 +299,7 @@ final class LibraryStore {
         let front = lowest(\.sortIndex, in: target.id)
         let shuffleFront = lowest(\.shuffleIndex, in: target.id)
         let moving = photoModels(ids).filter { $0.folderID != target.id }.sorted { $0.addedAt < $1.addedAt }
+        releaseCovers(of: moving)
         for (offset, photo) in moving.enumerated() {
             photo.folderID = target.id
             photo.sortIndex = front - Double(offset + 1)
@@ -320,10 +360,11 @@ final class LibraryStore {
 
     // MARK: - Slideshows
 
-    func createPreset(name rawName: String, folderIDs: [UUID], shuffle: Bool) {
+    func createPreset(name rawName: String, folderIDs: [UUID], shuffle: Bool, returnsToStart: Bool = false) {
         let name = Self.cleanName(rawName)
         guard !name.isEmpty, !folderIDs.isEmpty else { return }
         let preset = SlideshowPreset(name: name, folderIDs: folderIDs, shuffle: shuffle)
+        preset.returnsToStart = returnsToStart
         // A new slideshow comes last.
         let last = ((try? context.fetch(FetchDescriptor<SlideshowPreset>())) ?? []).map(\.sortIndex).max()
         preset.sortIndex = last.map { $0 + 1 } ?? 0
@@ -346,12 +387,13 @@ final class LibraryStore {
         commit()
     }
 
-    func updatePreset(_ id: UUID, name rawName: String, folderIDs: [UUID], shuffle: Bool) {
+    func updatePreset(_ id: UUID, name rawName: String, folderIDs: [UUID], shuffle: Bool, returnsToStart: Bool = false) {
         let name = Self.cleanName(rawName)
         guard !name.isEmpty, !folderIDs.isEmpty, let preset = presetModel(id) else { return }
         preset.name = name
         preset.folderIDs = folderIDs
         preset.shuffle = shuffle
+        preset.returnsToStart = returnsToStart
         commit()
     }
 
@@ -379,7 +421,8 @@ final class LibraryStore {
             appVersion: appVersion,
             folders: folders.map {
                 BackupManifest.FolderRecord(id: $0.id, name: $0.name, createdAt: $0.createdAt, lastAddedAt: $0.lastAddedAt,
-                      isSystemInbox: $0.isSystemInbox, photoSort: $0.photoSortRaw, sortIndex: $0.sortIndex)
+                      isSystemInbox: $0.isSystemInbox, photoSort: $0.photoSortRaw, sortIndex: $0.sortIndex,
+                      coverPhotoID: $0.coverPhotoID)
             },
             photos: photos.map {
                 BackupManifest.PhotoRecord(id: $0.id, folderID: $0.folderID, fileName: $0.fileName, editedFileName: $0.editedFileName,
@@ -389,7 +432,8 @@ final class LibraryStore {
             },
             presets: presets.map {
                 BackupManifest.PresetRecord(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle,
-                                            createdAt: $0.createdAt, sortIndex: $0.sortIndex)
+                                            createdAt: $0.createdAt, sortIndex: $0.sortIndex,
+                                            returnsToStart: $0.returnsToStart)
             }
         )
     }
@@ -420,6 +464,8 @@ final class LibraryStore {
                 folder.lastAddedAt = record.lastAddedAt
                 folder.photoSortRaw = (PhotoSort(rawValue: record.photoSort) ?? .addedNewest).rawValue
                 if let sortIndex = record.sortIndex, sortIndex.isFinite { folder.sortIndex = sortIndex }
+                // Shown only while that photo is in the folder (it may not be in the backup).
+                folder.coverPhotoID = record.coverPhotoID
                 context.insert(folder)
                 targets[record.id] = record.id
                 newFolders += 1
@@ -458,6 +504,7 @@ final class LibraryStore {
             let preset = SlideshowPreset(id: record.id, name: name, folderIDs: folderIDs, shuffle: record.shuffle,
                                          createdAt: record.createdAt)
             if let sortIndex = record.sortIndex, sortIndex.isFinite { preset.sortIndex = sortIndex }
+            preset.returnsToStart = record.returnsToStart ?? false
             context.insert(preset)
             newPresets += 1
         }

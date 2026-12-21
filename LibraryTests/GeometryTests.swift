@@ -23,16 +23,27 @@ final class GeometryTests: XCTestCase {
         XCTAssertEqual(ViewerGeometry.displayPixelSize(for: CGSize(width: 2000, height: 2000), scale: 3), 4096)
     }
 
-    func testEditorLayoutShowsOnlyTheCrop() {
+    func testEditorLayoutFitsTheCrop() {
         let area = CGRect(x: 0, y: 0, width: 100, height: 100)
-        let layout = EditorLayout.make(area: area, imageSize: CGSize(width: 200, height: 100),
-                                       crop: CGRect(x: 0.5, y: 0, width: 0.5, height: 1), showingWhole: false)
-        XCTAssertEqual(layout.visible, area)
-        XCTAssertEqual(layout.image, CGRect(x: -100, y: 0, width: 200, height: 100))
+        let space = CropSpace(imageSize: CGSize(width: 200, height: 100), angle: 0)
+        let layout = EditorLayout.make(area: area, space: space, crop: CGRect(x: 0.5, y: 0, width: 0.5, height: 1))
+        XCTAssertEqual(layout.frame, area)
+        XCTAssertEqual(layout.canvas, CGRect(x: -100, y: 0, width: 200, height: 100))
+        XCTAssertEqual(layout.image, layout.canvas, "without straightening the canvas is the photo")
 
-        let whole = EditorLayout.make(area: area, imageSize: CGSize(width: 200, height: 100),
-                                      crop: CGRect(x: 0.5, y: 0, width: 0.5, height: 1), showingWhole: true)
-        XCTAssertEqual(whole.image, CGRect(x: 0, y: 25, width: 100, height: 50))
-        XCTAssertEqual(whole.visible, whole.image)
+        let whole = EditorLayout.make(area: area, space: space, crop: EditRecipe.fullCrop)
+        XCTAssertEqual(whole.frame, CGRect(x: 0, y: 25, width: 100, height: 50))
+        XCTAssertEqual(whole.canvas, whole.frame)
+
+        // While a side is dragged the photo stays and the frame follows the crop.
+        let pinned = EditorLayout.make(canvas: whole.canvas, space: space, crop: CGRect(x: 0, y: 0, width: 0.5, height: 1))
+        XCTAssertEqual(pinned.frame, CGRect(x: 0, y: 25, width: 50, height: 50))
+        XCTAssertEqual(pinned.canvas, whole.canvas)
+
+        // Straightened, the photo is drawn in the middle of its larger bounding box.
+        let turned = CropSpace(imageSize: CGSize(width: 200, height: 100), angle: 30)
+        let layoutTurned = EditorLayout.make(area: area, space: turned, crop: EditRecipe.fullCrop)
+        XCTAssertEqual(layoutTurned.image.midX, layoutTurned.canvas.midX, accuracy: 1e-9)
+        XCTAssertLessThan(layoutTurned.image.width, layoutTurned.canvas.width)
     }
 }

@@ -8,7 +8,9 @@ final class SlideshowSession {
     enum Origin {
         case viewer(FolderPhotosModel)
         case grid(FolderPhotosModel)
-        case preset
+        /// A custom slideshow from the home screen: when it ends it goes back there
+        /// (`returnsToStart`) or opens the photo it ended on.
+        case preset(returnsToStart: Bool)
     }
 
     enum DragAxis {
@@ -17,12 +19,19 @@ final class SlideshowSession {
         case vertical
     }
 
-    let photos: [PhotoRef]
+    private(set) var photos: [PhotoRef]
     let origin: Origin
     private(set) var currentIndex: Int
     private(set) var upcomingIndex: Int
     private(set) var precedingIndex: Int
+    /// Shuffled (the shuffle button) or in order (the play button).
+    private(set) var shuffle: Bool
     var intervalIndex: Int
+    /// The pause button: the photos stay until play is pressed again (swiping still works).
+    private(set) var isPaused = false
+    /// The share sheet or the delete confirmation is open: the photo stays meanwhile, without
+    /// pausing the slideshow.
+    private(set) var isHeld = false
     // Set by the pager, read by the clock.
     @ObservationIgnored var isTouching = false
     #if DEBUG
@@ -36,13 +45,15 @@ final class SlideshowSession {
     @ObservationIgnored var isZoomed = false
     /// False while the app is not in front (the app switcher, Control Center): the clock waits.
     @ObservationIgnored var isAppActive = true
-    var sliderVisible: Bool
+    /// The buttons over the photo, as in the viewer: hidden at the start, shown and hidden by a tap,
+    /// and hidden again 2 seconds after they were last used.
+    var chromeVisible = false
     var sliderInteracting = false
-    /// "スライダーを表示する": the slider shows at the start and when the photo is tapped.
+    /// "スライドショーごとに間隔を変更する": the interval slider is among the buttons.
     let showsSlider: Bool
     @ObservationIgnored var elapsed: Double = 0
     @ObservationIgnored private var sequence: SlideshowSequence
-    @ObservationIgnored private var sliderHideTask: Task<Void, Never>?
+    @ObservationIgnored private var chromeHideTask: Task<Void, Never>?
     /// The cross-fade asked for by the clock's last advance.
     @ObservationIgnored private var pendingFade: Double = 0
 
@@ -51,9 +62,9 @@ final class SlideshowSession {
         sequence.prepareNeighbours()
         self.photos = photos
         self.origin = origin
+        self.shuffle = shuffle
         self.intervalIndex = SlideshowInterval.clamped(intervalIndex)
         self.showsSlider = showsSlider
-        self.sliderVisible = showsSlider
         self.sequence = sequence
         self.currentIndex = sequence.current
         self.upcomingIndex = sequence.upcoming
@@ -94,35 +105,87 @@ final class SlideshowSession {
         elapsed = 0
     }
 
-    /// Advances the clock unless a finger is on the screen, the photo is zoomed or the app is not
-    /// in front; true when the next photo is due.
+    /// Advances the clock unless a finger is on the screen, the photo is zoomed, the slideshow is
+    /// paused or held, or the app is not in front; true when the next photo is due.
     func tick(_ delta: Double) -> Bool {
         guard photos.count > 1, let seconds = SlideshowInterval.seconds(at: intervalIndex),
-              !isTouching, !isTransitioning, dragAxis == .none, !isZoomed, isAppActive else {
+              !isTouching, !isTransitioning, dragAxis == .none, !isZoomed, isAppActive, !isPaused, !isHeld else {
             return false
         }
         elapsed += delta
         return elapsed >= seconds
     }
 
-    /// A tap on the photo brings the interval slider back; it fades out again as at the start.
-    func revealSlider() {
-        guard showsSlider else { return }
-        if !sliderVisible {
-            withAnimation(.easeInOut(duration: 0.25)) { sliderVisible = true }
+    // MARK: - Buttons
+
+    /// The play or shuffle button. The one of the order playing is the pause button: it pauses, and
+    /// pressed again it plays on. The other one plays in its order from the photo shown.
+    func pressPlay(shuffle requested: Bool) {
+        if requested == shuffle {
+            isPaused.toggle()
+        } else {
+            shuffle = requested
+            isPaused = false
+            sequence = SlideshowSequence(count: photos.count, shuffle: requested, start: currentIndex)
+            refreshIndices()
         }
-        scheduleSliderHide()
+        elapsed = 0
+        scheduleChromeHide()
     }
 
-    /// Fades the interval slider out after `seconds`, unless it is being used. With VoiceOver it
-    /// stays, so that it can be reached.
-    func scheduleSliderHide(after seconds: Double = 2) {
-        sliderHideTask?.cancel()
-        guard sliderVisible, !UIAccessibility.isVoiceOverRunning else { return }
-        sliderHideTask = Task { @MainActor [weak self] in
+    /// Whether the button of this order shows pause (its order is playing).
+    func showsPause(shuffle requested: Bool) -> Bool {
+        requested == shuffle && !isPaused
+    }
+
+    /// Sharing or the delete confirmation keeps the photo on screen; afterwards it stays a whole interval.
+    func setHeld(_ held: Bool) {
+        guard held != isHeld else { return }
+        isHeld = held
+        elapsed = 0
+        if held {
+            chromeHideTask?.cancel()
+        } else {
+            scheduleChromeHide()
+        }
+    }
+
+    /// Takes the current photo (deleted) out of the slideshow, which goes on with the photo that was
+    /// next. False when it was the last photo.
+    @discardableResult
+    func removeCurrent() -> Bool {
+        guard photos.count > 1 else { return false }
+        let nextID = upcoming.id
+        photos.remove(at: currentIndex)
+        let start = photos.firstIndex { $0.id == nextID } ?? 0
+        sequence = SlideshowSequence(count: photos.count, shuffle: shuffle, start: start)
+        pendingFade = 0.3
+        refreshIndices()
+        return true
+    }
+
+    // MARK: - Buttons on screen
+
+    /// A tap on the photo shows the buttons, or hides them when they are shown.
+    func toggleChrome() {
+        if chromeVisible {
+            chromeHideTask?.cancel()
+            withAnimation(.easeInOut(duration: 0.25)) { chromeVisible = false }
+        } else {
+            withAnimation(.easeInOut(duration: 0.25)) { chromeVisible = true }
+            scheduleChromeHide()
+        }
+    }
+
+    /// Hides the buttons after `seconds`, unless the slider is being used or sharing or deleting is
+    /// open. With VoiceOver they stay, so that they can be reached.
+    func scheduleChromeHide(after seconds: Double = 2) {
+        chromeHideTask?.cancel()
+        guard chromeVisible, !UIAccessibility.isVoiceOverRunning else { return }
+        chromeHideTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
-            guard let self, !Task.isCancelled, !self.sliderInteracting else { return }
-            withAnimation(.easeInOut(duration: 0.6)) { self.sliderVisible = false }
+            guard let self, !Task.isCancelled, !self.sliderInteracting, !self.isHeld else { return }
+            withAnimation(.easeInOut(duration: 0.4)) { self.chromeVisible = false }
         }
     }
 }

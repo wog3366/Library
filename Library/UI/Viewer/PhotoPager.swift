@@ -198,6 +198,13 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
         }
     }
 
+    /// A photo that went off screen is back at its normal size when it comes back (the cell keeps
+    /// its photo, and was shown still zoomed when swiped back to).
+    func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
+                        forItemAt indexPath: IndexPath) {
+        (cell as? ZoomCell)?.resetZoom()
+    }
+
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
         guard scrollView === collectionView else { return }
         for cell in collectionView.visibleCells.compactMap({ $0 as? ZoomCell }) where cell.photoID != currentID {

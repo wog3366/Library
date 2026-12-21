@@ -12,6 +12,9 @@ final class Folder {
     var photoSortRaw: String
     /// Place in the folder order "カスタム" (smaller comes first). Added in 1.0.5: 0 for older folders.
     var sortIndex: Double = 0
+    /// The photo chosen as the folder's thumbnail ("サムネイルに設定"); nil shows the first photo.
+    /// Added in 1.0.6. Cleared when that photo leaves the folder.
+    var coverPhotoID: UUID?
 
     init(id: UUID = UUID(), name: String, createdAt: Date = .now, isSystemInbox: Bool = false) {
         self.id = id
@@ -80,6 +83,9 @@ final class SlideshowPreset {
     /// Place among the custom slideshows (smaller comes first). Added in 1.0.5: 0 for older ones,
     /// which then stay in the order they were made.
     var sortIndex: Double = 0
+    /// When it ends: true goes back to the screen it was started from, false (the default, and older
+    /// slideshows) opens the photo it ended on. Added in 1.0.6.
+    var returnsToStart: Bool = false
 
     init(id: UUID = UUID(), name: String, folderIDs: [UUID], shuffle: Bool, createdAt: Date = .now) {
         self.id = id

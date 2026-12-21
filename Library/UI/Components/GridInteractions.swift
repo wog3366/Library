@@ -66,17 +66,17 @@ struct GridMenuItem {
     let action: () -> Void
 }
 
-/// The long-press menu and drag-to-rearrange of a grid (the photos of a folder, the folders on the
-/// home screen).
+/// The long-press menu and dragging of a grid (the photos of a folder, the folders on the home screen).
 ///
 /// SwiftUI's `.contextMenu` and `.onDrag` on the same cell did not hand over from the menu to a drag
 /// (iOS 26), so both are UIKit interactions on the grid's UIScrollView, which UIKit coordinates as in
 /// the Photos app: a long press shows the menu, and moving the finger then lifts the item and drags it.
-/// The order shown while dragging is kept when the item is let go. When rearranging is on, moving the
-/// finger after a short press (0.3 s) starts the drag at once, without waiting for the menu.
+/// Moving the finger after a short press (0.3 s) starts the drag at once, without waiting for the menu.
+/// The grid decides what a drag does (`onReorderMove`): rearrange, or only follow the finger and fly
+/// back when let go.
 struct ScrollViewGridInteractions: UIViewRepresentable {
     var menuEnabled: Bool
-    var reorderEnabled: Bool
+    var dragEnabled: Bool
     /// Corner radius of the item's picture, for the lifted copies.
     var cornerRadius: CGFloat = 6
     /// The item at a point in window coordinates.
@@ -150,8 +150,16 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             return recognizer
         }()
         private var menuAttached = false
+        /// The items menus were asked for, by the menu's identifier. The previews look the item up here:
+        /// with no preview, UIKit lifts the whole grid, which happened when a menu that was closing
+        /// forgot its item after the next one had been asked for.
+        private var menuHits: [String: GridItemHit] = [:]
+        /// Where the last menu was asked for (scroll view coordinates), for a preview without an item.
+        private var menuLocation: CGPoint = .zero
+        /// The item of the menu on screen, which a drag from the menu moves.
         private var menuHit: GridItemHit?
-        private var menuIsOpen = false
+        private var openMenus = 0
+        private var menuIsOpen: Bool { openMenus > 0 }
         /// A menu choice waits until the menu has gone, so that a sheet or dialog can be presented.
         private var pendingAction: (() -> Void)?
         private var draggedHit: GridItemHit?
@@ -211,11 +219,11 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             }
             // Dragging is off by default on iPhone. Set it only when it changes: the grid redraws
             // while the menu opens, and touching the setting then could cancel a lift in progress.
-            if dragInteraction.isEnabled != parent.reorderEnabled {
-                dragInteraction.isEnabled = parent.reorderEnabled
+            if dragInteraction.isEnabled != parent.dragEnabled {
+                dragInteraction.isEnabled = parent.dragEnabled
             }
-            if pressRecognizer.isEnabled != parent.reorderEnabled {
-                pressRecognizer.isEnabled = parent.reorderEnabled
+            if pressRecognizer.isEnabled != parent.dragEnabled {
+                pressRecognizer.isEnabled = parent.dragEnabled
             }
         }
 
@@ -227,6 +235,13 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
 
         private func windowPoint(_ location: CGPoint) -> CGPoint? {
             scrollView?.convert(location, to: nil)
+        }
+
+        /// The item with this ID where it is now, when nothing was kept for it.
+        private func currentHit(for id: UUID) -> GridItemHit? {
+            guard let parent, let frame = parent.frameOf(id),
+                  let hit = parent.itemAt(CGPoint(x: frame.midX, y: frame.midY)), hit.id == id else { return nil }
+            return hit
         }
 
         /// A copy of the item's picture placed over it, for the menu and drag previews.
@@ -254,8 +269,11 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             note("cfg")
             let items = parent.menuItems(hit.id)
             guard !items.isEmpty else { return nil }
-            menuHit = hit
-            return UIContextMenuConfiguration(identifier: hit.id.uuidString as NSString, previewProvider: nil) { [weak self] _ in
+            let key = hit.id.uuidString
+            if menuHits.count >= 8 { menuHits.removeAll() }
+            menuHits[key] = hit
+            menuLocation = location
+            return UIContextMenuConfiguration(identifier: key as NSString, previewProvider: nil) { [weak self] _ in
                 UIMenu(children: items.map { item in
                     UIAction(title: item.title, image: UIImage(systemName: item.systemImage),
                              attributes: item.isDestructive ? .destructive : []) { _ in
@@ -269,34 +287,49 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             if menuIsOpen { pendingAction = action } else { action() }
         }
 
-        private func menuPreview() -> UITargetedPreview? {
-            guard let scrollView, let hit = menuHit, let shot = snapshot(of: hit) else { return nil }
+        private func menuHit(for identifier: any NSCopying) -> GridItemHit? {
+            guard let key = (identifier as? NSString).map({ $0 as String }) else { return nil }
+            return menuHits[key] ?? UUID(uuidString: key).flatMap(currentHit(for:))
+        }
+
+        /// The item's picture, or an empty point where the finger is: never nil, which would lift the
+        /// whole grid.
+        private func menuPreview(for identifier: any NSCopying) -> UITargetedPreview? {
+            guard let scrollView else { return nil }
+            if let hit = menuHit(for: identifier), let shot = snapshot(of: hit) {
+                let parameters = UIPreviewParameters()
+                parameters.visiblePath = shot.path
+                return UITargetedPreview(view: shot.view, parameters: parameters,
+                                         target: UIPreviewTarget(container: scrollView, center: shot.center))
+            }
+            note("preview(none)")
             let parameters = UIPreviewParameters()
-            parameters.visiblePath = shot.path
-            return UITargetedPreview(view: shot.view, parameters: parameters,
-                                     target: UIPreviewTarget(container: scrollView, center: shot.center))
+            parameters.backgroundColor = .clear
+            return UITargetedPreview(view: UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1)), parameters: parameters,
+                                     target: UIPreviewTarget(container: scrollView, center: menuLocation))
         }
 
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
                                     highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
-            menuPreview()
+            menuPreview(for: identifier)
         }
 
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
                                     dismissalPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
-            menuPreview()
+            menuPreview(for: identifier)
         }
 
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                     willDisplayMenuFor configuration: UIContextMenuConfiguration,
                                     animator: (any UIContextMenuInteractionAnimating)?) {
             note("menu")
-            menuIsOpen = true
+            openMenus += 1
+            menuHit = menuHit(for: configuration.identifier)
             parent?.onMenuItemChange(menuHit?.id)
             // Held still long enough for the menu: from here a system drag takes over if the finger moves.
             if pressHit != nil, quickHit == nil {
                 pressRecognizer.isEnabled = false
-                pressRecognizer.isEnabled = parent?.reorderEnabled ?? false
+                pressRecognizer.isEnabled = parent?.dragEnabled ?? false
             }
         }
 
@@ -306,9 +339,12 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             note("menuEnd")
             let finish = { [weak self] in
                 guard let self else { return }
-                menuIsOpen = false
-                parent?.onMenuItemChange(nil)
-                if draggedHit == nil { menuHit = nil }
+                openMenus = max(0, openMenus - 1)
+                // Another menu that opened meanwhile keeps its item.
+                if openMenus == 0 {
+                    parent?.onMenuItemChange(nil)
+                    if draggedHit == nil { menuHit = nil }
+                }
                 let action = pendingAction
                 pendingAction = nil
                 action?()
@@ -323,7 +359,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         // MARK: - Drag
 
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
-            guard let parent, parent.reorderEnabled, let scrollView, quickHit == nil else {
+            guard let parent, parent.dragEnabled, let scrollView, quickHit == nil else {
                 note("items(off)")
                 return []
             }
@@ -360,13 +396,24 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             parent?.onReorderBegin(hit.id)
         }
 
+        /// The item's picture, or an empty point where the finger is: never nil, which would lift the
+        /// whole grid.
         func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem,
                              session: any UIDragSession) -> UITargetedDragPreview? {
-            guard let scrollView, let hit = draggedHit, let shot = snapshot(of: hit) else { return nil }
+            guard let scrollView else { return nil }
+            let id = item.localObject as? UUID
+            let hit = draggedHit.flatMap { $0.id == id ? $0 : nil } ?? id.flatMap(currentHit(for:))
+            if let hit, let shot = snapshot(of: hit) {
+                let parameters = UIDragPreviewParameters()
+                parameters.visiblePath = shot.path
+                return UITargetedDragPreview(view: shot.view, parameters: parameters,
+                                             target: UIDragPreviewTarget(container: scrollView, center: shot.center))
+            }
+            note("lift(none)")
             let parameters = UIDragPreviewParameters()
-            parameters.visiblePath = shot.path
-            return UITargetedDragPreview(view: shot.view, parameters: parameters,
-                                         target: UIDragPreviewTarget(container: scrollView, center: shot.center))
+            parameters.backgroundColor = .clear
+            return UITargetedDragPreview(view: UIView(frame: CGRect(x: 0, y: 0, width: 1, height: 1)), parameters: parameters,
+                                         target: UIDragPreviewTarget(container: scrollView, center: session.location(in: scrollView)))
         }
 
         /// Rearranging stays inside Library.
@@ -439,7 +486,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard gestureRecognizer === pressRecognizer else { return true }
             let lag = Int((ProcessInfo.processInfo.systemUptime - touch.timestamp) * 1000)
-            guard let parent, parent.reorderEnabled, !menuIsOpen, !systemDragStarted, quickHit == nil else {
+            guard let parent, parent.dragEnabled, !menuIsOpen, !systemDragStarted, quickHit == nil else {
                 note("rx(off, lag \(lag))", touchDown: true)
                 return false
             }

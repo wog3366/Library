@@ -19,6 +19,12 @@ final class ImagePipeline: @unchecked Sendable {
     private let largestDecoded = OSAllocatedUnfairLock(initialState: [String: Int]())
     /// Prefetches still waiting or decoding, by image key, so the pager can drop the ones it passed.
     private let prefetches = OSAllocatedUnfairLock(initialState: [String: (token: UUID, task: Task<Void, Never>)]())
+    /// Every decoded image by its cache key, held weakly: while a grid cell or the viewer still shows
+    /// one, it is found here after the caches above have let it go. NSCache empties itself when
+    /// Library goes to the background, and the long-press preview and the opening zoom then had no
+    /// image (an empty dark square) although the cells still showed theirs.
+    private let shown = NSMapTable<NSString, UIImage>(keyOptions: .copyIn, valueOptions: .weakMemory)
+    private let shownLock = NSLock()
 
     private init() {
         thumbnails.totalCostLimit = 80 * 1024 * 1024
@@ -45,17 +51,44 @@ final class ImagePipeline: @unchecked Sendable {
     // MARK: - Memory lookups (synchronous)
 
     func cachedThumbnail(for ref: PhotoRef, pixelSide: Int) -> UIImage? {
-        thumbnails.object(forKey: Self.thumbnailKey(ref, Self.bucket(forPixelSide: pixelSide)) as NSString)
+        thumbnail(forKey: Self.thumbnailKey(ref, Self.bucket(forPixelSide: pixelSide)))
     }
 
     /// The sharpest image of this photo already in memory, for an instant first frame.
     func bestCachedImage(for ref: PhotoRef) -> UIImage? {
-        if let maxPixel = largestDecoded.withLock({ $0[ref.cacheKey] }),
-           let image = large.object(forKey: Self.largeKey(ref, maxPixel) as NSString) {
-            return image
+        if let maxPixel = largestDecoded.withLock({ $0[ref.cacheKey] }) {
+            let key = Self.largeKey(ref, maxPixel)
+            if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
         }
         for bucket in Self.thumbnailBuckets.reversed() {
-            if let image = thumbnails.object(forKey: Self.thumbnailKey(ref, bucket) as NSString) { return image }
+            if let image = thumbnail(forKey: Self.thumbnailKey(ref, bucket)) { return image }
+        }
+        return nil
+    }
+
+    /// A thumbnail from the cache, or one still on screen (which then goes back into the cache).
+    private func thumbnail(forKey key: String) -> UIImage? {
+        if let image = thumbnails.object(forKey: key as NSString) { return image }
+        guard let image = shownImage(forKey: key) else { return nil }
+        thumbnails.setObject(image, forKey: key as NSString, cost: image.memoryCost)
+        return image
+    }
+
+    private func shownImage(forKey key: String) -> UIImage? {
+        shownLock.withLock { shown.object(forKey: key as NSString) }
+    }
+
+    private func remember(_ image: UIImage, forKey key: String) {
+        shownLock.withLock { shown.setObject(image, forKey: key as NSString) }
+    }
+
+    /// A thumbnail for a preview that has to appear now (a long press): from memory, or else read
+    /// from the thumbnail file in Caches. Nil when neither has it.
+    func thumbnailNow(for ref: PhotoRef, pixelSide: Int) -> UIImage? {
+        if let image = cachedThumbnail(for: ref, pixelSide: pixelSide) ?? bestCachedImage(for: ref) { return image }
+        for bucket in Self.thumbnailBuckets.reversed() where bucket <= Self.diskBucketLimit {
+            let url = thumbnailURL(for: ref.id, revision: ref.revision, bucket: bucket)
+            if let data = try? Data(contentsOf: url), let image = UIImage(data: data) { return image }
         }
         return nil
     }
@@ -66,11 +99,12 @@ final class ImagePipeline: @unchecked Sendable {
     func thumbnail(for ref: PhotoRef, pixelSide: Int) async -> UIImage? {
         let bucket = Self.bucket(forPixelSide: pixelSide)
         let key = Self.thumbnailKey(ref, bucket)
-        if let image = thumbnails.object(forKey: key as NSString) { return image }
+        if let image = thumbnail(forKey: key) { return image }
         return await run(on: thumbnailQueue) { [self] in
-            if let image = thumbnails.object(forKey: key as NSString) { return image }
+            if let image = thumbnail(forKey: key) { return image }
             guard let image = loadThumbnail(ref, bucket: bucket) else { return nil }
             thumbnails.setObject(image, forKey: key as NSString, cost: image.memoryCost)
+            remember(image, forKey: key)
             return image
         }
     }
@@ -79,12 +113,13 @@ final class ImagePipeline: @unchecked Sendable {
     /// images asked for on screen.
     func displayImage(for ref: PhotoRef, maxPixel: Int, prefetch: Bool = false) async -> UIImage? {
         let key = Self.largeKey(ref, maxPixel)
-        if let image = large.object(forKey: key as NSString) { return image }
+        if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
         return await run(on: largeQueue, priority: prefetch ? .low : .normal) { [self] in
-            if let image = large.object(forKey: key as NSString) { return image }
+            if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
             guard let cgImage = Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
             let image = UIImage(cgImage: cgImage)
             large.setObject(image, forKey: key as NSString, cost: image.memoryCost)
+            remember(image, forKey: key)
             largestDecoded.withLock { table in
                 if (table[ref.cacheKey] ?? 0) < maxPixel { table[ref.cacheKey] = maxPixel }
             }

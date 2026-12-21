@@ -1,119 +1,28 @@
 import SwiftUI
+import UIKit
 
-/// The crop frame drawn over the whole image: drag a corner to resize, drag inside to move.
-struct CropOverlay: View {
-    @Binding var crop: CGRect
-    /// Where the whole image is drawn (local coordinates).
-    let imageRect: CGRect
-    /// Pixel width / height to keep, or nil for a free crop.
-    let ratio: CGFloat?
-    /// Pixel size of the image after rotation.
-    let imageSize: CGSize
-    @State private var dragStart: CGRect?
-
-    private var frameRect: CGRect {
-        CGRect(x: imageRect.minX + crop.minX * imageRect.width,
-               y: imageRect.minY + crop.minY * imageRect.height,
-               width: crop.width * imageRect.width,
-               height: crop.height * imageRect.height)
-    }
-
-    var body: some View {
-        let rect = frameRect
-        ZStack {
-            Path { path in
-                path.addRect(imageRect)
-                path.addRect(rect)
-            }
-            .fill(Color.black.opacity(0.6), style: FillStyle(eoFill: true))
-            .allowsHitTesting(false)
-
-            ThirdsGrid()
-                .stroke(Color.white.opacity(dragStart == nil ? 0 : 0.55), lineWidth: 0.5)
-                .frame(width: rect.width, height: rect.height)
-                .position(x: rect.midX, y: rect.midY)
-                .allowsHitTesting(false)
-                .animation(.easeOut(duration: 0.2), value: dragStart == nil)
-
-            Rectangle()
-                .strokeBorder(Color.white.opacity(0.9), lineWidth: 1)
-                .frame(width: rect.width, height: rect.height)
-                .position(x: rect.midX, y: rect.midY)
-                .allowsHitTesting(false)
-
-            Color.clear
-                .contentShape(.rect)
-                .frame(width: max(rect.width - 44, 1), height: max(rect.height - 44, 1))
-                .position(x: rect.midX, y: rect.midY)
-                .gesture(moveGesture)
-
-            ForEach(CropMath.Corner.allCases) { corner in
-                CornerMark(corner: corner)
-                    .stroke(Color.white, style: StrokeStyle(lineWidth: 4, lineCap: .square))
-                    .frame(width: 48, height: 48)
-                    .contentShape(.rect)
-                    .position(corner.point(in: rect))
-                    .gesture(resizeGesture(corner))
-            }
-        }
-        .sensoryFeedback(.selection, trigger: dragStart == nil)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("切り取り範囲")
-        .accessibilityValue("幅 \(Int((crop.width * 100).rounded()))%、高さ \(Int((crop.height * 100).rounded()))%")
-        .accessibilityAction(named: "範囲を狭める") { scale(by: 0.9) }
-        .accessibilityAction(named: "範囲を広げる") { scale(by: 1 / 0.9) }
-    }
-
-    private var moveGesture: some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                let start = dragStart ?? crop
-                if dragStart == nil { dragStart = crop }
-                crop = CropMath.move(start, dx: value.translation.width / max(imageRect.width, 1),
-                                     dy: value.translation.height / max(imageRect.height, 1))
-            }
-            .onEnded { _ in dragStart = nil }
-    }
-
-    private func resizeGesture(_ corner: CropMath.Corner) -> some Gesture {
-        DragGesture(minimumDistance: 0)
-            .onChanged { value in
-                let start = dragStart ?? crop
-                if dragStart == nil { dragStart = crop }
-                crop = CropMath.resize(start, corner: corner,
-                                       dx: value.translation.width / max(imageRect.width, 1),
-                                       dy: value.translation.height / max(imageRect.height, 1),
-                                       ratio: ratio, imageSize: imageSize)
-            }
-            .onEnded { _ in dragStart = nil }
-    }
-
-    /// Accessibility: grows or shrinks the frame around its centre, keeping its shape.
-    private func scale(by factor: CGFloat) {
-        let shape = crop.width / max(crop.height, 0.0001)
-        var width = min(max(crop.width * factor, CropMath.minimumSide), 1)
-        var height = min(max(crop.height * factor, CropMath.minimumSide), 1)
-        if width / height > shape { width = height * shape } else { height = width / shape }
-        let x = min(max(crop.midX - width / 2, 0), 1 - width)
-        let y = min(max(crop.midY - height / 2, 0), 1 - height)
-        crop = CGRect(x: x, y: y, width: width, height: height)
-    }
-}
-
-/// An L-shaped corner handle whose bend sits at the centre of its frame.
-struct CornerMark: Shape {
-    let corner: CropMath.Corner
+/// A corner (an L) or a side (a short bar) of the crop frame, drawn at the centre of its frame.
+struct CropHandleMark: Shape {
+    let handle: CropHandle
 
     func path(in rect: CGRect) -> Path {
-        let length: CGFloat = 18
-        let inset: CGFloat = 1.5
-        let sx: CGFloat = corner.isLeft ? 1 : -1
-        let sy: CGFloat = corner.isTop ? 1 : -1
-        let bend = CGPoint(x: rect.midX - sx * inset, y: rect.midY - sy * inset)
         var path = Path()
-        path.move(to: CGPoint(x: bend.x + sx * length, y: bend.y))
-        path.addLine(to: bend)
-        path.addLine(to: CGPoint(x: bend.x, y: bend.y + sy * length))
+        let inset: CGFloat = 1.5
+        let sx: CGFloat = handle.movesLeft ? 1 : (handle.movesRight ? -1 : 0)
+        let sy: CGFloat = handle.movesTop ? 1 : (handle.movesBottom ? -1 : 0)
+        let bend = CGPoint(x: rect.midX - sx * inset, y: rect.midY - sy * inset)
+        if handle.isCorner {
+            let length: CGFloat = 18
+            path.move(to: CGPoint(x: bend.x + sx * length, y: bend.y))
+            path.addLine(to: bend)
+            path.addLine(to: CGPoint(x: bend.x, y: bend.y + sy * length))
+        } else if sx != 0 {
+            path.move(to: CGPoint(x: bend.x, y: bend.y - 9))
+            path.addLine(to: CGPoint(x: bend.x, y: bend.y + 9))
+        } else {
+            path.move(to: CGPoint(x: bend.x - 9, y: bend.y))
+            path.addLine(to: CGPoint(x: bend.x + 9, y: bend.y))
+        }
         return path
     }
 }
@@ -131,5 +40,101 @@ struct ThirdsGrid: Shape {
             path.addLine(to: CGPoint(x: rect.maxX, y: y))
         }
         return path
+    }
+}
+
+/// Pinching and moving the photo under the crop frame. UIKit recognisers, so that one or two fingers
+/// move it and two fingers zoom it at once, as in Photos. Whenever a finger comes or goes, the
+/// gesture starts again from what is shown (`onBegin`), so nothing jumps.
+struct CropGestureLayer: UIViewRepresentable {
+    var onBegin: () -> Void
+    /// Scale since the last start, how far the fingers' middle moved, and where it was at the start.
+    var onChange: (_ scale: CGFloat, _ translation: CGSize, _ anchor: CGPoint) -> Void
+    var onEnd: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let pinch = UIPinchGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handle(_:)))
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handle(_:)))
+        pan.maximumNumberOfTouches = 2
+        pinch.delegate = context.coordinator
+        pan.delegate = context.coordinator
+        view.addGestureRecognizer(pinch)
+        view.addGestureRecognizer(pan)
+        context.coordinator.view = view
+        context.coordinator.pinch = pinch
+        context.coordinator.pan = pan
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.parent = self
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var parent: CropGestureLayer
+        weak var view: UIView?
+        weak var pinch: UIPinchGestureRecognizer?
+        weak var pan: UIPanGestureRecognizer?
+        private var running = false
+        private var start: CGPoint = .zero
+        private var touches = 0
+
+        init(parent: CropGestureLayer) {
+            self.parent = parent
+            super.init()
+        }
+
+        private func isActive(_ recognizer: UIGestureRecognizer?) -> Bool {
+            recognizer?.state == .began || recognizer?.state == .changed
+        }
+
+        /// The fingers' middle and how many fingers, from whichever recogniser is running.
+        private func fingers(in view: UIView) -> (point: CGPoint, count: Int)? {
+            if let pan, isActive(pan) { return (pan.location(in: view), pan.numberOfTouches) }
+            if let pinch, isActive(pinch) { return (pinch.location(in: view), pinch.numberOfTouches) }
+            return nil
+        }
+
+        private func restart(in view: UIView) {
+            guard let current = fingers(in: view) else { return }
+            parent.onBegin()
+            start = current.point
+            touches = current.count
+            pinch?.scale = 1
+        }
+
+        @objc func handle(_ recognizer: UIGestureRecognizer) {
+            guard let view else { return }
+            switch recognizer.state {
+            case .began:
+                running = true
+                restart(in: view)
+            case .changed:
+                guard running, let current = fingers(in: view) else { return }
+                if current.count != touches {
+                    restart(in: view)
+                    return
+                }
+                let scale = isActive(pinch) ? (pinch?.scale ?? 1) : 1
+                parent.onChange(scale, CGSize(width: current.point.x - start.x, height: current.point.y - start.y), start)
+            default:
+                if isActive(pinch) || isActive(pan) {
+                    restart(in: view)
+                } else if running {
+                    running = false
+                    parent.onEnd()
+                }
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            other === pinch || other === pan
+        }
     }
 }
