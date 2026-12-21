@@ -51,14 +51,17 @@ struct PhotoEditorView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // In front of the photo, which can reach under them when zoomed in or straightened.
             topBar
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
+                .zIndex(1)
             GeometryReader { proxy in
                 canvas(bounds: CGRect(origin: .zero, size: proxy.size))
             }
             bottomPanel
                 .padding(.bottom, 8)
+                .zIndex(1)
         }
         .background(Color.black.ignoresSafeArea())
         .disabled(saving)
@@ -149,6 +152,9 @@ struct PhotoEditorView: View {
                             .position(x: shown.midX, y: shown.midY)
                     }
                     .accessibilityLabel("編集中の写真")
+                    // Larger than its area when zoomed in: clipping hides the rest but would not stop
+                    // it from taking the touches meant for the buttons above and below.
+                    .allowsHitTesting(false)
                 if mode == .crop {
                     cropOverlay(layout: layout, bounds: bounds, area: area, space: space)
                         .transition(.opacity)
