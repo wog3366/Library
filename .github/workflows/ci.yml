@@ -77,7 +77,10 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots
-          path: build/screenshots/*.png
+          # The UI hierarchy text is attached by XCTest when a UI test fails.
+          path: |
+            build/screenshots/*.png
+            build/screenshots/App_UI_hierarchy*
           if-no-files-found: warn
           retention-days: 14
 

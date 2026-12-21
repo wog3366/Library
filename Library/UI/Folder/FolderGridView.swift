@@ -13,6 +13,7 @@ struct FolderGridView: View {
     @State private var selecting = false
     @State private var selection = Set<UUID>()
     @State private var pinchBaseColumns: Int?
+    @State private var pinchEndedAt = Date.distantPast
     @State private var showingImporter = false
     @State private var confirmingDelete = false
     @State private var showingMoveSheet = false
@@ -68,7 +69,7 @@ struct FolderGridView: View {
                 }
             }
             .background {
-                ScrollViewPinch(onChange: pinchChanged, onEnd: { pinchBaseColumns = nil })
+                ScrollViewPinch(onChange: pinchChanged, onEnd: pinchEnded)
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.gridFrame = $0 }
         }
@@ -154,6 +155,8 @@ struct FolderGridView: View {
     }
 
     private func tap(_ ref: PhotoRef) {
+        // A finger lifted at the end of a pinch is not a tap.
+        guard pinchBaseColumns == nil, Date.now.timeIntervalSince(pinchEndedAt) > 0.35 else { return }
         if selecting {
             if selection.contains(ref.id) { selection.remove(ref.id) } else { selection.insert(ref.id) }
         } else {
@@ -170,6 +173,11 @@ struct FolderGridView: View {
         let target = min(max(Int((base / Double(max(scale, 0.05))).rounded()), 1), 10)
         guard target != columns else { return }
         changeColumns(to: target, anchor: location)
+    }
+
+    private func pinchEnded() {
+        pinchBaseColumns = nil
+        pinchEndedAt = .now
     }
 
     /// Changes the column count and keeps the photo under the fingers roughly in place.

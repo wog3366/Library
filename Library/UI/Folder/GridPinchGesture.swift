@@ -85,9 +85,10 @@ struct ScrollViewPinch: UIViewRepresentable {
             }
         }
 
+        /// Only together with the scroll view's own pan: a pinch must never also count as a tap on a photo.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            true
+            otherGestureRecognizer === scrollView?.panGestureRecognizer
         }
     }
 }

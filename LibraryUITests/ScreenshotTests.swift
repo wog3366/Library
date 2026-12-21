@@ -96,6 +96,7 @@ final class ScreenshotTests: XCTestCase {
         let grid = waitFor("grid.scroll")
         grid.pinch(withScale: 2.5, velocity: 2)
         snap("\(prefix)-10-grid-pinched")
+        XCTAssertFalse(element("viewer.close").exists, "pinching does not open a photo")
         // Pinch in on one photo so that both fingers start on the grid, not on the bars.
         waitFor("photo.4").pinch(withScale: 0.4, velocity: -2)
         Thread.sleep(forTimeInterval: 1)
@@ -157,12 +158,14 @@ final class ScreenshotTests: XCTestCase {
 
         grid.pinch(withScale: 2.5, velocity: 2)
         Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(element("viewer.close").exists, "pinching does not open a photo")
         let larger = waitFor("photo.0").frame.width
         XCTAssertGreaterThan(larger, start * 1.3, "pinching out shows fewer columns")
 
         // Pinch in on one photo so that both fingers start on the grid, not on the bars.
         waitFor("photo.4").pinch(withScale: 0.4, velocity: -2)
         Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(element("viewer.close").exists, "pinching does not open a photo")
         XCTAssertLessThan(waitFor("photo.0").frame.width, larger * 0.8, "pinching in shows more columns")
     }
 }
