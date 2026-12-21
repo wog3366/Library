@@ -34,6 +34,20 @@ final class ScreenshotTests: XCTestCase {
         add(attachment)
     }
 
+    /// In the simulator the first drag sometimes does not begin: the photo lifts, but moving the
+    /// finger does nothing, or the menu comes seconds late (CI, 2026-12-22: in the first test of a
+    /// job that drags, while the drags after it began). Drags once in the photos on screen, which
+    /// without the "カスタム" order are not rearranged, before a test checks dragging.
+    @MainActor
+    private func warmUpDragging() {
+        waitFor("photo.1").press(forDuration: 0.5, thenDragTo: waitFor("photo.3"),
+                                 withVelocity: .slow, thenHoldForDuration: 0.5)
+        Thread.sleep(forTimeInterval: 2)
+        if app.buttons["共有"].exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        }
+    }
+
     @MainActor
     @discardableResult
     private func waitFor(_ identifier: String, timeout: TimeInterval = 10,
@@ -385,6 +399,7 @@ final class ScreenshotTests: XCTestCase {
     func testCustomOrder() {
         launch(dark: false)
         waitFor("folder.旅行", timeout: 20).tap()
+        warmUpDragging()
         let third = waitFor("photo.3").value as? String
         let second = waitFor("photo.1").value as? String
         XCTAssertNotNil(third)
@@ -563,6 +578,10 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testFolderDrag() {
         launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        warmUpDragging()
+        app.buttons["BackButton"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1)
         // Every drag is checked, so that a failure shows which ways of dragging work.
         continueAfterFailure = true
         // "新しい追加順": 未分類, 旅行, 猫, 空, …
@@ -671,6 +690,7 @@ final class ScreenshotTests: XCTestCase {
     func testDragWithoutCustomOrder() {
         launch(dark: false)
         waitFor("folder.旅行", timeout: 20).tap()
+        warmUpDragging()
         let before = (0..<4).map { waitFor("photo.\($0)").value as? String }
         // Moving soon after the press (before the menu), then from the open menu.
         for hold in [0.5, 2.0] {
