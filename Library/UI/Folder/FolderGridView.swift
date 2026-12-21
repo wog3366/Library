@@ -31,9 +31,38 @@ struct FolderGridView: View {
     }
 
     var body: some View {
+        decoratedGrid
+            .navigationTitle(navigationTitle)
+            .navigationSubtitle(selecting ? "" : "\(model.photos.count)枚")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden(selecting)
+            .toolbar { toolbarContent }
+            .photoImporter(isPresented: $showingImporter, folderID: folderID, library: library)
+            .confirmationDialog(deleteTitle, isPresented: $confirmingDelete, titleVisibility: .visible) {
+                Button("\(selection.count)枚を削除", role: .destructive) { deleteSelection() }
+                Button("キャンセル", role: .cancel) {}
+            } message: {
+                Text("Library から完全に削除されます。この操作は取り消せません。")
+            }
+            .sheet(isPresented: $showingMoveSheet) {
+                MoveToFolderSheet(currentFolderID: folderID, count: selection.count) { target in
+                    moveSelection(to: target)
+                }
+            }
+            .onAppear(perform: appeared)
+            .onChange(of: library.version) { libraryChanged() }
+            .onChange(of: columns) { _, value in model.columns = value }
+            .onChange(of: app.viewer?.currentID) { _, id in followViewer(id) }
+            .onChange(of: app.pendingViewer) { openPendingViewer() }
+    }
+
+    private var gridColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: FolderPhotosModel.spacing), count: columns)
+    }
+
+    private var grid: some View {
         ScrollView {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: FolderPhotosModel.spacing), count: columns),
-                      spacing: FolderPhotosModel.spacing) {
+            LazyVGrid(columns: gridColumns, spacing: FolderPhotosModel.spacing) {
                 ForEach(model.photos) { ref in
                     cell(for: ref)
                 }
@@ -42,49 +71,51 @@ struct FolderGridView: View {
         }
         .scrollPosition($position)
         .scrollDisabled(pinchBaseColumns != nil)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-            model.viewportFrame = frame
-            if abs(frame.width - viewportWidth) > 0.5 { viewportWidth = frame.width }
-        }
-        .gesture(GridPinchGesture(onChange: pinchChanged, onEnd: { pinchBaseColumns = nil }))
-        .accessibilityAction(named: "列を減らす") { changeColumns(to: max(columns - 1, 1), anchor: viewportCenter) }
-        .accessibilityAction(named: "列を増やす") { changeColumns(to: min(columns + 1, 10), anchor: viewportCenter) }
-        .overlay {
-            if model.photos.isEmpty { emptyState }
-        }
-        .navigationTitle(selecting ? "\(selection.count)枚を選択" : (folder?.name ?? ""))
-        .navigationSubtitle(selecting ? "" : "\(model.photos.count)枚")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(selecting)
-        .toolbar { toolbarContent }
-        .photoImporter(isPresented: $showingImporter, folderID: folderID, library: library)
-        .confirmationDialog("\(selection.count)枚の写真を削除しますか？", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("\(selection.count)枚を削除", role: .destructive) {
-                library.deletePhotos(selection)
-                endSelection()
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportChanged($0) }
+    }
+
+    private var decoratedGrid: some View {
+        grid
+            .gesture(GridPinchGesture(onChange: pinchChanged, onEnd: { pinchBaseColumns = nil }))
+            .accessibilityAction(named: "列を減らす") { changeColumns(to: max(columns - 1, 1), anchor: viewportCenter) }
+            .accessibilityAction(named: "列を増やす") { changeColumns(to: min(columns + 1, 10), anchor: viewportCenter) }
+            .overlay {
+                if model.photos.isEmpty { emptyState }
             }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("Library から完全に削除されます。この操作は取り消せません。")
-        }
-        .sheet(isPresented: $showingMoveSheet) {
-            MoveToFolderSheet(currentFolderID: folderID, count: selection.count) { target in
-                library.movePhotos(selection, to: target)
-                endSelection()
-            }
-        }
-        .onAppear {
-            model.columns = columns
-            model.reload(from: library)
-            openPendingViewer()
-        }
-        .onChange(of: library.version) {
-            model.reload(from: library)
-            selection.formIntersection(Set(model.photos.map(\.id)))
-        }
-        .onChange(of: columns) { _, value in model.columns = value }
-        .onChange(of: app.viewer?.currentID) { _, id in followViewer(id) }
-        .onChange(of: app.pendingViewer) { openPendingViewer() }
+    }
+
+    private var navigationTitle: String {
+        selecting ? "\(selection.count)枚を選択" : (folder?.name ?? "")
+    }
+
+    private var deleteTitle: String {
+        "\(selection.count)枚の写真を削除しますか？"
+    }
+
+    private func appeared() {
+        model.columns = columns
+        model.reload(from: library)
+        openPendingViewer()
+    }
+
+    private func libraryChanged() {
+        model.reload(from: library)
+        selection.formIntersection(Set(model.photos.map(\.id)))
+    }
+
+    private func viewportChanged(_ frame: CGRect) {
+        model.viewportFrame = frame
+        if abs(frame.width - viewportWidth) > 0.5 { viewportWidth = frame.width }
+    }
+
+    private func deleteSelection() {
+        library.deletePhotos(selection)
+        endSelection()
+    }
+
+    private func moveSelection(to target: UUID) {
+        library.movePhotos(selection, to: target)
+        endSelection()
     }
 
     // MARK: - Cells
