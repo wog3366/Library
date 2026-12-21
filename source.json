@@ -28,6 +28,16 @@
       },
       "versions": [
         {
+          "version": "1.0.3",
+          "buildVersion": "4",
+          "date": "2026-12-21T08:38:32Z",
+          "localizedDescription": "- 設定に「バックアップ」を追加：写真（編集後も）・フォルダ・並び順・カスタムスライドショーを 1 つの ZIP ファイルにしてファイル App に保存し、「バックアップから戻す」でライブラリにない写真を戻せます\n- 写真アプリからの読み込みで、指でなぞって複数の写真を選べるようにしました\n- 削除した写真が縮んで消え、隙間が自然に詰まるようにしました\n- 一覧から写真を開く・閉じる動きを滑らかにしました\n- 並び順「カスタム」で、押してから少し動かしても並び替えが途切れないようにしました",
+          "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.0.3/Library.ipa",
+          "size": 3841797,
+          "sha256": "4ade128acc45b3c72f4c67e1f0e848a84730dec93a13f6038bd62024b9ec27f5",
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "1.0.2",
           "buildVersion": "3",
           "date": "2026-12-21T07:13:43Z",
