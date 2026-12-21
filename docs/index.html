@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F2F2F7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Library の入れ方（SideStore）</title>
+<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root {
+  --bg: #F2F2F7;
+  --card: #FFFFFF;
+  --text: #1C1C1E;
+  --sub: #6C6C70;
+  --line: rgba(60, 60, 67, 0.16);
+  --accent: #5E57E1;
+  --on-accent: #FFFFFF;
+  --soft: rgba(94, 87, 225, 0.11);
+  --warn-soft: rgba(255, 149, 0, 0.14);
+  --r-card: 16px;
+  --r-ctl: 12px;
+  --r-sm: 6px;
+}
+@supports (color: color(display-p3 1 1 1)) {
+  :root { --accent: color(display-p3 0.369 0.341 0.882); }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000000;
+    --card: #1C1C1E;
+    --text: #F2F2F7;
+    --sub: #A1A1A8;
+    --line: rgba(235, 235, 245, 0.16);
+    --accent: #8D8AFF;
+    --on-accent: #0F0D2E;
+    --soft: rgba(141, 138, 255, 0.17);
+    --warn-soft: rgba(255, 159, 10, 0.18);
+  }
+  @supports (color: color(display-p3 1 1 1)) {
+    :root { --accent: color(display-p3 0.553 0.541 1); }
+  }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.7 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", Meiryo, sans-serif;
+}
+main {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.hero { padding: 4px 4px 6px; }
+.hero img { display: block; width: 72px; height: 72px; border-radius: 16px; margin-bottom: 14px; }
+h1 { font-size: 26px; line-height: 1.3; margin: 0 0 8px; }
+.lead { margin: 0; color: var(--sub); }
+section { background: var(--card); border-radius: var(--r-card); padding: 18px 18px 14px; margin: 14px 0; }
+h2 { display: flex; align-items: center; gap: 10px; font-size: 19px; line-height: 1.4; margin: 0 0 10px; }
+.num {
+  flex: none; display: grid; place-items: center;
+  width: 28px; height: 28px; border-radius: var(--r-sm);
+  background: var(--soft); color: var(--accent); font-size: 15px; font-weight: 700;
+}
+.where {
+  flex: none; margin-left: auto;
+  font-size: 12px; font-weight: 600; color: var(--sub);
+  border: 1px solid var(--line); border-radius: var(--r-sm); padding: 1px 8px;
+}
+p { margin: 8px 0; }
+ul, ol { margin: 8px 0; padding-left: 1.4em; }
+li { margin: 6px 0; }
+.flow { list-style: none; padding: 0; margin: 4px 0 0; }
+.flow li { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); margin: 0; }
+.flow li:first-child { border-top: 0; }
+.flow a { text-decoration: none; color: inherit; }
+.flow .where { margin-left: 0; }
+.btn {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-height: 48px; padding: 10px 16px; margin: 12px 0;
+  border-radius: var(--r-ctl); background: var(--soft); color: var(--accent);
+  font-weight: 600; text-align: center; text-decoration: none;
+}
+.btn.primary { min-height: 56px; font-size: 17px; background: var(--accent); color: var(--on-accent); }
+.btn:active { opacity: 0.7; }
+.btn small { font-size: 13px; font-weight: 400; opacity: 0.85; }
+.note { font-size: 14px; color: var(--sub); }
+.warn { background: var(--warn-soft); border-radius: var(--r-ctl); padding: 10px 12px; margin: 12px 0; font-size: 15px; }
+.copy { display: flex; gap: 8px; margin: 8px 0 4px; }
+.copy code {
+  flex: 1; min-width: 0; overflow-wrap: anywhere;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  background: var(--bg); border-radius: var(--r-sm); padding: 10px;
+  -webkit-user-select: all; user-select: all;
+}
+.copy button {
+  flex: none; min-width: 92px; padding: 0 12px;
+  border: 0; border-radius: var(--r-ctl); background: var(--soft); color: var(--accent);
+  font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
+}
+.addr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
+footer { padding: 6px 4px; font-size: 14px; color: var(--sub); }
+footer ul { padding-left: 1.2em; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+</style>
+</head>
+<body>
+<main>
+
+<header class="hero">
+  <img src="icon-180.png" width="72" height="72" alt="">
+  <h1>Library を iPhone に入れる</h1>
+  <p class="lead">Library は App Store を通さず、SideStore というアプリを使って入れます。PC が要るのは SideStore を入れる最初の 1 回だけで、そのあとの追加・更新・7 日ごとの再署名は iPhone だけでできます。</p>
+</header>
+
+<section aria-labelledby="flow-title">
+  <h2 id="flow-title">流れ</h2>
+  <ol class="flow">
+    <li><span class="where">iPhone</span><a href="#vpn">1. LocalDevVPN を入れる</a></li>
+    <li><span class="where">PC</span><a href="#pc">2. SideStore を入れる（最初の 1 回だけ）</a></li>
+    <li><span class="where">iPhone</span><a href="#setup">3. SideStore の初期設定</a></li>
+    <li><span class="where">iPhone</span><a href="#add">4. Library を入れる</a></li>
+  </ol>
+  <a class="btn" href="#add">SideStore を入れ終えた方は 4. へ</a>
+</section>
+
+<section aria-labelledby="need-title">
+  <h2 id="need-title">用意するもの</h2>
+  <ul>
+    <li>iPhone（iOS 26 以降。パスコードを設定してあること）</li>
+    <li>Windows の PC（64 ビット版）と USB ケーブル（最初の 1 回だけ）</li>
+    <li>Apple ID（無料で使えます。普段と別の ID でも構いません）</li>
+    <li>Wi-Fi（モバイル通信では入れたり更新したりできません）</li>
+  </ul>
+</section>
+
+<section id="vpn" aria-labelledby="vpn-title">
+  <h2 id="vpn-title"><span class="num">1</span>LocalDevVPN を入れる<span class="where">iPhone</span></h2>
+  <a class="btn" href="https://apps.apple.com/app/localdevvpn/id6755608044">App Store で LocalDevVPN を開く</a>
+  <ol>
+    <li>入れたら開いて「Connect」を押します。</li>
+    <li>VPN 構成の追加を求められたら「許可」を押し、パスコードを入れます。</li>
+  </ol>
+  <p class="note">SideStore がアプリを入れたり更新したりする時に使う、iPhone の中だけで働く VPN です。通信を外のサーバーに送るものではありません。SideStore を使う時は、いつもつないでおきます。</p>
+</section>
+
+<section id="pc" aria-labelledby="pc-title">
+  <h2 id="pc-title"><span class="num">2</span>SideStore を入れる<span class="where">PC</span></h2>
+  <p>ここだけは Windows の PC で行います。PC のブラウザーでこのページ（<span class="addr">wog3366.github.io/Library</span>）を開くと、下のボタンからそのままダウンロードできます。</p>
+  <a class="btn" href="https://www.apple.com/itunes/download/win64">iTunes をダウンロード <small>Apple から直接・64 ビット版</small></a>
+  <a class="btn" href="https://github.com/nab138/iloader/releases/latest/download/iloader-windows-x64.msi">iloader をダウンロード <small>Windows 用 MSI</small></a>
+  <ol>
+    <li>iTunes と iloader をインストールします。iTunes は Microsoft Store 版より、Apple のサイトから落とす版がおすすめです。</li>
+    <li>iPhone を USB で PC につなぎます。iPhone に「このコンピュータを信頼しますか？」と出たら「信頼」を押し、パスコードを入れます。</li>
+    <li>iloader を開き、Apple ID でサインインします（大文字と小文字は区別されます）。</li>
+    <li>iPhone を選び、「Install SideStore (Stable)」を押します。</li>
+  </ol>
+  <p class="note">iloader の公式の配布先は GitHub と iloader.app だけです。ほかのサイトからは落とさないでください。</p>
+</section>
+
+<section id="setup" aria-labelledby="setup-title">
+  <h2 id="setup-title"><span class="num">3</span>SideStore の初期設定<span class="where">iPhone</span></h2>
+  <ol>
+    <li>「設定」›「一般」›「VPN とデバイス管理」を開き、「デベロッパ App」の下にある自分の Apple ID を選びます。</li>
+    <li>「信頼」を押します。再起動を求められたら許可して、パスコードを入れます。</li>
+    <li>「設定」›「プライバシーとセキュリティ」のいちばん下にある「デベロッパモード」をオンにします。iPhone が再起動します。</li>
+    <li>LocalDevVPN を開いて「Connect」を押します。</li>
+    <li>SideStore を開き、iloader と同じ Apple ID でサインインします。</li>
+    <li>下のタブの「My Apps」を開き、SideStore の右にある「7 DAYS」を押します。証明書について聞かれたら「Yes」か「Refresh Now」を押します。</li>
+    <li>いったんホーム画面に戻り、通知が出れば完了です。数秒たつと SideStore をまた開けます。</li>
+  </ol>
+</section>
+
+<section id="add" aria-labelledby="add-title">
+  <h2 id="add-title"><span class="num">4</span>Library を入れる<span class="where">iPhone</span></h2>
+  <p>Wi-Fi と LocalDevVPN をつなぎ、SideStore を一度開いてから、iPhone の Safari でこのボタンを押してください。</p>
+  <a class="btn primary" href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwog3366%2FLibrary%2Fmain%2Fsource.json">SideStore に Library を追加</a>
+  <p class="note">ボタンで何も起きない時は、このアドレスをコピーし、SideStore の「Sources」タブの右上の「+」から貼り付けます。</p>
+  <div class="copy">
+    <code id="source-url">https://raw.githubusercontent.com/wog3366/Library/main/source.json</code>
+    <button type="button" data-copy="source-url">コピー</button>
+  </div>
+  <span class="visually-hidden" role="status" id="copy-status"></span>
+  <ol>
+    <li>「Library」のソースを追加し、ソースの中の「Library」を開いて「FREE」を押します。</li>
+    <li>権限（App Group と写真ライブラリ）の確認が出たら、内容を確かめて続けます。</li>
+    <li>「App Contains Extensions」と出たら、「Keep App Extensions (Register App ID for Each Extension)」を選びます。</li>
+    <li>ホーム画面に Library が出たら完成です。</li>
+  </ol>
+  <p class="warn">「App Contains Extensions」で「Remove App Extensions」を選ぶと、Safari や X の共有から写真を保存する機能が使えなくなります。</p>
+</section>
+
+<section id="keep" aria-labelledby="keep-title">
+  <h2 id="keep-title">使い続けるには</h2>
+  <ul>
+    <li><b>7 日ごとの再署名：</b>無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限の前に、Wi-Fi と LocalDevVPN をつないで SideStore の「My Apps」を開き、アプリの右の「◯ DAYS」を押してください。SideStore をよく開くほど、自動で再署名される機会も増えます。</li>
+    <li><b>期限が切れたら：</b>写真は消えません。同じように再署名すれば、また開けます。</li>
+    <li><b>アプリの更新：</b>新しい版が出ると「My Apps」に「Update」が出ます。押すだけで更新され、写真やフォルダはそのまま残ります。</li>
+    <li><b>無料の Apple ID の制限：</b>同時に入れておけるアプリは 3 つまでで、SideStore と Library で 2 つ使います。1 週間に作れる App ID は 10 個までで、Library は本体と共有拡張で 2 個使います。</li>
+  </ul>
+</section>
+
+<section id="trouble" aria-labelledby="trouble-title">
+  <h2 id="trouble-title">うまくいかない時</h2>
+  <ul>
+    <li><b>サインインできない：</b>SideStore の「Settings」で Anisette のサーバーを「SideStore (new)」に変えてから、もう一度サインインします。</li>
+    <li><b>入れる・更新する途中で失敗する：</b>Wi-Fi と LocalDevVPN の両方がつながっているか確かめます。LocalDevVPN をいったん切ってから、つなぎ直すと直ることがあります。</li>
+    <li><b>iPhone を更新・リセットしたあとに動かない：</b>ペアリングファイルが無効になっていることがあります。PC の iloader で作り直してください（<a href="https://docs.sidestore.io/docs/advanced/pairing-file">公式の手順・英語</a>）。</li>
+  </ul>
+  <p class="note">詳しくは <a href="https://docs.sidestore.io/docs/installation/prerequisites">SideStore の公式ドキュメント（英語）</a>と<a href="https://docs.sidestore.io/docs/troubleshooting">トラブルシューティング</a>をご覧ください。</p>
+</section>
+
+<footer>
+  <ul>
+    <li>写真は iPhone の中の Library にだけ保存されます。<b>Library を削除すると写真も消えます。</b>大切な写真は書き出して残してください。</li>
+    <li>SideStore で使う Apple ID を変えると別のアプリとして扱われ、写真は引き継がれません。</li>
+    <li><a href="https://github.com/wog3366/Library">Library のソースコード（GitHub）</a>・<a href="https://github.com/wog3366/Library/releases">リリース一覧</a></li>
+    <li>このページの手順は 2026 年 12 月時点のものです。</li>
+  </ul>
+</footer>
+
+</main>
+<script>
+(function () {
+  var status = document.getElementById('copy-status');
+
+  function selectText(element) {
+    var range = document.createRange();
+    range.selectNodeContents(element);
+    var selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+
+  function flash(button, label) {
+    var original = button.getAttribute('data-label') || button.textContent;
+    button.setAttribute('data-label', original);
+    button.textContent = label;
+    status.textContent = label;
+    setTimeout(function () { button.textContent = original; }, 1800);
+  }
+
+  document.querySelectorAll('[data-copy]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var element = document.getElementById(button.getAttribute('data-copy'));
+      var text = element.textContent.trim();
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(
+          function () { flash(button, 'コピーしました'); },
+          function () { selectText(element); flash(button, '選択しました'); }
+        );
+      } else {
+        selectText(element);
+        flash(button, '選択しました');
+      }
+    });
+  });
+})();
+</script>
+</body>
+</html>

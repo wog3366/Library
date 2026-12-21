@@ -22,24 +22,27 @@
 
 ## はじめて入れる（Windows の PC を使う）
 
-SideStore 自体の入れ方は変わることがあるので、詳しくは [SideStore の公式ドキュメント](https://docs.sidestore.io) も見てください。以下は 2026 年 12 月時点の手順です（安定版 SideStore 0.6.3）。
+**スマホで開く導入ページ：<https://wog3366.github.io/Library/>**（各ダウンロード先へのリンクと、ボタン 1 つで SideStore に Library を追加するリンクがあります）
+
+PC が要るのは SideStore を入れる最初の 1 回だけです。以下は 2026 年 12 月時点の [SideStore の公式ドキュメント](https://docs.sidestore.io/docs/installation/prerequisites) に沿った手順です。
 
 ### 用意するもの
-1. PC に **iTunes**（Microsoft Store 版ではなく [Apple のサイトから直接ダウンロードする版](https://www.apple.com/itunes/) が推奨）
-2. PC に **iloader**（SideStore 公式ドキュメントの Installation から Windows 用をダウンロード）
-3. iPhone に **LocalDevVPN**（App Store から）
-4. Apple ID（無料のもので可。普段使いと別の ID でも構いません）
+1. iPhone に **LocalDevVPN**（[App Store](https://apps.apple.com/app/localdevvpn/id6755608044)）。開いて **Connect** を押し、VPN 構成の追加を許可する。
+2. PC（Windows の 64 ビット版）に **iTunes**（Microsoft Store 版より [Apple から直接ダウンロードする版](https://www.apple.com/itunes/download/win64) が推奨）
+3. PC に **iloader**（[Windows 用 MSI](https://github.com/nab138/iloader/releases/latest/download/iloader-windows-x64.msi)。公式の配布先は GitHub と iloader.app だけ）
+4. Apple ID（無料のもので可。普段使いと別の ID でも構いません）と Wi-Fi（モバイル通信では入れられません）
 
 ### SideStore を入れる
 1. iPhone を USB で PC につなぎ、iPhone に出る「このコンピュータを信頼しますか？」で「信頼」。
-2. PC で iloader を開き、Apple ID でサインインして **Install SideStore (Stable)** を実行。
-3. iPhone の **設定 › 一般 › VPN とデバイス管理** で、自分の Apple ID の項目を開いて「信頼」。
+2. PC で iloader を開き、Apple ID でサインインし、iPhone を選んで **Install SideStore (Stable)** を実行。
+3. iPhone の **設定 › 一般 › VPN とデバイス管理** で、「デベロッパ App」の自分の Apple ID を開いて「信頼」。再起動を求められたら許可してパスコードを入れる。
 4. **設定 › プライバシーとセキュリティ › デベロッパモード** をオンにして再起動（初回のみ）。
 5. LocalDevVPN を開いて **Connect**。
-6. SideStore を開き、同じ Apple ID でサインイン。サインインでエラーが出たら、SideStore の設定で Anisette サーバーを「SideStore (new)」に変えて再試行。
+6. SideStore を開き、iloader と同じ Apple ID でサインイン。
+7. **My Apps** で SideStore の右の **7 DAYS** を押して更新（証明書について聞かれたら Yes か Refresh Now）。ホーム画面に戻って通知が出れば完了。
 
 ### Library を入れる
-1. SideStore の **Browse › Sources › 「+」** で次の URL を追加します。
+1. 導入ページの **「SideStore に Library を追加」** を iPhone の Safari で押すか、SideStore の **Sources** タブの右上の「+」で次の URL を追加します。
 
    ```
    https://raw.githubusercontent.com/wog3366/Library/main/source.json
@@ -47,14 +50,20 @@ SideStore 自体の入れ方は変わることがあるので、詳しくは [Si
 
 2. 追加したソースの「Library」を開いて **FREE**（入手）を押す。
 3. 権限（App Group と写真ライブラリ）の確認が出たら内容を確かめて続行。
+4. **App Contains Extensions** と出たら **Keep App Extensions (Register App ID for Each Extension)** を選ぶ。Remove を選ぶと、Safari や X の共有から保存する機能が使えなくなります。
+
+### うまくいかない時
+- サインインできない：SideStore の **Settings** で Anisette のサーバーを「SideStore (new)」に変えて再試行。
+- 入れる・更新する途中で失敗する：Wi-Fi と LocalDevVPN の両方がつながっているか確かめる。
+- iPhone を更新・リセットしたあとに動かない：iloader でペアリングファイルを作り直す（[公式の手順](https://docs.sidestore.io/docs/advanced/pairing-file)）。
 
 ## 更新と 7 日ごとの再署名
 
 - **アプリの更新**：新しい版を公開すると、SideStore の **My Apps** に「Update」が出ます。押すだけで更新され、写真やフォルダはそのまま残ります。
-- **7 日ごとの再署名**：無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限前に LocalDevVPN を Connect した状態で SideStore の **My Apps** を開き、アプリの右の「7 DAYS」などの表示を押して更新（Refresh）してください。期限が切れてもデータは消えず、再署名すればまた開けます。
+- **7 日ごとの再署名**：無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限前に Wi-Fi と LocalDevVPN をつないだ状態で SideStore の **My Apps** を開き、アプリの右の「7 DAYS」などの表示を押して更新（Refresh）してください。期限が切れてもデータは消えず、再署名すればまた開けます。
 
 ### 無料 Apple ID の制限
-- 同時に入れておけるアプリは 3 つまで（SideStore 自身を含む）。
+- 同時に入れておけるアプリは 3 つまで（SideStore 自身を含む。SideStore と Library で 2 つ使います）。
 - 1 週間に作れる App ID は 10 個まで。Library は本体と共有拡張で 2 個使います。
 
 ## データについての注意

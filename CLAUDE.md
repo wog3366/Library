@@ -30,3 +30,5 @@
 - `git tag v1.2.3 && git push origin v1.2.3`（または Actions の Release を手動実行）。release.yml が IPA を作り GitHub Release に置き、`source.json` の versions 先頭に追加して main に push する。
 - バンドル ID：本体 `io.github.wog3366.library`、拡張 `.share`、App Group `group.io.github.wog3366.library`（SideStore が実機でチーム ID を付けて書き換える。`AppGroup.swift` が実際の ID を探す）。
 - 権限を増やしたら `source.json` の `appPermissions`（entitlements と Info.plist の NS*UsageDescription）も必ず同じにする。食い違うと SideStore が導入を拒む。
+- 導入ページ：`docs/index.html` を GitHub Pages（main の `/docs`）で https://wog3366.github.io/Library/ に公開（外部の読み込みなし・noindex）。ソースの追加は `sidestore://source?url=<エンコードした source.json の URL>`（SideStore 0.6.3〜0.7.0 のコードで確認）。SideStore の手順が変わったら README と一緒に直す。
+- 無料の Apple ID で Library を入れると「App Contains Extensions」が出る。「Keep App Extensions (Register App ID for Each Extension)」を選ぶよう案内する（Remove だと共有拡張が消える）。

@@ -5,7 +5,7 @@
   "subtitle": "自分専用の写真アプリ",
   "description": "オフラインで写真を整理・閲覧する個人用アプリ Library の配信元です。",
   "iconURL": "https://raw.githubusercontent.com/wog3366/Library/main/docs/icon.png",
-  "website": "https://github.com/wog3366/Library",
+  "website": "https://wog3366.github.io/Library/",
   "tintColor": "5E57E1",
   "apps": [
     {
