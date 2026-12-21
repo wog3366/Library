@@ -97,7 +97,8 @@ jobs:
           fi
 
       - name: Check the ZIP files written by the unit tests
-        if: matrix.shard == 'rest'
+        # Also after a failed UI test: the unit tests' files and timings are still worth seeing.
+        if: ${{ !cancelled() && matrix.shard == 'rest' }}
         run: |
           shopt -s nullglob
           files=(build/screenshots/*.zip)
