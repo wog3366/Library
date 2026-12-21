@@ -172,4 +172,26 @@ final class EditRendererTests: XCTestCase {
         let vignetted = EditRenderer.apply(recipe, to: solid(0.6))
         XCTAssertLessThan(try color(of: vignetted, x: 0, y: 0).g, try color(of: vignetted, x: 20, y: 15).g - 10)
     }
+
+    /// On the preview, the vignette falls on the middle of the crop and darkens toward its corners,
+    /// at the preview's real size.
+    func testPreviewVignetteDarkensTowardTheCropCorners() throws {
+        let preview = try XCTUnwrap(CIContext().createCGImage(solid(0.6, width: 1600, height: 1200),
+                                                              from: CGRect(x: 0, y: 0, width: 1600, height: 1200)))
+        let source = EditSource(preview: preview, fullSize: CGSize(width: 3200, height: 2400))
+        var recipe = EditRecipe()
+        recipe.angle = 8
+        recipe.crop = recipe.cropSpace(for: source.fullSize).largest(ratio: 4.0 / 3.0, around: EditRecipe.fullCrop)
+        recipe.vignette = 1
+        let placement = try XCTUnwrap(EditRenderer.previewVignette(for: recipe, source: source))
+        XCTAssertEqual(placement.center.x, 800, accuracy: 1, "a centred crop's middle is the preview's middle")
+        XCTAssertEqual(placement.center.y, 600, accuracy: 1)
+        let rendered = try XCTUnwrap(EditRenderer.renderPreview(source, recipe: recipe, vignette: placement))
+        let image = CIImage(cgImage: rendered.image)
+        // Nine tenths of the way from the middle toward a corner of the crop (4:3, so along 0.8, 0.6).
+        let reach = placement.radius / 0.6 * 0.9
+        let corner = try color(of: image, x: 800 - Int(reach * 0.8), y: 600 - Int(reach * 0.6))
+        let middle = try color(of: image, x: 800, y: 600)
+        XCTAssertLessThan(corner.g, middle.g - 10, "the corners of the crop are darker (\(corner.g) vs \(middle.g))")
+    }
 }

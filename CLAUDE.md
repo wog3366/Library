@@ -14,7 +14,7 @@
 - `Library/`：本体（App・Model・Storage・Import・UI・Debug）。`Shared/`：本体と拡張の共通。`LibraryShare/`：共有拡張。
 - `LibraryTests/`：単体テスト。`LibraryUITests/`：見本データ（起動引数 `-uiTestSeed`、DEBUG のみ）で画面を回りスクリーンショットを添付。
 - データ：SwiftData（Application Support/Library/Library.store）＋写真ファイル（Originals・Edited、完全保護）。サムネイルは Caches。
-- 編集は非破壊：元ファイルは変えず、`EditRecipe` を DB に、描画結果を Edited/<id>-r<rev>.heic に保存。プレビューの回転は `EditRecipe.imageOrientation`、保存は `EditRenderer.geometry`（両者の一致は単体テストで確認）。
+- 編集は非破壊：元ファイルは変えず、`EditRecipe` を DB に、描画結果を Edited/<id>-r<rev>.heic に保存。プレビューの回転は `EditRecipe.imageOrientation`（傾きは rotationEffect）、保存は `EditRenderer.geometry`（両者の一致は単体テストで確認）。
 
 ## ビルド・確認（Mac なし）
 - GitHub Actions `macos-26`：`.github/workflows/ci.yml` が生成・ビルド・単体/UI テスト・スクリーンショット・アイコン描画・Release IPA 作成まで行う。テストは matrix の 3 ジョブ（tours・flows・rest）に分けて同時に走らせ、Release IPA とアイコンは別ジョブ（release-build）。長い UI テストは ci.yml の env `TOURS`・`FLOWS` に並べ、それ以外（単体テスト・新しいテスト）は rest で走る。シミュレーターは最初に `simctl boot` を始め、ビルドの後に `bootstatus -b` で待つ（以前は起動に約 4 分かかっていた）。
@@ -71,3 +71,15 @@
 - テストは日本語で走らせる：単体テストは project.yml のスキームの test の commandLineArguments（`-AppleLanguages (ja)`。テストを載せる本体だけに届く）、UI テストは起動引数 `-AppleLanguages (ja)`。CI のシミュレーターは英語。xcodebuild の `-testLanguage` は UI テストの起動にも効くはずなので使わない（言語の UI テストが英語・ドイツ語で開き直すため）。
 - 詳細表示を開く動きの途中で写真に触ると、`TouchDownObserver`（触れた瞬間に知らせて自分はすぐ失敗する認識器）で開き終える。開く間のページャーは不透明度 0.02（1% 未満だと UIKit が触れたことを下へ通す）。
 
+
+## 1.0.6 で足した事（2026-12-22）
+- スライドショー：始めはボタンを隠し、タップで出し入れ（`SlideshowSession.chromeVisible`、2 秒で消える。VoiceOver 中・スライダー操作中・共有や削除の間は消さない）。上は閉じると間隔のスライダー、下は詳細表示と同じ共有・再生（順番／シャッフル）・削除。今と同じ方の再生ボタンは一時停止（`isPaused`、モードはそのまま）。共有と削除の間は `setHeld` で時計だけを止める（一時停止の表示にはしない）。
+- カスタムスライドショーの「終了したとき」：`SlideshowPreset.returnsToStart`（false＝その写真を開く、true＝元の画面に戻る。`AppModel.finishSlideshow`）。
+- 写真一覧：「写真だけを表示」（右下、`chromeHidden`）でバー・下のボタン・スクロール端の帯を隠し、フォルダ名だけを一覧の先頭に出す（押すと戻る）。詳細を開いた時・画面を離れた時に戻す。並べ替えるのは並び順「カスタム」の時だけで、ほかの並び順でも長押しで写真を動かせ、離すと元の位置に戻る（`ScrollViewGridInteractions` の `dragEnabled`）。
+- フォルダの表紙の固定：`Folder.coverPhotoID`（写真がフォルダを離れる・消えると `releaseCovers` が外す。バックアップの manifest にも入る）。写真の長押し「サムネイルに設定」、ホームのフォルダの長押し「サムネイル設定」（`CoverPickerView`）・「使用中のサムネイルを解除」。
+- 長押しのプレビューや開く動きで写真が黒くなった（アプリが裏に回ると NSCache が空になるため）：`ImagePipeline` は表示中の画像を弱参照の表（`shown`）でも引き、プレビューの画像は `thumbnailNow`（メモリ → Caches のサムネイルを同期で読む）。メニューのプレビューは項目が見つからない時も nil にしない（nil だとグリッド全体が持ち上がる）。
+- 詳細表示：ページが外れた時（`didEndDisplaying`）に拡大を戻す。共有の記号は円の中心より下に見えるので `GlassIconButton.shareSymbolLift`（大きさの 3.5%）だけ上げる。
+- 設定の「フォルダの並び順」をなくした（利用者の指示）。ホームの並びは長押しで動かす「カスタム」（`setFolderOrder`）か、初期の「新しい追加順」。
+- 写真編集：`EditRecipe` に傾き `angle`（度、画面で時計回り、±45°）と調整 9 項目（露出・ハイライト・シャドウ・ブラックポイント・自然な彩度・暖かみ・色合い・シャープネス・ビネット）を足した。古い記録は `init(from:)` が足りない値を既定値にして読む。切り取りの範囲は「キャンバス」（向きを直した写真を angle だけ回した外接矩形）に正規化し、傾きがなければ従来と同じ。範囲の計算（写真の上にあるか、最大の範囲、ピンチ、角と辺のドラッグ、傾けた時）はすべて `CropSpace`。
+- 編集の描画：`EditRenderer.geometry` は quarter turns → 反転 → 傾き（端を `clampedToExtent` で伸ばしてから回し、キャンバスで切る）。プレビューは向きを UIImage の orientation、傾きを `rotationEffect` で表し、色とビネットだけを描き直す（ビネットは調整モードの時だけ、`previewVignette` で切り取りの中心に置く）。シャープネスの半径は写真の長辺 / 1600。
+- 編集の操作：切り取り中のピンチと移動は `CropGestureLayer`（UIKit の pinch と pan を同時に認識し、指の数が変わるたびに基準を取り直す）。角と辺のドラッグ中は写真を止め（`EditorLayout.make(canvas:)`）、離すと枠が画面いっぱいに戻る。傾きのスライダーは動かし始めの範囲から計算するので、戻すと範囲も大きく戻る。

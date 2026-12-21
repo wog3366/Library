@@ -71,7 +71,10 @@ struct HomeView: View {
                             tileFrames.tiles[folder.id] = $0
                             tileFrames.places[place] = (folder.id, $0)
                         }
-                        .onDisappear { tileFrames.remove(folder.id) }
+                        // Hidden, not forgotten: coming back from a folder reports no new frame when the
+                        // tile has not moved, and a long press must still find it.
+                        .onAppear { tileFrames.show(folder.id) }
+                        .onDisappear { tileFrames.hide(folder.id) }
                         .confirmationDialog("「\(folder.name)」を削除しますか？",
                                             isPresented: deleteBinding(for: folder),
                                             titleVisibility: .visible) {
@@ -176,7 +179,7 @@ struct HomeView: View {
     /// The folder under a point (window coordinates), with its cover as the picture that lifts.
     private func folderHit(at point: CGPoint) -> GridItemHit? {
         guard pinchBaseColumns == nil, nameAlert == nil,
-              let id = tileFrames.tiles.first(where: { $0.value.contains(point) })?.key,
+              let id = tileFrames.tile(at: point),
               let folder = library.folder(id: id), let cover = tileFrames.covers[id] else { return nil }
         return GridItemHit(id: id, frame: cover, image: coverImage(for: folder, side: cover.width))
     }
@@ -386,17 +389,26 @@ final class FolderTileFrames {
     /// other folders were: their frames arrive a moment after they move, and the order would swing back.
     var places: [Int: (id: UUID, frame: CGRect)] = [:]
 
-    func remove(_ id: UUID) {
-        tiles[id] = nil
-        covers[id] = nil
-        for (place, entry) in places where entry.id == id {
-            places[place] = nil
-        }
+    /// Folders whose tiles are not on screen (scrolled away, deleted, or another screen in front). Their
+    /// frames are kept but not used.
+    private(set) var hidden: Set<UUID> = []
+
+    func hide(_ id: UUID) {
+        hidden.insert(id)
+    }
+
+    func show(_ id: UUID) {
+        hidden.remove(id)
+    }
+
+    /// The folder whose tile is under a point (window coordinates).
+    func tile(at point: CGPoint) -> UUID? {
+        tiles.first { !hidden.contains($0.key) && $0.value.contains(point) }?.key
     }
 
     /// The place under a point (window coordinates).
     func place(at point: CGPoint) -> Int? {
-        places.first { $0.value.frame.contains(point) }?.key
+        places.first { !hidden.contains($0.value.id) && $0.value.frame.contains(point) }?.key
     }
 }
 

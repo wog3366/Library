@@ -92,6 +92,13 @@ final class EditRecipeTests: XCTestCase {
         XCTAssertEqual(side.maxX, 1, accuracy: 0.002)
         XCTAssertEqual(side.minY, 0.25, accuracy: 1e-9)
         XCTAssertEqual(side.height, 0.5, accuracy: 1e-9)
+
+        // On screen the frame stops at the edge of the crop area, even where the photo goes on.
+        let onScreen = CGRect(x: 0.2, y: 0.2, width: 0.6, height: 0.6)
+        let held = space.resized(from: start, to: space.dragged(start, handle: .right, by: CGSize(width: 0.3, height: 0), ratio: nil),
+                                 keepingShape: false, within: onScreen)
+        XCTAssertEqual(held.maxX, 0.8, accuracy: 0.002)
+        XCTAssertEqual(held.minX, 0.25, accuracy: 1e-9)
     }
 
     /// Pinching zooms about the fingers, and the photo stops at its edges and at its whole size.

@@ -694,7 +694,9 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(pin.waitForExistence(timeout: 3), "the photo menu offers サムネイルに設定")
         pin.tap()
         Thread.sleep(forTimeInterval: 1)
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.buttons["BackButton"].firstMatch.tap()
+        // Back on the home screen, a long press right away finds the folder (its frame is kept).
+        Thread.sleep(forTimeInterval: 1)
 
         waitFor("folder.旅行").press(forDuration: 1.2)
         let release = app.buttons["使用中のサムネイルを解除"].firstMatch
@@ -756,13 +758,18 @@ final class ScreenshotTests: XCTestCase {
         snap("light-44-editor-straightened", settle: 0.8)
 
         app.buttons["調整"].firstMatch.tap()
-        waitFor("editor.tool.vignette").tap()
+        // The last of the tools: the strip scrolls sideways.
+        let vignette = waitFor("editor.tool.vignette")
+        for _ in 0..<4 where !vignette.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        vignette.tap()
         waitFor("editor.slider").adjust(toNormalizedSliderPosition: 1)
-        snap("light-45-editor-vignette", settle: 1)
+        snap("light-45-editor-vignette", settle: 3)
 
         waitFor("editor.cancel").tap()
         let discard = app.buttons["変更を破棄"].firstMatch
-        XCTAssertTrue(discard.waitForExistence(timeout: 3), "leaving asks before discarding the changes")
+        let asked = discard.waitForExistence(timeout: 5)
+        snap("light-46-editor-discard", settle: 0.3)
+        XCTAssertTrue(asked, "leaving asks before discarding the changes")
         discard.tap()
         waitFor("viewer.close")
     }

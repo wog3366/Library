@@ -42,6 +42,7 @@ struct PhotoEditorView: View {
     /// The crop and angle when straightening began.
     @State private var straightenStart: (crop: CGRect, angle: Double)?
     @State private var showsGuides = false
+    @State private var previewRenders = PreviewRenders()
 
     private var needsSave: Bool { revertRequested || recipe != initialRecipe }
     private var space: CropSpace? { source.map { recipe.cropSpace(for: $0.fullSize) } }
@@ -71,7 +72,7 @@ struct PhotoEditorView: View {
         .statusBarHidden(true)
         .preferredColorScheme(.dark)
         .task { await load() }
-        .task(id: previewKey) { await renderPreview() }
+        .onChange(of: previewKey, initial: true) { renderPreview() }
         .alert("保存できませんでした",
                isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
@@ -129,8 +130,9 @@ struct PhotoEditorView: View {
     private func canvas(bounds: CGRect) -> some View {
         if let preview, let space {
             let padding: CGFloat = mode == .crop ? 30 : 14
+            let area = bounds.insetBy(dx: padding, dy: padding)
             let layout = pinnedCanvas.map { EditorLayout.make(canvas: $0, space: space, crop: recipe.crop) }
-                ?? EditorLayout.make(area: bounds.insetBy(dx: padding, dy: padding), space: space, crop: recipe.crop)
+                ?? EditorLayout.make(area: area, space: space, crop: recipe.crop)
             let image = UIImage(cgImage: preview.image, scale: 1, orientation: recipe.imageOrientation)
             // While adjusting only the crop shows; while cropping the rest is dimmed around it.
             let shown = mode == .crop ? bounds : layout.frame
@@ -148,7 +150,7 @@ struct PhotoEditorView: View {
                     }
                     .accessibilityLabel("編集中の写真")
                 if mode == .crop {
-                    cropOverlay(layout: layout, bounds: bounds, space: space)
+                    cropOverlay(layout: layout, bounds: bounds, area: area, space: space)
                         .transition(.opacity)
                 }
             }
@@ -163,7 +165,7 @@ struct PhotoEditorView: View {
         }
     }
 
-    private func cropOverlay(layout: EditorLayout, bounds: CGRect, space: CropSpace) -> some View {
+    private func cropOverlay(layout: EditorLayout, bounds: CGRect, area: CGRect, space: CropSpace) -> some View {
         let frame = layout.frame
         return ZStack {
             Path { path in
@@ -213,7 +215,7 @@ struct PhotoEditorView: View {
                         .frame(width: 44, height: 44)
                         .contentShape(.rect)
                         .position(handle.point(in: frame))
-                        .gesture(handleGesture(handle, layout: layout, space: space))
+                        .gesture(handleGesture(handle, layout: layout, area: area, space: space))
                         .accessibilityHidden(true)
                 }
             }
@@ -223,7 +225,8 @@ struct PhotoEditorView: View {
 
     // MARK: - Cropping by hand
 
-    private func handleGesture(_ handle: CropHandle, layout: EditorLayout, space: CropSpace) -> some Gesture {
+    /// The frame stays inside `area` on screen while the photo is held still under it.
+    private func handleGesture(_ handle: CropHandle, layout: EditorLayout, area: CGRect, space: CropSpace) -> some Gesture {
         // In the window's coordinates: the handle itself moves with the frame.
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .onChanged { value in
@@ -235,7 +238,9 @@ struct PhotoEditorView: View {
                 guard let start = handleStart, let canvas = pinnedCanvas, canvas.width > 0, canvas.height > 0 else { return }
                 let delta = CGSize(width: value.translation.width / canvas.width, height: value.translation.height / canvas.height)
                 let desired = space.dragged(start, handle: handle, by: delta, ratio: cropRatio)
-                recipe.crop = space.resized(from: recipe.crop, to: desired, keepingShape: cropRatio != nil)
+                let onScreen = CGRect(x: (area.minX - canvas.minX) / canvas.width, y: (area.minY - canvas.minY) / canvas.height,
+                                      width: area.width / canvas.width, height: area.height / canvas.height)
+                recipe.crop = space.resized(from: recipe.crop, to: desired, keepingShape: cropRatio != nil, within: onScreen)
             }
             .onEnded { _ in
                 handleStart = nil
@@ -423,20 +428,24 @@ struct PhotoEditorView: View {
         }
     }
 
-    /// Re-renders the colour preview after a short pause so quick slider moves coalesce.
-    private func renderPreview() async {
-        guard let source else { return }
-        if preview != nil {
-            try? await Task.sleep(for: .milliseconds(12))
-            guard !Task.isCancelled else { return }
+    /// Renders the colour preview, one at a time: values that change meanwhile (a slider being
+    /// dragged) are rendered as soon as the render under way is done, the latest ones only.
+    private func renderPreview() {
+        previewRenders.pending = true
+        guard !previewRenders.running, source != nil else { return }
+        previewRenders.running = true
+        Task { @MainActor in
+            while previewRenders.pending, let source {
+                previewRenders.pending = false
+                let recipe = self.recipe
+                let vignette = previewKey.vignette
+                let rendered = await Task.detached(priority: .userInitiated) {
+                    EditRenderer.renderPreview(source, recipe: recipe, vignette: vignette)
+                }.value
+                if let rendered { preview = rendered }
+            }
+            previewRenders.running = false
         }
-        let recipe = self.recipe
-        let vignette = previewKey.vignette
-        let rendered = await Task.detached(priority: .userInitiated) {
-            EditRenderer.renderPreview(source, recipe: recipe, vignette: vignette)
-        }.value
-        guard !Task.isCancelled, let rendered else { return }
-        preview = rendered
     }
 
     private func save() {
@@ -469,6 +478,13 @@ struct PhotoEditorView: View {
             }
         }
     }
+}
+
+/// Whether a preview render is under way, and whether another one is wanted after it. Not observed.
+@MainActor
+private final class PreviewRenders {
+    var running = false
+    var pending = false
 }
 
 /// What the colour preview depends on (geometry is drawn without rendering again).

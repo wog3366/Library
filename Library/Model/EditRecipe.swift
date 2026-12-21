@@ -358,30 +358,33 @@ struct CropSpace: Equatable {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
-    /// `desired` kept on the photo, coming from `previous`: as far as it can go, sideways first and
-    /// then up or down so that a frame stopped by one edge still follows the other way.
-    func resized(from previous: CGRect, to desired: CGRect, keepingShape: Bool) -> CGRect {
-        if isValid(desired) { return desired }
-        guard isValid(previous) else { return fitted(desired) }
+    /// `desired` kept on the photo (and inside `limit`, the part of the canvas on screen), coming from
+    /// `previous`: as far as it can go, sideways first and then up or down so that a frame stopped by
+    /// one edge still follows the other way.
+    func resized(from previous: CGRect, to desired: CGRect, keepingShape: Bool, within limit: CGRect? = nil) -> CGRect {
+        let bounds = limit.map { $0.insetBy(dx: -0.000_5, dy: -0.000_5) }
+        func fits(_ rect: CGRect) -> Bool { isValid(rect) && (bounds?.contains(rect) ?? true) }
+        if fits(desired) { return desired }
+        guard fits(previous) else { return isValid(previous) ? previous : fitted(desired) }
         func edges(_ minX: CGFloat, _ maxX: CGFloat, _ minY: CGFloat, _ maxY: CGFloat) -> CGRect {
             CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         }
         func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
         if keepingShape {
             let t = Self.furthest(from: 0, to: 1) { step in
-                isValid(edges(mix(previous.minX, desired.minX, step), mix(previous.maxX, desired.maxX, step),
+                fits(edges(mix(previous.minX, desired.minX, step), mix(previous.maxX, desired.maxX, step),
                               mix(previous.minY, desired.minY, step), mix(previous.maxY, desired.maxY, step)))
             }
             return edges(mix(previous.minX, desired.minX, t), mix(previous.maxX, desired.maxX, t),
                          mix(previous.minY, desired.minY, t), mix(previous.maxY, desired.maxY, t))
         }
         let tx = Self.furthest(from: 0, to: 1) { step in
-            isValid(edges(mix(previous.minX, desired.minX, step), mix(previous.maxX, desired.maxX, step), previous.minY, previous.maxY))
+            fits(edges(mix(previous.minX, desired.minX, step), mix(previous.maxX, desired.maxX, step), previous.minY, previous.maxY))
         }
         let minX = mix(previous.minX, desired.minX, tx)
         let maxX = mix(previous.maxX, desired.maxX, tx)
         let ty = Self.furthest(from: 0, to: 1) { step in
-            isValid(edges(minX, maxX, mix(previous.minY, desired.minY, step), mix(previous.maxY, desired.maxY, step)))
+            fits(edges(minX, maxX, mix(previous.minY, desired.minY, step), mix(previous.maxY, desired.maxY, step)))
         }
         return edges(minX, maxX, mix(previous.minY, desired.minY, ty), mix(previous.maxY, desired.maxY, ty))
     }
