@@ -15,6 +15,20 @@ struct FolderSummary: Identifiable, Hashable {
     let photoSort: PhotoSort
     /// Place in the folder order "カスタム".
     let sortIndex: Double
+
+    /// On the home screen: every folder, and "未分類" while it has photos (images saved from the
+    /// share sheet still go there, and it can still be chosen as where they go).
+    var isShownOnHome: Bool { !isInbox || count > 0 }
+
+    /// `shown`, a new order of the folders on the home screen, with the folders of `all` (in their
+    /// order) that are not shown kept in their places.
+    static func homeOrder(_ shown: [UUID], keepingHiddenOf all: [FolderSummary]) -> [UUID] {
+        var order = shown
+        for (index, folder) in all.enumerated() where !folder.isShownOnHome {
+            order.insert(folder.id, at: min(index, order.count))
+        }
+        return order
+    }
 }
 
 struct PresetSummary: Identifiable, Hashable {
@@ -318,18 +332,24 @@ final class LibraryStore {
         let listed = Set(orderedIDs)
         let unlisted = photos.filter { !listed.contains($0.id) }
         let byID = Dictionary(photos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let positions = photos.map(\.sortIndex)
         var changed = false
         func place(_ photo: Photo, at value: Double) {
             guard photo.sortIndex != value else { return }
             photo.sortIndex = value
             changed = true
         }
-        for (offset, photo) in unlisted.enumerated() {
-            place(photo, at: Double(offset - unlisted.count))
-        }
         var seen = Set<UUID>()
-        for id in orderedIDs where seen.insert(id).inserted {
-            if let photo = byID[id] { place(photo, at: Double(seen.count - 1)) }
+        let ordered = orderedIDs.filter { seen.insert($0).inserted }.compactMap { byID[$0] }
+        if unlisted.isEmpty, zip(positions, positions.dropFirst()).allSatisfy({ $0 < $1 }) {
+            // The photos share out the positions they have, so only those that changed place are
+            // written, not the whole folder.
+            for (photo, position) in zip(ordered, positions) { place(photo, at: position) }
+        } else {
+            for (offset, photo) in unlisted.enumerated() {
+                place(photo, at: Double(offset - unlisted.count))
+            }
+            for (offset, photo) in ordered.enumerated() { place(photo, at: Double(offset)) }
         }
         if changed { commit() }
     }
@@ -351,7 +371,9 @@ final class LibraryStore {
             if let previousEdited, previousEdited != renderedFileName {
                 try? FileManager.default.removeItem(at: PhotoFiles.editedURL(previousEdited))
             }
-            ImagePipeline.shared.removeDiskThumbnails(for: photoID, upToRevision: previousRevision)
+            Task.detached(priority: .utility) {
+                ImagePipeline.shared.removeDiskThumbnails(for: photoID, upToRevision: previousRevision)
+            }
         } else if let renderedFileName {
             try? FileManager.default.removeItem(at: PhotoFiles.editedURL(renderedFileName))
         }
@@ -411,11 +433,13 @@ final class LibraryStore {
         let presets: Int
     }
 
-    /// The whole library as a backup manifest; `BackupService` adds the photo files.
-    func backupManifest(appVersion: String) -> BackupManifest {
-        let folders = (try? context.fetch(FetchDescriptor<Folder>(sortBy: [SortDescriptor(\Folder.createdAt)]))) ?? []
-        let photos = (try? context.fetch(FetchDescriptor<Photo>(sortBy: [SortDescriptor(\Photo.addedAt)]))) ?? []
-        let presets = (try? context.fetch(FetchDescriptor<SlideshowPreset>(sortBy: [SortDescriptor(\SlideshowPreset.createdAt)]))) ?? []
+    /// The whole library as a backup manifest; `BackupService` adds the photo files. It reads every
+    /// photo, so the app calls it off the main thread; what is not saved yet is not in it.
+    nonisolated static func backupManifest(of container: ModelContainer, appVersion: String) throws -> BackupManifest {
+        let context = ModelContext(container)
+        let folders = try context.fetch(FetchDescriptor<Folder>(sortBy: [SortDescriptor(\Folder.createdAt)]))
+        let photos = try context.fetch(FetchDescriptor<Photo>(sortBy: [SortDescriptor(\Photo.addedAt)]))
+        let presets = try context.fetch(FetchDescriptor<SlideshowPreset>(sortBy: [SortDescriptor(\SlideshowPreset.createdAt)]))
         return BackupManifest(
             createdAt: .now,
             appVersion: appVersion,
@@ -439,7 +463,9 @@ final class LibraryStore {
     }
 
     func allPhotoIDs() -> Set<UUID> {
-        Set(((try? context.fetch(FetchDescriptor<Photo>())) ?? []).map(\.id))
+        var descriptor = FetchDescriptor<Photo>()
+        descriptor.propertiesToFetch = [\.id]
+        return Set(((try? context.fetch(descriptor)) ?? []).map(\.id))
     }
 
     /// Records photos copied out of a backup, with the folders and custom slideshows the library
@@ -518,6 +544,46 @@ final class LibraryStore {
         }
         reload()
         return RestoreSummary(photos: added, folders: newFolders, presets: newPresets)
+    }
+
+    // MARK: - Files without a record
+
+    /// Removes the photo files that no photo uses, in the background. An import or a restore records
+    /// its photos once all their files are copied, so ending the app in between leaves the files.
+    func removeUnrecordedFiles() {
+        let container = container
+        let launch = Date.now
+        Task.detached(priority: .utility) {
+            Self.removeUnrecordedFiles(of: container, addedBefore: launch)
+        }
+    }
+
+    /// Only files put in Library's folders before `date` (the launch), so nothing being copied now is
+    /// touched, and nothing at all unless the records can be read and there are some.
+    nonisolated static func removeUnrecordedFiles(of container: ModelContainer, addedBefore date: Date) {
+        let key = URLResourceKey.addedToDirectoryDateKey
+        func older(in directory: URL) -> [URL] {
+            let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [key])) ?? []
+            return files.filter { file in
+                guard let added = try? file.resourceValues(forKeys: [key]).addedToDirectoryDate else { return false }
+                return added < date
+            }
+        }
+        let originals = older(in: LibraryPaths.originals)
+        let edited = older(in: LibraryPaths.edited)
+        guard !originals.isEmpty || !edited.isEmpty else { return }
+
+        var descriptor = FetchDescriptor<Photo>()
+        descriptor.propertiesToFetch = [\.fileName, \.editedFileName]
+        guard let photos = try? ModelContext(container).fetch(descriptor), !photos.isEmpty else { return }
+        let originalNames = Set(photos.map(\.fileName))
+        let editedNames = Set(photos.compactMap(\.editedFileName))
+        for file in originals where !originalNames.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
+        for file in edited where !editedNames.contains(file.lastPathComponent) {
+            try? FileManager.default.removeItem(at: file)
+        }
     }
 
     // MARK: - Shared inbox

@@ -43,6 +43,32 @@ final class FolderAndPresetOrderTests: XCTestCase {
         XCTAssertEqual(FolderSort.custom.sorted(store.folders).map(\.id), [a, b, inbox])
     }
 
+    /// An empty "未分類" is not on the home screen; folders dragged there leave it in its place.
+    func testEmptyInboxIsHiddenAndKeepsItsPlace() throws {
+        let store = try makeStore()
+        let inbox = try XCTUnwrap(store.inboxFolderID)
+        let a = try XCTUnwrap(store.createFolder(named: "A"))
+        let b = try XCTUnwrap(store.createFolder(named: "B"))
+        store.setFolderOrder([a, inbox, b])
+        let all = FolderSort.custom.sorted(store.folders)
+        XCTAssertEqual(all.filter(\.isShownOnHome).map(\.id), [a, b], "an empty 未分類 is hidden")
+
+        store.setFolderOrder(FolderSummary.homeOrder([b, a], keepingHiddenOf: all))
+        XCTAssertEqual(FolderSort.custom.sorted(store.folders).map(\.id), [b, inbox, a])
+        // Last in the order, it stays last.
+        store.setFolderOrder([a, b, inbox])
+        store.setFolderOrder(FolderSummary.homeOrder([b, a], keepingHiddenOf: FolderSort.custom.sorted(store.folders)))
+        XCTAssertEqual(FolderSort.custom.sorted(store.folders).map(\.id), [b, a, inbox])
+
+        // With a photo it is shown again; other folders are shown even when empty.
+        let base = Date(timeIntervalSinceReferenceDate: 1_000_000)
+        store.container.mainContext.insert(Photo(folderID: inbox, fileName: "1.heic", addedAt: base, takenAt: base,
+                                                 pixelWidth: 4, pixelHeight: 3, fileSize: 1))
+        try store.container.mainContext.save()
+        store.reload()
+        XCTAssertEqual(FolderSort.custom.sorted(store.folders).filter(\.isShownOnHome).map(\.id), [b, a, inbox])
+    }
+
     func testPresetsMoveAndNewOnesComeLast() throws {
         let store = try makeStore()
         let folder = try XCTUnwrap(store.createFolder(named: "A"))
@@ -73,7 +99,7 @@ final class FolderAndPresetOrderTests: XCTestCase {
         source.createPreset(name: "1", folderIDs: [a], shuffle: false)
         source.createPreset(name: "2", folderIDs: [b], shuffle: false)
         source.movePresets(fromOffsets: IndexSet(integer: 1), toOffset: 0)
-        let manifest = source.backupManifest(appVersion: "test")
+        let manifest = try LibraryStore.backupManifest(of: source.container, appVersion: "test")
 
         let target = try makeStore()
         let restored = BackupService.Restored(manifest: manifest, photos: [], failed: 0)

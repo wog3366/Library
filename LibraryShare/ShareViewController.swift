@@ -3,17 +3,23 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// Share extension entry point: saves shared images into the App Group inbox and closes itself.
+/// Only the glass square shows; the app that shared the images stays visible around it.
 final class ShareViewController: UIViewController {
     private let model = ShareModel()
 
     override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
         super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
-        modalPresentationStyle = .overFullScreen
+        presentOverTheApp()
     }
 
     required init?(coder: NSCoder) {
         super.init(coder: coder)
+        presentOverTheApp()
+    }
+
+    private func presentOverTheApp() {
         modalPresentationStyle = .overFullScreen
+        modalTransitionStyle = .crossDissolve
     }
 
     override func viewDidLoad() {
@@ -43,6 +49,27 @@ final class ShareViewController: UIViewController {
         model.run(images, page: images.isEmpty ? page : nil)
     }
 
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        clearContainers()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        clearContainers()
+    }
+
+    /// iOS 26 puts the extension's view in containers with an opaque background (black in dark mode,
+    /// white in light) that covered the whole app that shared the images; they are made clear.
+    private func clearContainers() {
+        var container = view.superview
+        while let current = container {
+            if current.backgroundColor != .clear { current.backgroundColor = .clear }
+            current.isOpaque = false
+            container = current.superview
+        }
+    }
+
     private func close() {
         extensionContext?.completeRequest(returningItems: nil, completionHandler: nil)
     }
@@ -57,11 +84,16 @@ final class ShareModel {
         case failed(String)
     }
 
-    private(set) var phase: Phase = .saving(done: 0, total: 0)
+    private(set) var phase: Phase = .saving(done: 0, total: 0) {
+        didSet { lastProgress = .now }
+    }
     @ObservationIgnored var onFinished: (() -> Void)?
+    @ObservationIgnored private var lastProgress = Date.now
 
+    /// Not while saving, unless nothing has come for a while: the app that shared the image may
+    /// never hand it over, and the clear view would keep covering it.
     var canClose: Bool {
-        if case .saving = phase { return false }
+        if case .saving = phase { return Date.now.timeIntervalSince(lastProgress) > 10 }
         return true
     }
 

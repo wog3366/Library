@@ -3,9 +3,10 @@ import SwiftUI
 /// Full-screen slideshow. Photos change on their own after the chosen interval (cross-fade);
 /// swiping left/right moves and restarts the interval; touching stops it at once, and it waits
 /// while the photo is pinched larger; swiping down or leaving the app ends it.
-/// A tap shows the viewer's buttons (with the interval slider in place of "編集") or hides them;
-/// they start hidden and hide again 2 seconds after they were last used. The button of the order
-/// playing pauses; sharing and deleting keep the photo on screen until they are done.
+/// A tap shows the viewer's buttons (with the interval slider in place of "編集", and no back button:
+/// swiping down ends) or hides them, unless they are turned off in Settings; they start hidden and
+/// hide again 2 seconds after they were last used. The button of the order playing pauses; sharing
+/// and deleting keep the photo on screen until they are done.
 /// The photos and the swipes are `SlideshowPager`; this view adds the clock and the buttons.
 struct SlideshowOverlay: View {
     @Bindable var session: SlideshowSession
@@ -54,13 +55,17 @@ struct SlideshowOverlay: View {
         .persistentSystemOverlays(.hidden)
         .accessibilityAction(.escape) { exit() }
         .task { await runClock() }
-        .onAppear {
-            UIApplication.shared.isIdleTimerDisabled = true
+        // Paused, the screen may lock by itself.
+        .onChange(of: session.isPaused, initial: true) { _, paused in
+            UIApplication.shared.isIdleTimerDisabled = !paused
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
         }
-        .onChange(of: session.intervalIndex) { session.elapsed = 0 }
+        .onChange(of: session.intervalIndex) {
+            session.elapsed = 0
+            session.scheduleChromeHide()
+        }
         .onChange(of: confirmingDelete) { _, open in
             if !open { session.setHeld(false) }
         }
@@ -81,18 +86,8 @@ struct SlideshowOverlay: View {
     }
 
     private var topBar: some View {
-        GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                GlassIconButton(title: "閉じる", systemImage: "chevron.backward") { exit() }
-                    .accessibilityIdentifier("slideshow.close")
-                if session.showsSlider {
-                    sliderPanel
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                } else {
-                    Spacer(minLength: 0)
-                }
-            }
-        }
+        sliderPanel
+            .frame(maxWidth: .infinity)
     }
 
     private var bottomBar: some View {

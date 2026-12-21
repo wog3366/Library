@@ -58,6 +58,44 @@ final class CustomOrderTests: XCTestCase {
         XCTAssertEqual(store.photos(in: folder).map(\.id), order)
     }
 
+    /// Moving one photo writes only the photos whose place changed, also after photos came in in front.
+    func testMovingAPhotoKeepsTheOthersPositions() throws {
+        let store = try makeStore()
+        let folder = try XCTUnwrap(store.createFolder(named: "A"))
+        let photos = try insertPhotos(6, in: folder, store: store, start: 4_000_000)
+        store.setPhotoSort(.addedOldest, for: folder)
+        store.setPhotoSort(.custom, for: folder)
+        photos[0].sortIndex = -3
+        try store.container.mainContext.save()
+        store.reload()
+
+        let ids = photos.map(\.id)
+        let order = [ids[0], ids[1], ids[3], ids[2], ids[4], ids[5]]
+        store.setCustomOrder(order, in: folder)
+        XCTAssertEqual(store.photos(in: folder).map(\.id), order)
+        XCTAssertEqual(photos.map(\.sortIndex), [-3, 1, 3, 2, 4, 5])
+    }
+
+    /// Changing the number of columns keeps the photo under the fingers in place, but never scrolls
+    /// past either end of the grid.
+    func testColumnsNeverScrollPastTheEnds() throws {
+        let store = try makeStore()
+        let folder = try XCTUnwrap(store.createFolder(named: "A"))
+        _ = try insertPhotos(200, in: folder, store: store, start: 5_000_000)
+        store.reload()
+        let model = FolderPhotosModel(folderID: folder)
+        model.reload(from: store)
+        model.gridFrame = CGRect(x: 0, y: 0, width: 400, height: 5000)
+        model.viewportFrame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        func anchor(_ index: Int, columns: Int) -> FolderPhotosModel.RevealAnchor? {
+            model.columnsAnchor(for: model.photos[index].id, columns: columns, at: 0.5)
+        }
+        XCTAssertEqual(anchor(8, columns: 6), .top)
+        XCTAssertEqual(anchor(100, columns: 4), .center)
+        XCTAssertEqual(anchor(199, columns: 4), .bottom)
+        XCTAssertNil(model.columnsAnchor(for: UUID(), columns: 4, at: 0.5))
+    }
+
     func testMovedPhotosComeFirst() throws {
         let store = try makeStore()
         let target = try XCTUnwrap(store.createFolder(named: "A"))

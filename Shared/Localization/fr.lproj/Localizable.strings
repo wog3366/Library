@@ -32,6 +32,7 @@
 "%@秒" = "%@ s";
 "写真、%@" = "Photo, %@";
 "iPhone の空き容量が足りません。あと %@ 空けてから、もう一度お試しください。" = "Espace libre insuffisant sur l’iPhone. Libérez encore %@, puis réessayez.";
+"写真を保存できなくなったため、中止しました。画面をロックせずに、もう一度お試しください。" = "Library ne pouvait plus enregistrer les photos et s’est arrêtée. Gardez l’iPhone déverrouillé, puis réessayez.";
 "Library のバックアップのファイルではありません。" = "Ce fichier n’est pas une sauvegarde de Library.";
 "新しいバージョンの Library で作ったバックアップです。Library を更新してから戻してください。" = "Cette sauvegarde a été créée avec une version plus récente de Library. Mettez à jour Library, puis restaurez-la.";
 "バックアップのファイルが壊れているため、読み込めませんでした。" = "Le fichier de sauvegarde est endommagé et n’a pas pu être importé.";
@@ -151,7 +152,7 @@
 "写真へのアクセスが許可されていないため、オンにできません。設定アプリ › Library › 写真 で許可してください。" = "Impossible d’activer cette option, car l’accès aux photos n’est pas autorisé. Autorisez-le dans Réglages › Library › Photos.";
 "フォルダがありません" = "Aucun dossier";
 "切り替え時間" = "Durée de transition";
-"スライドショーごとに間隔を変更する" = "Modifier l’intervalle pour chaque diaporama";
+"スライドショー中にUIを表示する" = "Afficher les commandes pendant le diaporama";
 "自動で写真を拡大する" = "Agrandir les photos automatiquement";
 "縦向き" = "Portrait";
 "横向き" = "Paysage";

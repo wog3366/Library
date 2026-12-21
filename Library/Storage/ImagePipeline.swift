@@ -15,6 +15,10 @@ final class ImagePipeline: @unchecked Sendable {
     private let large = NSCache<NSString, UIImage>()
     private let thumbnailQueue = OperationQueue()
     private let largeQueue = OperationQueue()
+    /// Photos of so many pixels that decoding two at once could run out of memory (some formats are
+    /// expanded whole even for a small image) are decoded one at a time.
+    private let hugeQueue = OperationQueue()
+    private static let hugePixelCount = 40_000_000.0
     /// Largest full-screen size decoded per photo revision, to find the best cached image quickly.
     private let largestDecoded = OSAllocatedUnfairLock(initialState: [String: Int]())
     /// Prefetches still waiting or decoding, by image key, so the pager can drop the ones it passed.
@@ -34,10 +38,17 @@ final class ImagePipeline: @unchecked Sendable {
         thumbnailQueue.qualityOfService = .userInitiated
         largeQueue.maxConcurrentOperationCount = 2
         largeQueue.qualityOfService = .userInitiated
+        hugeQueue.maxConcurrentOperationCount = 1
+        hugeQueue.qualityOfService = .userInitiated
     }
 
     static func bucket(forPixelSide side: Int) -> Int {
         thumbnailBuckets.first { $0 >= side } ?? thumbnailBuckets[thumbnailBuckets.count - 1]
+    }
+
+    /// `queue`, or the one for huge photos.
+    private func decodeQueue(for ref: PhotoRef, _ queue: OperationQueue) -> OperationQueue {
+        Double(ref.pixelWidth) * Double(ref.pixelHeight) > Self.hugePixelCount ? hugeQueue : queue
     }
 
     private static func thumbnailKey(_ ref: PhotoRef, _ bucket: Int) -> String {
@@ -100,7 +111,7 @@ final class ImagePipeline: @unchecked Sendable {
         let bucket = Self.bucket(forPixelSide: pixelSide)
         let key = Self.thumbnailKey(ref, bucket)
         if let image = thumbnail(forKey: key) { return image }
-        return await run(on: thumbnailQueue) { [self] in
+        return await run(on: decodeQueue(for: ref, thumbnailQueue)) { [self] in
             if let image = thumbnail(forKey: key) { return image }
             guard let image = loadThumbnail(ref, bucket: bucket) else { return nil }
             thumbnails.setObject(image, forKey: key as NSString, cost: image.memoryCost)
@@ -114,7 +125,7 @@ final class ImagePipeline: @unchecked Sendable {
     func displayImage(for ref: PhotoRef, maxPixel: Int, prefetch: Bool = false) async -> UIImage? {
         let key = Self.largeKey(ref, maxPixel)
         if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
-        return await run(on: largeQueue, priority: prefetch ? .low : .normal) { [self] in
+        return await run(on: decodeQueue(for: ref, largeQueue), priority: prefetch ? .low : .normal) { [self] in
             if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
             guard let cgImage = Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
             let image = UIImage(cgImage: cgImage)
@@ -183,7 +194,14 @@ final class ImagePipeline: @unchecked Sendable {
         let shortSide = Double(max(1, min(ref.pixelWidth, ref.pixelHeight)))
         let longSide = Double(max(1, ref.pixelWidth, ref.pixelHeight))
         let maxPixel = Int(min((Double(bucket) * longSide / shortSide).rounded(.up), Double(bucket * 3)))
-        guard let cgImage = Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
+        // From a larger thumbnail in Caches when there is one: much less work than the photo itself
+        // (pinching to more columns asks for a screenful of smaller ones at once).
+        let larger = Self.thumbnailBuckets.lazy
+            .filter { $0 > bucket && $0 <= Self.diskBucketLimit }
+            .map { self.thumbnailURL(for: ref.id, revision: ref.revision, bucket: $0) }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+        guard let cgImage = larger.flatMap({ Self.downsample($0, maxPixel: maxPixel) })
+            ?? Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
         if let diskURL { write(cgImage, to: diskURL) }
         return UIImage(cgImage: cgImage)
     }

@@ -65,6 +65,7 @@ enum BackupError: LocalizedError, Equatable {
     case notABackup
     case newerVersion
     case damaged
+    case cannotWrite
     case cancelled
 
     var errorDescription: String? {
@@ -78,6 +79,8 @@ enum BackupError: LocalizedError, Equatable {
             return String(localized: "新しいバージョンの Library で作ったバックアップです。Library を更新してから戻してください。")
         case .damaged:
             return String(localized: "バックアップのファイルが壊れているため、読み込めませんでした。")
+        case .cannotWrite:
+            return String(localized: "写真を保存できなくなったため、中止しました。画面をロックせずに、もう一度お試しください。")
         case .cancelled:
             return String(localized: "キャンセルしました。")
         }
@@ -248,11 +251,13 @@ enum BackupService {
                 } catch BackupError.cancelled {
                     throw BackupError.cancelled
                 } catch {
+                    try checkWritable()
                     failed += 1
                     continue
                 }
                 guard let info = ImageFile.inspect(original), !info.isTooLarge else {
                     try? FileManager.default.removeItem(at: original)
+                    try checkWritable()
                     failed += 1
                     continue
                 }
@@ -275,11 +280,13 @@ enum BackupService {
                         } else {
                             // Not an image Library can keep: the photo comes back without its edit.
                             try? FileManager.default.removeItem(at: editedURL)
+                            try checkWritable()
                         }
-                    } catch BackupError.cancelled {
-                        throw BackupError.cancelled
+                    } catch let error as BackupError {
+                        throw error
                     } catch {
                         // The original is safe; the photo comes back without its edit.
+                        try checkWritable()
                     }
                 }
             }
@@ -294,6 +301,18 @@ enum BackupService {
     }
 
     // MARK: - Helpers
+
+    /// Stops the restore when it is Library's folder that cannot be written, as while the iPhone is
+    /// locked: every photo from then on would be counted as damaged in a backup that is fine.
+    private static func checkWritable() throws {
+        let probe = LibraryPaths.originals.appendingPathComponent(".probe-" + UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: probe) }
+        do {
+            try Data([1]).write(to: probe, options: .completeFileProtection)
+        } catch {
+            throw BackupError.cannotWrite
+        }
+    }
 
     /// Counts the bytes copied, reports the share done now and then, and stops when cancelled.
     private struct CopyProgress {

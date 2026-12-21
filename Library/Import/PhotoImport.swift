@@ -13,7 +13,9 @@ enum PhotoImport {
         let start = Date()
         let providers = results.map(\.itemProvider)
         var stored = [PhotoFiles.Stored?](repeating: nil, count: results.count)
-        library.importProgress = ImportProgress(done: 0, total: results.count)
+        // Several imports can run at once: their photos are counted together.
+        library.importProgress = ImportProgress(done: library.importProgress?.done ?? 0,
+                                                total: (library.importProgress?.total ?? 0) + results.count)
 
         await withTaskGroup(of: (Int, PhotoFiles.Stored?).self) { group in
             var nextIndex = 0
@@ -37,7 +39,11 @@ enum PhotoImport {
 
         let imported = stored.compactMap { $0 }
         let saved = library.addPhotos(imported, to: folderID, addedAt: start)
-        library.importProgress = nil
+        if var progress = library.importProgress {
+            progress.done -= results.count
+            progress.total -= results.count
+            library.importProgress = progress.total > 0 ? progress : nil
+        }
         // Never delete originals that Library did not keep.
         guard saved else { return }
 

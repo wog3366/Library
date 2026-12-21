@@ -182,7 +182,7 @@ struct SettingsView: View {
 struct SlideshowSettingsView: View {
     @AppStorage(SettingsKeys.slideshowInterval) private var intervalIndex = SlideshowInterval.defaultIndex
     @AppStorage(SettingsKeys.slideshowTransition) private var transitionIndex = SlideshowTransition.defaultIndex
-    @AppStorage(SettingsKeys.slideshowShowsSlider) private var showsSlider = true
+    @AppStorage(SettingsKeys.slideshowShowsChrome) private var showsChrome = true
     @AppStorage(SettingsKeys.slideshowAutoZoom) private var autoZoom = false
     @AppStorage(SettingsKeys.slideshowZoomPortrait) private var zoomPortrait = SlideshowZoom.defaultTenths
     @AppStorage(SettingsKeys.slideshowZoomLandscape) private var zoomLandscape = SlideshowZoom.defaultTenths
@@ -198,8 +198,8 @@ struct SlideshowSettingsView: View {
                                label: String(localized: "切り替え時間"), valueText: SlideshowTransition.label(at:),
                                identifier: "transition.slider")
                 }
-                Toggle("スライドショーごとに間隔を変更する", isOn: $showsSlider)
-                    .accessibilityIdentifier("settings.showsSlider")
+                Toggle("スライドショー中にUIを表示する", isOn: $showsChrome)
+                    .accessibilityIdentifier("settings.showsChrome")
             }
             Section {
                 Toggle("自動で写真を拡大する", isOn: $autoZoom.animation())

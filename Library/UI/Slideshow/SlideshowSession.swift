@@ -49,22 +49,22 @@ final class SlideshowSession {
     /// and hidden again 2 seconds after they were last used.
     var chromeVisible = false
     var sliderInteracting = false
-    /// "スライドショーごとに間隔を変更する": the interval slider is among the buttons.
-    let showsSlider: Bool
+    /// "スライドショー中にUIを表示する": off, a tap shows no buttons.
+    let showsChrome: Bool
     @ObservationIgnored var elapsed: Double = 0
     @ObservationIgnored private var sequence: SlideshowSequence
     @ObservationIgnored private var chromeHideTask: Task<Void, Never>?
     /// The cross-fade asked for by the clock's last advance.
     @ObservationIgnored private var pendingFade: Double = 0
 
-    init(photos: [PhotoRef], startIndex: Int?, shuffle: Bool, intervalIndex: Int, showsSlider: Bool = true, origin: Origin) {
+    init(photos: [PhotoRef], startIndex: Int?, shuffle: Bool, intervalIndex: Int, showsChrome: Bool = true, origin: Origin) {
         var sequence = SlideshowSequence(count: photos.count, shuffle: shuffle, start: startIndex)
         sequence.prepareNeighbours()
         self.photos = photos
         self.origin = origin
         self.shuffle = shuffle
         self.intervalIndex = SlideshowInterval.clamped(intervalIndex)
-        self.showsSlider = showsSlider
+        self.showsChrome = showsChrome
         self.sequence = sequence
         self.currentIndex = sequence.current
         self.upcomingIndex = sequence.upcoming
@@ -168,8 +168,11 @@ final class SlideshowSession {
 
     /// A tap on the photo shows the buttons, or hides them when they are shown.
     func toggleChrome() {
+        guard showsChrome else { return }
         if chromeVisible {
             chromeHideTask?.cancel()
+            // The slider goes away with a finger still on it.
+            sliderInteracting = false
             withAnimation(.easeInOut(duration: 0.25)) { chromeVisible = false }
         } else {
             withAnimation(.easeInOut(duration: 0.25)) { chromeVisible = true }

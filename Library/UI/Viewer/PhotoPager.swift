@@ -269,6 +269,8 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
     private var displayPixelSize = 2048
     private var loadTask: Task<Void, Never>?
     private var detailTask: Task<Void, Never>?
+    /// The sharper decode was asked for, and is shown.
+    private var detailRequested = false
     private var hasDetail = false
 
     var photoID: UUID? { ref?.id }
@@ -312,6 +314,7 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
         self.displayPixelSize = displayPixelSize
         loadTask?.cancel()
         detailTask?.cancel()
+        detailRequested = false
         hasDetail = false
         scrollView.transform = .identity
         scrollView.setZoomScale(1, animated: false)
@@ -392,14 +395,15 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
 
     /// Loads a sharper decode the first time the user zooms in.
     private func loadDetailIfNeeded() {
-        guard !hasDetail, let ref else { return }
-        hasDetail = true
+        guard !detailRequested, let ref else { return }
+        detailRequested = true
         let longSide = max(ref.pixelWidth, ref.pixelHeight)
         guard longSide > displayPixelSize else { return }
         let maxPixel = min(longSide, 4096)
         detailTask = Task { @MainActor [weak self] in
             let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: maxPixel)
             guard let self, let image, self.ref == ref, !Task.isCancelled else { return }
+            self.hasDetail = true
             self.imageView.image = image
         }
     }

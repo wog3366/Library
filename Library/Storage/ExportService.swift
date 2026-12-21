@@ -40,17 +40,15 @@ enum ExportService {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss"
-        var used = Set<String>()
+        /// The number for the next photo of the same second and type.
+        var next: [String: Int] = [:]
         return refs.compactMap { ref in
             let ext = ref.fileURL.pathExtension.isEmpty ? "jpg" : ref.fileURL.pathExtension
             let base = "Library_" + formatter.string(from: ref.takenAt)
-            var name = base + "." + ext
-            var counter = 2
-            while used.contains(name) {
-                name = "\(base)_\(counter).\(ext)"
-                counter += 1
-            }
-            used.insert(name)
+            let plain = base + "." + ext
+            let number = next[plain] ?? 1
+            next[plain] = number + 1
+            let name = number == 1 ? plain : "\(base)_\(number).\(ext)"
             let target = directory.appendingPathComponent(name)
             do {
                 try FileManager.default.linkItem(at: ref.fileURL, to: target)

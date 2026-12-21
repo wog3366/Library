@@ -32,6 +32,7 @@
 "%@秒" = "%@ s";
 "写真、%@" = "Photo, %@";
 "iPhone の空き容量が足りません。あと %@ 空けてから、もう一度お試しください。" = "Not enough free space on iPhone. Free up %@ more, then try again.";
+"写真を保存できなくなったため、中止しました。画面をロックせずに、もう一度お試しください。" = "Library could no longer save photos, so it stopped. Keep the iPhone unlocked and try again.";
 "Library のバックアップのファイルではありません。" = "This isn’t a Library backup file.";
 "新しいバージョンの Library で作ったバックアップです。Library を更新してから戻してください。" = "This backup was made with a newer version of Library. Update Library, then restore it.";
 "バックアップのファイルが壊れているため、読み込めませんでした。" = "The backup file is damaged and couldn’t be imported.";
@@ -151,7 +152,7 @@
 "写真へのアクセスが許可されていないため、オンにできません。設定アプリ › Library › 写真 で許可してください。" = "This can’t be turned on because photo access isn’t allowed. Allow it in Settings › Library › Photos.";
 "フォルダがありません" = "No Folders";
 "切り替え時間" = "Transition Time";
-"スライドショーごとに間隔を変更する" = "Set Interval per Slideshow";
+"スライドショー中にUIを表示する" = "Show Controls During Slideshows";
 "自動で写真を拡大する" = "Zoom Photos Automatically";
 "縦向き" = "Portrait";
 "横向き" = "Landscape";

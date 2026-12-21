@@ -109,6 +109,19 @@ final class FolderPhotosModel {
         return .center
     }
 
+    /// Where to scroll when `target` columns are shown, so that the photo stays at `relativeY` of the
+    /// screen (0 = top, 1 = bottom): an edge when that would pass it. Nil when it is not known.
+    func columnsAnchor(for id: UUID, columns target: Int, at relativeY: CGFloat) -> RevealAnchor? {
+        guard let index = indexByID[id], gridFrame.width > 0, viewportFrame.height > 0, target > 0 else { return nil }
+        let metrics = GridMetrics(columns: target, spacing: Self.spacing, width: gridFrame.width)
+        let rows = (photos.count + target - 1) / target
+        let contentHeight = CGFloat(rows) * (metrics.itemSide + Self.spacing) - Self.spacing
+        let offset = metrics.frame(at: index, origin: .zero).minY + relativeY * (metrics.itemSide - viewportFrame.height)
+        if offset <= 0 { return .top }
+        if offset + viewportFrame.height >= contentHeight { return .bottom }
+        return .center
+    }
+
     /// True when the cell is on screen and not hidden under the navigation or bottom bar.
     func isComfortablyVisible(_ id: UUID) -> Bool {
         guard let frame = cellFrame(for: id), viewportFrame.height > 0 else { return false }

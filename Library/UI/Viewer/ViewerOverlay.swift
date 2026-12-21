@@ -188,7 +188,8 @@ struct ViewerOverlay: View {
                 GlassIconButton(title: "閉じる", systemImage: "chevron.backward") { close() }
                     .accessibilityIdentifier("viewer.close")
                 Spacer(minLength: 4)
-                GlassTextButton(title: "編集") { editingPhoto = session.current }
+                // The sliders of Photos' edit button; "編集" stays as what VoiceOver reads.
+                GlassIconButton(title: "編集", systemImage: "slider.horizontal.3") { editingPhoto = session.current }
                     .accessibilityIdentifier("viewer.edit")
             }
         }

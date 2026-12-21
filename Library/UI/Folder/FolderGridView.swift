@@ -37,7 +37,8 @@ struct FolderGridView: View {
     /// A drag across the grid in selection mode: photos between `anchor` and `current` are
     /// added to (or removed from) the selection that existed when the drag began.
     private struct DragSelectState {
-        let anchor: Int
+        /// The photo it began on: photos may come in or go meanwhile.
+        let anchor: UUID
         let adding: Bool
         let base: [UUID]
         var current: Int
@@ -66,6 +67,7 @@ struct FolderGridView: View {
             .toolbar { toolbarContent }
             .toolbarVisibility(chromeHidden ? .hidden : .automatic, for: .navigationBar, .bottomBar)
             .scrollEdgeEffectHidden(chromeHidden, for: .all)
+            .background { SwipeBackWhileBarHidden(active: chromeHidden) }
             .photoImporter(isPresented: $showingImporter, folderID: folderID, library: library)
             .sheet(isPresented: $showingMoveSheet) {
                 MoveToFolderSheet(currentFolderID: folderID, count: movingIDs.count) { target in
@@ -216,7 +218,7 @@ struct FolderGridView: View {
               let index = model.metrics.index(at: point, origin: model.gridFrame.origin, count: model.photos.count)
         else { return false }
         let id = model.photos[index].id
-        dragSelect = DragSelectState(anchor: index, adding: !selection.contains(id), base: selectionOrder, current: index)
+        dragSelect = DragSelectState(anchor: id, adding: !selection.contains(id), base: selectionOrder, current: index)
         applyDragSelect()
         return true
     }
@@ -231,9 +233,10 @@ struct FolderGridView: View {
     }
 
     private func applyDragSelect() {
-        guard let state = dragSelect, state.anchor < model.photos.count, state.current < model.photos.count else { return }
-        let step = state.current >= state.anchor ? 1 : -1
-        let range = stride(from: state.anchor, through: state.current, by: step).map { model.photos[$0].id }
+        guard let state = dragSelect, let anchor = model.index(of: state.anchor),
+              state.current < model.photos.count else { return }
+        let step = state.current >= anchor ? 1 : -1
+        let range = stride(from: anchor, through: state.current, by: step).map { model.photos[$0].id }
         if state.adding {
             let base = Set(state.base)
             setSelection(state.base + range.filter { !base.contains($0) })
@@ -445,7 +448,12 @@ struct FolderGridView: View {
         withAnimation(.smooth(duration: 0.3)) {
             storedColumns = target
             if let anchorID {
-                position.scrollTo(id: anchorID, anchor: UnitPoint(x: 0.5, y: relativeY))
+                // Never past an edge, which leaves an empty band until the grid is touched.
+                switch model.columnsAnchor(for: anchorID, columns: target, at: relativeY) {
+                case .top: position.scrollTo(edge: .top)
+                case .bottom: position.scrollTo(edge: .bottom)
+                case .center, nil: position.scrollTo(id: anchorID, anchor: UnitPoint(x: 0.5, y: relativeY))
+                }
             }
         }
         model.columns = target

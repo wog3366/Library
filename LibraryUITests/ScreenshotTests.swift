@@ -484,7 +484,7 @@ final class ScreenshotTests: XCTestCase {
         return order
     }
 
-    /// Settings: hiding the slider, automatic zoom and the appearance choice.
+    /// Settings: no buttons during slideshows, automatic zoom and the appearance choice.
     @MainActor
     func testSettingsOptions() {
         launch(dark: false)
@@ -493,7 +493,7 @@ final class ScreenshotTests: XCTestCase {
         // The slideshow's sliders are on a page of their own.
         reveal("settings.slideshow", label: "スライドショー").tap()
         XCTAssertFalse(element("zoom.portrait").exists)
-        flip("settings.showsSlider")
+        flip("settings.showsChrome")
         flip("settings.autoZoom")
         XCTAssertTrue(waitFor("zoom.portrait").exists, "zoom settings appear when it is turned on")
         snap("light-24-settings-options")
@@ -509,8 +509,8 @@ final class ScreenshotTests: XCTestCase {
         waitFor("preset.旅行と空").tap()
         let slideshow = waitFor("slideshow.view")
         slideshow.tap()
-        waitFor("slideshow.play")
-        XCTAssertFalse(element("slideshow.interval").exists, "the slider can be turned off")
+        XCTAssertFalse(element("slideshow.play").waitForExistence(timeout: 1.5), "a tap shows no buttons when they are off")
+        XCTAssertFalse(element("slideshow.interval").exists)
         snap("light-27-slideshow-zoomed", settle: 0.5)
         swipeDownToEnd(slideshow)
         waitFor("viewer.close").tap()
@@ -682,6 +682,45 @@ final class ScreenshotTests: XCTestCase {
         waitFor("photo.0").tap()
         waitFor("viewer.close").tap()
         XCTAssertTrue(waitFor("grid.select").exists, "the bars are back after a photo was opened")
+
+        // With the bars hidden, scrolling stays scrolling and a swipe to the right goes back: across the
+        // photos and from the edge.
+        waitFor("grid.hideChrome").tap()
+        XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3))
+        app.swipeUp()
+        app.swipeDown()
+        XCTAssertFalse(element("home.newFolder").exists, "scrolling does not go back")
+        app.swipeRight()
+        XCTAssertTrue(element("home.newFolder").waitForExistence(timeout: 3), "swiping across the photos goes back")
+
+        waitFor("folder.旅行").tap()
+        waitFor("grid.hideChrome").tap()
+        XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+        XCTAssertTrue(element("home.newFolder").waitForExistence(timeout: 3), "swiping from the edge goes back")
+        waitFor("folder.旅行").tap()
+        XCTAssertTrue(waitFor("grid.select").exists, "the bars show when the folder is opened again")
+        app.swipeRight()
+        XCTAssertTrue(element("home.newFolder").waitForExistence(timeout: 3), "with the bars, the swipe is as before")
+    }
+
+    /// "未分類" leaves the home screen once it is empty.
+    @MainActor
+    func testEmptyInboxLeavesHome() {
+        launch(dark: false)
+        waitFor("folder.未分類", timeout: 20).tap()
+        waitFor("grid.select").tap()
+        app.buttons["すべて選択"].firstMatch.tap()
+        waitFor("grid.delete").tap()
+        let confirm = app.buttons["3枚を削除"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        confirm.tap()
+        XCTAssertTrue(element("photo.0").waitForNonExistence(timeout: 5))
+        app.buttons["BackButton"].firstMatch.tap()
+        waitFor("folder.旅行")
+        XCTAssertFalse(element("folder.未分類").exists, "an empty 未分類 is not shown")
+        snap("light-52-home-without-inbox", settle: 0.5)
     }
 
     /// Without the "カスタム" order a long-pressed photo can be dragged, but it goes back and the

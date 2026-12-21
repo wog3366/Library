@@ -242,6 +242,12 @@ enum EditRenderer {
 
     // MARK: - Rendering
 
+    /// The photo's own colours; a grayscale or CMYK photo is rendered in Display P3.
+    private static func rgbSpace(_ space: CGColorSpace?) -> CGColorSpace {
+        guard let space, space.model == .rgb else { return displayP3 }
+        return space
+    }
+
     /// The preview with colour applied. Geometry is shown through `EditRecipe.imageOrientation` and by
     /// turning the view; the vignette only where `vignette` places it.
     static func renderPreview(_ source: EditSource, recipe: EditRecipe, vignette placement: VignettePlacement?) -> EditPreview? {
@@ -252,7 +258,7 @@ enum EditRenderer {
             output = vignette(output, recipe: recipe, center: placement.center, radius: placement.radius)
         }
         guard let image = previewContext.createCGImage(output, from: output.extent, format: .RGBA8,
-                                                        colorSpace: source.preview.colorSpace ?? displayP3) else {
+                                                        colorSpace: rgbSpace(source.preview.colorSpace)) else {
             return nil
         }
         return EditPreview(image: image)
@@ -267,12 +273,7 @@ enum EditRenderer {
         guard output.extent.width >= 1, output.extent.height >= 1, !output.extent.isInfinite else {
             throw RenderError.emptyResult
         }
-        let colorSpace: CGColorSpace
-        if let sourceSpace = source.colorSpace, sourceSpace.model == .rgb {
-            colorSpace = sourceSpace
-        } else {
-            colorSpace = displayP3
-        }
+        let colorSpace = rgbSpace(source.colorSpace)
         let destination = PhotoFiles.editedURL(fileName)
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         do {

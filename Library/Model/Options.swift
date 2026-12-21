@@ -12,7 +12,7 @@ enum SettingsKeys {
     /// `AppearanceMode` raw value.
     static let appearance = "appearance"
     /// Whether the interval slider appears for two seconds when a slideshow starts.
-    static let slideshowShowsSlider = "slideshowShowsSlider"
+    static let slideshowShowsChrome = "slideshowShowsChrome"
     /// Index into `SlideshowTransition.options`.
     static let slideshowTransition = "slideshowTransition"
     /// "自動で写真を拡大する" and its targets, in tenths of the screen (`SlideshowZoom`).

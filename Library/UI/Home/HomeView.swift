@@ -31,8 +31,17 @@ struct HomeView: View {
         case rename(UUID)
     }
 
-    private var sortedFolders: [FolderSummary] {
+    private var allSortedFolders: [FolderSummary] {
         (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders)
+    }
+
+    /// The folders on screen, in their order: an empty "未分類" is not shown.
+    private var sortedFolders: [FolderSummary] {
+        allSortedFolders.filter(\.isShownOnHome)
+    }
+
+    private func orderKeepingHidden(_ shown: [UUID]) -> [UUID] {
+        FolderSummary.homeOrder(shown, keepingHiddenOf: allSortedFolders)
     }
 
     /// The folders in the order on screen: while one is dragged, the order it is being dragged into.
@@ -217,7 +226,7 @@ struct HomeView: View {
     /// While dragging, the folder takes the place under the finger.
     private func reorderMoved(_ id: UUID, to point: CGPoint) {
         guard var order = dragOrder, let from = order.firstIndex(of: id),
-              let place = tileFrames.place(at: point), order.indices.contains(place), place != from else { return }
+              let place = tileFrames.place(at: point, count: order.count), place != from else { return }
         order.remove(at: from)
         order.insert(id, at: place)
         #if DEBUG
@@ -235,7 +244,7 @@ struct HomeView: View {
         GridDebugLog.note(changed ? "save" : "same")
         #endif
         if changed, let order = dragOrder {
-            library.setFolderOrder(order)
+            library.setFolderOrder(orderKeepingHidden(order))
             folderSortRaw = FolderSort.custom.rawValue
         }
         dragOrder = nil
@@ -246,7 +255,7 @@ struct HomeView: View {
         var order = sortedFolders.map(\.id)
         guard let index = order.firstIndex(of: id), order.indices.contains(index + offset) else { return }
         order.swapAt(index, index + offset)
-        library.setFolderOrder(order)
+        library.setFolderOrder(orderKeepingHidden(order))
         folderSortRaw = FolderSort.custom.rawValue
     }
 
@@ -406,9 +415,10 @@ final class FolderTileFrames {
         tiles.first { !hidden.contains($0.key) && $0.value.contains(point) }?.key
     }
 
-    /// The place under a point (window coordinates).
-    func place(at point: CGPoint) -> Int? {
-        places.first { !hidden.contains($0.value.id) && $0.value.frame.contains(point) }?.key
+    /// The place under a point (window coordinates), of the first `count`: the places of folders
+    /// deleted since are still here.
+    func place(at point: CGPoint, count: Int) -> Int? {
+        places.first { $0.key < count && !hidden.contains($0.value.id) && $0.value.frame.contains(point) }?.key
     }
 }
 

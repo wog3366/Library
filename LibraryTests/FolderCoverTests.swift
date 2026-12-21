@@ -70,7 +70,7 @@ final class FolderCoverTests: XCTestCase {
         source.createPreset(name: "1", folderIDs: [a], shuffle: false, returnsToStart: true)
         let preset = try XCTUnwrap(source.presets.first)
         XCTAssertTrue(preset.returnsToStart)
-        let manifest = source.backupManifest(appVersion: "test")
+        let manifest = try LibraryStore.backupManifest(of: source.container, appVersion: "test")
         XCTAssertEqual(manifest.folders.first { $0.id == a }?.coverPhotoID, photos[0].id)
         XCTAssertEqual(manifest.presets.first?.returnsToStart, true)
 

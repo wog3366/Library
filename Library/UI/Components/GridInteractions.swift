@@ -359,7 +359,8 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         // MARK: - Drag
 
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
-            guard let parent, parent.dragEnabled, let scrollView, quickHit == nil else {
+            // One at a time: a second finger must not take over the item being dragged.
+            guard let parent, parent.dragEnabled, let scrollView, quickHit == nil, !systemDragStarted else {
                 note("items(off)")
                 return []
             }

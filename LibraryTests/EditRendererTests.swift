@@ -57,6 +57,24 @@ final class EditRendererTests: XCTestCase {
         return try XCTUnwrap(rendered.cgImage)
     }
 
+    /// A grayscale photo has no colour space the preview can be drawn in as it is.
+    func testGrayscalePhotoIsPreviewed() throws {
+        let context = try XCTUnwrap(CGContext(data: nil, width: 40, height: 30, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(gray: 0.3, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 30))
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try XCTUnwrap(UIImage(cgImage: XCTUnwrap(context.makeImage())).pngData()).write(to: url)
+
+        let source = try XCTUnwrap(EditRenderer.loadSource(from: url))
+        var recipe = EditRecipe()
+        recipe.exposure = 0.5
+        let preview = try XCTUnwrap(EditRenderer.renderPreview(source, recipe: recipe, vignette: nil))
+        let before = try pixels(of: source.preview).rgba[0]
+        XCTAssertGreaterThan(try pixels(of: preview.image).rgba[0], before, "brighter")
+    }
+
     func testCoreImageGeometryMatchesPreviewOrientation() throws {
         let pattern = try makePattern()
         for turns in 0..<4 {

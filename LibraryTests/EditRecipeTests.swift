@@ -168,4 +168,19 @@ final class EditRecipeTests: XCTestCase {
         edited.warmth = -0.3
         XCTAssertEqual(try JSONDecoder().decode(EditRecipe.self, from: JSONEncoder().encode(edited)), edited)
     }
+
+    /// Values no edit has (a damaged or made-up backup) are brought back into range.
+    func testRecipeOutOfRangeIsBroughtBack() throws {
+        let json = #"{"quarterTurns":9223372036854775807,"angle":1e300,"crop":[[-1e300,0],[1e300,0]],"exposure":-1e300,"contrast":0,"saturation":99,"sharpness":-1}"#
+        var recipe = try JSONDecoder().decode(EditRecipe.self, from: Data(json.utf8))
+        XCTAssertEqual(recipe.quarterTurns, 3)
+        XCTAssertEqual(recipe.angle, 45)
+        XCTAssertEqual(recipe.crop, EditRecipe.fullCrop)
+        XCTAssertEqual(recipe.exposure, -1)
+        XCTAssertEqual(recipe.contrast, 0.6)
+        XCTAssertEqual(recipe.saturation, 2)
+        XCTAssertEqual(recipe.sharpness, 0)
+        recipe.rotateCounterclockwise()
+        XCTAssertEqual(recipe.quarterTurns, 2)
+    }
 }

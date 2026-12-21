@@ -79,13 +79,15 @@ final class BackupController {
     func create(library: LibraryStore) {
         guard activity == nil else { return }
         discardReadyFile()
-        let manifest = library.backupManifest(appVersion: SettingsView.versionString)
+        let container = library.container
+        let appVersion = SettingsView.versionString
         let directory = LibraryPaths.exports.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let url = directory.appendingPathComponent(BackupService.fileName(for: manifest.createdAt))
+        let url = directory.appendingPathComponent(BackupService.fileName(for: .now))
         let report = progressReporter()
         let work = Task.detached(priority: .userInitiated) { () throws -> URL in
             do {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let manifest = try LibraryStore.backupManifest(of: container, appVersion: appVersion)
                 try BackupService.write(manifest, to: url, report: report)
                 return url
             } catch {
@@ -196,12 +198,12 @@ final class BackupController {
 
 /// Stops auto-lock and asks for time to finish if Library goes to the background.
 @MainActor
-private final class KeepAwake {
+final class KeepAwake {
     private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
 
     init() {
         UIApplication.shared.isIdleTimerDisabled = true
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Library backup") { [weak self] in
+        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Library work") { [weak self] in
             MainActor.assumeIsolated { self?.endBackgroundTask() }
         }
     }

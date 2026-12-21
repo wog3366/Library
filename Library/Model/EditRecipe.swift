@@ -133,30 +133,37 @@ struct EditRecipe: Codable, Equatable, Sendable {
 }
 
 extension EditRecipe {
-    /// Recipes saved before 1.0.6 have only some of the values: the others mean no change.
+    /// Recipes saved before 1.0.6 have only some of the values: the others mean no change. Values out
+    /// of range, which only a damaged or made-up backup has, are brought back into it.
     init(from decoder: any Decoder) throws {
         self.init()
         let values = try decoder.container(keyedBy: CodingKeys.self)
         func read<T: Decodable>(_ key: CodingKeys, _ current: T) throws -> T {
             try values.decodeIfPresent(T.self, forKey: key) ?? current
         }
-        quarterTurns = try read(.quarterTurns, quarterTurns)
+        func read(_ key: CodingKeys, _ current: Double, in range: ClosedRange<Double>) throws -> Double {
+            let value: Double = try read(key, current)
+            return min(max(value, range.lowerBound), range.upperBound)
+        }
+        quarterTurns = try read(.quarterTurns, quarterTurns) % 4
         flipped = try read(.flipped, flipped)
-        angle = try read(.angle, angle)
+        angle = try read(.angle, angle, in: Self.angleRange)
         crop = try read(.crop, crop)
+        let bounds = Self.fullCrop.insetBy(dx: -0.01, dy: -0.01)
+        if !bounds.contains(crop) || crop.width < 0.000_1 || crop.height < 0.000_1 { crop = Self.fullCrop }
         aspect = try read(.aspect, aspect)
-        exposure = try read(.exposure, exposure)
-        highlights = try read(.highlights, highlights)
-        shadows = try read(.shadows, shadows)
-        brightness = try read(.brightness, brightness)
-        contrast = try read(.contrast, contrast)
-        blackPoint = try read(.blackPoint, blackPoint)
-        saturation = try read(.saturation, saturation)
-        vibrance = try read(.vibrance, vibrance)
-        warmth = try read(.warmth, warmth)
-        tint = try read(.tint, tint)
-        sharpness = try read(.sharpness, sharpness)
-        vignette = try read(.vignette, vignette)
+        exposure = try read(.exposure, exposure, in: -1...1)
+        highlights = try read(.highlights, highlights, in: -1...1)
+        shadows = try read(.shadows, shadows, in: -1...1)
+        brightness = try read(.brightness, brightness, in: -0.4...0.4)
+        contrast = try read(.contrast, contrast, in: 0.6...1.4)
+        blackPoint = try read(.blackPoint, blackPoint, in: -1...1)
+        saturation = try read(.saturation, saturation, in: 0...2)
+        vibrance = try read(.vibrance, vibrance, in: -1...1)
+        warmth = try read(.warmth, warmth, in: -1...1)
+        tint = try read(.tint, tint, in: -1...1)
+        sharpness = try read(.sharpness, sharpness, in: 0...1)
+        vignette = try read(.vignette, vignette, in: -1...1)
     }
 }
 

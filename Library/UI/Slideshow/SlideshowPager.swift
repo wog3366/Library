@@ -687,7 +687,7 @@ final class SlideshowPagerView: UIView {
         exit()
     }
 
-    /// VoiceOver's double tap does what a tap does: it brings back the interval slider.
+    /// VoiceOver's double tap does what a tap does: it shows or hides the buttons.
     override func accessibilityActivate() -> Bool {
         onTap?()
         return true
@@ -734,6 +734,8 @@ final class SlidePageView: UIView {
     private var zoomTenths: Int?
     private var loading: Task<Void, Never>?
     private var detailLoading: Task<Void, Never>?
+    /// The sharper decode was asked for, and is shown.
+    private var detailRequested = false
     private var hasDetail = false
     private var zoomAnimator: UIViewPropertyAnimator?
     private var laidOutSize: CGSize = .zero
@@ -801,6 +803,7 @@ final class SlidePageView: UIView {
             zoom = 1
             pan = .zero
             detailLoading?.cancel()
+            detailRequested = false
             hasDetail = false
             imageView.image = ImagePipeline.shared.bestCachedImage(for: ref)
         }
@@ -873,14 +876,15 @@ final class SlidePageView: UIView {
 
     /// Loads a sharper decode the first time the photo is zoomed in, as the viewer does.
     private func loadDetailIfNeeded() {
-        guard !hasDetail, let ref else { return }
-        hasDetail = true
+        guard !detailRequested, let ref else { return }
+        detailRequested = true
         let longSide = max(ref.pixelWidth, ref.pixelHeight)
         guard longSide > maxPixel else { return }
         let detailPixel = min(longSide, 4096)
         detailLoading = Task { [weak self] in
             let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: detailPixel)
             guard let self, !Task.isCancelled, let image, self.ref == ref else { return }
+            hasDetail = true
             imageView.image = image
         }
     }

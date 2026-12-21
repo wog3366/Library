@@ -22,7 +22,7 @@ final class RandomOrderTests: XCTestCase {
         }
         XCTAssertTrue(store.addPhotos(items, to: folderID))
         let names = Set(items.map(\.fileName))
-        return store.backupManifest(appVersion: "").photos
+        return ((try? LibraryStore.backupManifest(of: store.container, appVersion: ""))?.photos ?? [])
             .filter { names.contains($0.fileName) }
             .sorted { $0.addedAt < $1.addedAt }
             .map(\.id)
@@ -92,7 +92,7 @@ final class RandomOrderTests: XCTestCase {
         let folder = try XCTUnwrap(store.createFolder(named: "A"))
         _ = addPhotos(6, to: folder, store: store, start: 1_000_000)
         store.setPhotoSort(.random, for: folder)
-        let manifest = store.backupManifest(appVersion: "test")
+        let manifest = try LibraryStore.backupManifest(of: store.container, appVersion: "test")
         XCTAssertEqual(manifest.folders.first { $0.id == folder }?.photoSort, PhotoSort.random.rawValue)
 
         // A backup made before version 1.0.4 has no "ランダム" positions; it still reads.

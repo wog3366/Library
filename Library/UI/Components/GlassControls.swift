@@ -91,7 +91,9 @@ struct StepSlider: View {
     let valueText: (Int) -> String
     var identifier: String
     var onEditingChanged: (Bool) -> Void = { _ in }
-    @State private var dragging = false
+    /// Goes back to false when the drag ends, and when the system takes the finger away (scrolling the
+    /// settings, for one), which `onEnded` does not report.
+    @GestureState private var dragging = false
 
     private let knob: CGFloat = 26
 
@@ -125,22 +127,16 @@ struct StepSlider: View {
             .contentShape(.rect)
             .gesture(
                 DragGesture(minimumDistance: 0)
+                    .updating($dragging) { _, dragging, _ in dragging = true }
                     .onChanged { value in
-                        if !dragging {
-                            dragging = true
-                            onEditingChanged(true)
-                        }
                         let raw = Int(((value.location.x - knob / 2) / step).rounded())
                         let clamped = min(max(raw, 0), count - 1)
                         if clamped != index { index = clamped }
                     }
-                    .onEnded { _ in
-                        dragging = false
-                        onEditingChanged(false)
-                    }
             )
         }
         .frame(height: 30)
+        .onChange(of: dragging) { _, editing in onEditingChanged(editing) }
         .sensoryFeedback(.selection, trigger: index)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)

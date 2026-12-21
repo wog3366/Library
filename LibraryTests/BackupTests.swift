@@ -148,7 +148,7 @@ final class BackupTests: XCTestCase {
 
         let backup = directory.appendingPathComponent(BackupService.fileName(for: .now))
         var shares: [Double] = []
-        try BackupService.write(source.backupManifest(appVersion: "test"), to: backup) { shares.append($0) }
+        try BackupService.write(LibraryStore.backupManifest(of: source.container, appVersion: "test"), to: backup) { shares.append($0) }
         XCTAssertEqual(shares.last, 1)
         attach(backup, name: "backup-sample")
 
@@ -202,7 +202,7 @@ final class BackupTests: XCTestCase {
         try FileManager.default.removeItem(at: photos[0].originalURL)
 
         let backup = directory.appendingPathComponent("backup.zip")
-        try BackupService.write(source.backupManifest(appVersion: "test"), to: backup) { _ in }
+        try BackupService.write(LibraryStore.backupManifest(of: source.container, appVersion: "test"), to: backup) { _ in }
         let reader = try ZipReader(url: backup)
         XCTAssertEqual(reader.entries.count, 2, "the photo that is left and the manifest")
         let target = try makeStore()
@@ -210,6 +210,38 @@ final class BackupTests: XCTestCase {
         let restored = try BackupService.read(at: backup, skipping: []) { _ in }
         XCTAssertEqual(restored.photos.map(\.record.id), [photos[1].id])
         XCTAssertEqual(target.applyRestore(restored)?.photos, 1)
+    }
+
+    /// Files left by an import or a restore that never finished go at the next launch; files with a
+    /// record, and files put there since the launch, stay.
+    @MainActor
+    func testFilesWithoutARecordAreRemoved() throws {
+        let directory = try makeDirectory()
+        let store = try makeStore()
+        defer {
+            removeFiles(of: store)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let inbox = try XCTUnwrap(store.inboxFolderID)
+        let left = try storeImage(1, in: directory)
+        let leftURL = PhotoFiles.originalURL(left.fileName)
+        defer { try? FileManager.default.removeItem(at: leftURL) }
+
+        LibraryStore.removeUnrecordedFiles(of: store.container, addedBefore: .distantFuture)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: leftURL.path), "without any record nothing is removed")
+
+        XCTAssertTrue(store.addPhotos([try storeImage(0, in: directory)], to: inbox))
+        let photo = try XCTUnwrap(store.photos(in: inbox).first)
+        let editedName = "\(photo.id.uuidString)-r1.heic"
+        try jpeg(hue: 0.5).write(to: PhotoFiles.editedURL(editedName))
+        store.applyEdit(photoID: photo.id, renderedFileName: editedName, recipe: EditRecipe(), pixelWidth: 40, pixelHeight: 30)
+
+        LibraryStore.removeUnrecordedFiles(of: store.container, addedBefore: .now.addingTimeInterval(-3600))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: leftURL.path), "put there since the launch")
+        LibraryStore.removeUnrecordedFiles(of: store.container, addedBefore: .now.addingTimeInterval(3600))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: leftURL.path), "no photo uses it")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: photo.originalURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: PhotoFiles.editedURL(editedName).path))
     }
 
     /// A manifest claiming a size and an edit number no photo has (a damaged or made-up backup):
@@ -226,7 +258,7 @@ final class BackupTests: XCTestCase {
         }
         let folder = try XCTUnwrap(source.createFolder(named: "旅行"))
         XCTAssertTrue(source.addPhotos([try storeImage(1, in: directory)], to: folder))
-        var manifest = source.backupManifest(appVersion: "test")
+        var manifest = try LibraryStore.backupManifest(of: source.container, appVersion: "test")
         manifest.photos[0].pixelWidth = 1_000_000_000_000_000_000
         manifest.photos[0].pixelHeight = 1
         manifest.photos[0].revision = .max
@@ -296,7 +328,7 @@ final class BackupTests: XCTestCase {
 
     @MainActor
     private func removeFiles(of store: LibraryStore) {
-        for photo in store.backupManifest(appVersion: "").photos {
+        for photo in (try? LibraryStore.backupManifest(of: store.container, appVersion: ""))?.photos ?? [] {
             PhotoFiles.remove(fileName: photo.fileName, editedFileName: photo.editedFileName)
         }
     }

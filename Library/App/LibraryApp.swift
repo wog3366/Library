@@ -20,6 +20,7 @@ struct LibraryApp: App {
             #if DEBUG
             DebugSeeder.seedIfRequested(store)
             #endif
+            store.removeUnrecordedFiles()
             _library = State(initialValue: store)
         } catch {
             _startupError = State(initialValue: error.localizedDescription)

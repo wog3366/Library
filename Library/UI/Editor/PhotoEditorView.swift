@@ -38,6 +38,10 @@ struct PhotoEditorView: View {
     /// While a side or corner is dragged, the photo stays where it was on screen.
     @State private var pinnedCanvas: CGRect?
     @State private var handleStart: CGRect?
+    /// The handle being dragged stays even where the frame gets too short for it.
+    @State private var activeHandle: CropHandle?
+    /// Also goes back to false when the system takes the finger away, which `onEnded` does not report.
+    @GestureState private var handleTouched = false
     @State private var pinchStart: PinchStart?
     /// The crop and angle when straightening began.
     @State private var straightenStart: (crop: CGRect, angle: Double)?
@@ -76,6 +80,9 @@ struct PhotoEditorView: View {
         .preferredColorScheme(.dark)
         .task { await load() }
         .onChange(of: previewKey, initial: true) { renderPreview() }
+        .onChange(of: handleTouched) { _, touched in
+            if !touched { endHandleDrag() }
+        }
         .alert("保存できませんでした",
                isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
@@ -215,7 +222,7 @@ struct PhotoEditorView: View {
             ForEach(CropHandle.allCases) { handle in
                 // The sides' handles only where the frame is long enough for them beside the corners.
                 let room = handle.movesLeft || handle.movesRight ? frame.height : frame.width
-                if handle.isCorner || room > 120 {
+                if handle.isCorner || room > 120 || activeHandle == handle {
                     CropHandleMark(handle: handle)
                         .stroke(Color.white, style: StrokeStyle(lineWidth: handle.isCorner ? 4 : 3, lineCap: .round))
                         .frame(width: 44, height: 44)
@@ -235,9 +242,11 @@ struct PhotoEditorView: View {
     private func handleGesture(_ handle: CropHandle, layout: EditorLayout, area: CGRect, space: CropSpace) -> some Gesture {
         // In the window's coordinates: the handle itself moves with the frame.
         DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($handleTouched) { _, touched, _ in touched = true }
             .onChanged { value in
                 if handleStart == nil {
                     handleStart = recipe.crop
+                    activeHandle = handle
                     pinnedCanvas = layout.canvas
                     showsGuides = true
                 }
@@ -248,12 +257,16 @@ struct PhotoEditorView: View {
                                       width: area.width / canvas.width, height: area.height / canvas.height)
                 recipe.crop = space.resized(from: recipe.crop, to: desired, keepingShape: cropRatio != nil, within: onScreen)
             }
-            .onEnded { _ in
-                handleStart = nil
-                showsGuides = false
-                // The frame grows back to fill the screen, taking the photo with it.
-                withAnimation(.smooth(duration: 0.45)) { pinnedCanvas = nil }
-            }
+            .onEnded { _ in endHandleDrag() }
+    }
+
+    private func endHandleDrag() {
+        guard handleStart != nil else { return }
+        handleStart = nil
+        activeHandle = nil
+        showsGuides = false
+        // The frame grows back to fill the screen, taking the photo with it.
+        withAnimation(.smooth(duration: 0.45)) { pinnedCanvas = nil }
     }
 
     private func beginPinch(layout: EditorLayout) {
@@ -462,7 +475,10 @@ struct PhotoEditorView: View {
         saving = true
         let recipe = self.recipe
         let photo = self.photo
+        // Time to finish if Library is left meanwhile.
+        let keepAwake = KeepAwake()
         Task { @MainActor in
+            defer { keepAwake.end() }
             do {
                 if recipe.isIdentity {
                     let info = await Task.detached(priority: .userInitiated) { ImageFile.inspect(photo.originalURL) }.value
