@@ -1,6 +1,7 @@
 # Library（個人用 iPhone 写真アプリ）
 
 利用者への文はすべて日本語。コード・コマンド・固有名詞はそのまま。
+報告は短く：手順などの中身はページや README に書き、チャットでは URL と要点だけを伝える（2026-12-21 の利用者の指摘「URLを提示するだけでよかった」）。
 
 ## 何か
 - SideStore で配布する完全個人用の iOS 26 アプリ（審査なし）。写真をアプリ内だけにオフライン保存し、フォルダ・詳細表示・スライドショー・編集を行う。
@@ -31,4 +32,5 @@
 - バンドル ID：本体 `io.github.wog3366.library`、拡張 `.share`、App Group `group.io.github.wog3366.library`（SideStore が実機でチーム ID を付けて書き換える。`AppGroup.swift` が実際の ID を探す）。
 - 権限を増やしたら `source.json` の `appPermissions`（entitlements と Info.plist の NS*UsageDescription）も必ず同じにする。食い違うと SideStore が導入を拒む。
 - 導入ページ：`docs/index.html` を GitHub Pages（main の `/docs`）で https://wog3366.github.io/Library/ に公開（外部の読み込みなし・noindex）。ソースの追加は `sidestore://source?url=<エンコードした source.json の URL>`（SideStore 0.6.3〜0.7.0 のコードで確認）。SideStore の手順が変わったら README と一緒に直す。
+- LocalDevVPN は 2026-12 に App Store から削除された（どの国でも入手できない）。導入ページと README は WireGuard ＋ SideStore の EMProxy で案内している：Settings › User Customizations の「Export WireGuard Config」と「EMProxy (WireGuard) Server」、Developer Options の「Start EMProxy」（Developer Options は Settings を 3 本指で上へ 3 回スワイプすると出る。0.6.4・0.7.0 のコードで確認）。
 - 無料の Apple ID で Library を入れると「App Contains Extensions」が出る。「Keep App Extensions (Register App ID for Each Extension)」を選ぶよう案内する（Remove だと共有拡張が消える）。

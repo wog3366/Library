@@ -126,7 +126,7 @@ footer ul { padding-left: 1.2em; }
 <section aria-labelledby="flow-title">
   <h2 id="flow-title">流れ</h2>
   <ol class="flow">
-    <li><span class="where">iPhone</span><a href="#vpn">1. LocalDevVPN を入れる</a></li>
+    <li><span class="where">iPhone</span><a href="#vpn">1. WireGuard を入れる</a></li>
     <li><span class="where">PC</span><a href="#pc">2. SideStore を入れる（最初の 1 回だけ）</a></li>
     <li><span class="where">iPhone</span><a href="#setup">3. SideStore の初期設定</a></li>
     <li><span class="where">iPhone</span><a href="#add">4. Library を入れる</a></li>
@@ -145,13 +145,10 @@ footer ul { padding-left: 1.2em; }
 </section>
 
 <section id="vpn" aria-labelledby="vpn-title">
-  <h2 id="vpn-title"><span class="num">1</span>LocalDevVPN を入れる<span class="where">iPhone</span></h2>
-  <a class="btn" href="https://apps.apple.com/app/localdevvpn/id6755608044">App Store で LocalDevVPN を開く</a>
-  <ol>
-    <li>入れたら開いて「Connect」を押します。</li>
-    <li>VPN 構成の追加を求められたら「許可」を押し、パスコードを入れます。</li>
-  </ol>
-  <p class="note">SideStore がアプリを入れたり更新したりする時に使う、iPhone の中だけで働く VPN です。通信を外のサーバーに送るものではありません。SideStore を使う時は、いつもつないでおきます。</p>
+  <h2 id="vpn-title"><span class="num">1</span>WireGuard を入れる<span class="where">iPhone</span></h2>
+  <a class="btn" href="https://apps.apple.com/app/wireguard/id1441195209">App Store で WireGuard を開く</a>
+  <p>入れるだけで構いません。設定は 3. で行います。</p>
+  <p class="note">SideStore がアプリを入れたり更新したりする時に使う VPN です。つなぐ先は iPhone の中の SideStore だけで、通信を外のサーバーに送るものではありません。以前は LocalDevVPN を使っていましたが、2026 年 12 月に App Store から削除されたため、SideStore のコミュニティが案内している WireGuard を使います。</p>
 </section>
 
 <section id="pc" aria-labelledby="pc-title">
@@ -174,8 +171,12 @@ footer ul { padding-left: 1.2em; }
     <li>「設定」›「一般」›「VPN とデバイス管理」を開き、「デベロッパ App」の下にある自分の Apple ID を選びます。</li>
     <li>「信頼」を押します。再起動を求められたら許可して、パスコードを入れます。</li>
     <li>「設定」›「プライバシーとセキュリティ」のいちばん下にある「デベロッパモード」をオンにします。iPhone が再起動します。</li>
-    <li>LocalDevVPN を開いて「Connect」を押します。</li>
-    <li>SideStore を開き、iloader と同じ Apple ID でサインインします。</li>
+    <li>SideStore を開き、下のタブの「Settings」›「User Customizations」を開きます。</li>
+    <li>「EMPROXY &amp; WIREGUARD」の「Export WireGuard Config」を押し、共有メニューで「WireGuard」を選びます。VPN 構成の追加を求められたら許可して、パスコードを入れます。</li>
+    <li>同じ所の「EMProxy (WireGuard) Server」をオンにします。SideStore の再起動を求められたら、従って開き直します。</li>
+    <li>「Settings」の画面を 3 本の指で上へ素早く 3 回スワイプすると、いちばん下に「DIAGNOSTICS」が出ます。「Developer Options」を開き、「Start EMProxy」を押します。</li>
+    <li>WireGuard を開き、「SideStore」をオンにします。</li>
+    <li>SideStore に戻り、iloader と同じ Apple ID でサインインします（求められない時は「Settings」のいちばん上から）。</li>
     <li>下のタブの「My Apps」を開き、SideStore の右にある「7 DAYS」を押します。証明書について聞かれたら「Yes」か「Refresh Now」を押します。</li>
     <li>いったんホーム画面に戻り、通知が出れば完了です。数秒たつと SideStore をまた開けます。</li>
   </ol>
@@ -183,7 +184,7 @@ footer ul { padding-left: 1.2em; }
 
 <section id="add" aria-labelledby="add-title">
   <h2 id="add-title"><span class="num">4</span>Library を入れる<span class="where">iPhone</span></h2>
-  <p>Wi-Fi と LocalDevVPN をつなぎ、SideStore を一度開いてから、iPhone の Safari でこのボタンを押してください。</p>
+  <p>Wi-Fi につなぎ、WireGuard の「SideStore」をオンにして、SideStore を一度開いてから、iPhone の Safari でこのボタンを押してください。</p>
   <a class="btn primary" href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwog3366%2FLibrary%2Fmain%2Fsource.json">SideStore に Library を追加</a>
   <p class="note">ボタンで何も起きない時は、このアドレスをコピーし、SideStore の「Sources」タブの右上の「+」から貼り付けます。</p>
   <div class="copy">
@@ -203,7 +204,7 @@ footer ul { padding-left: 1.2em; }
 <section id="keep" aria-labelledby="keep-title">
   <h2 id="keep-title">使い続けるには</h2>
   <ul>
-    <li><b>7 日ごとの再署名：</b>無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限の前に、Wi-Fi と LocalDevVPN をつないで SideStore の「My Apps」を開き、アプリの右の「◯ DAYS」を押してください。SideStore をよく開くほど、自動で再署名される機会も増えます。</li>
+    <li><b>7 日ごとの再署名：</b>無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限の前に、Wi-Fi につなぎ、WireGuard の「SideStore」をオンにして SideStore の「My Apps」を開き、アプリの右の「◯ DAYS」を押してください。SideStore をよく開くほど、自動で再署名される機会も増えます。</li>
     <li><b>期限が切れたら：</b>写真は消えません。同じように再署名すれば、また開けます。</li>
     <li><b>アプリの更新：</b>新しい版が出ると「My Apps」に「Update」が出ます。押すだけで更新され、写真やフォルダはそのまま残ります。</li>
     <li><b>無料の Apple ID の制限：</b>同時に入れておけるアプリは 3 つまでで、SideStore と Library で 2 つ使います。1 週間に作れる App ID は 10 個までで、Library は本体と共有拡張で 2 個使います。</li>
@@ -214,7 +215,7 @@ footer ul { padding-left: 1.2em; }
   <h2 id="trouble-title">うまくいかない時</h2>
   <ul>
     <li><b>サインインできない：</b>SideStore の「Settings」で Anisette のサーバーを「SideStore (new)」に変えてから、もう一度サインインします。</li>
-    <li><b>入れる・更新する途中で失敗する：</b>Wi-Fi と LocalDevVPN の両方がつながっているか確かめます。LocalDevVPN をいったん切ってから、つなぎ直すと直ることがあります。</li>
+    <li><b>入れる・更新する途中で失敗する：</b>Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、SideStore の「Developer Options」で「Start EMProxy」を押してからやり直します。WireGuard をいったんオフにしてオンに戻すと直ることもあります。</li>
     <li><b>iPhone を更新・リセットしたあとに動かない：</b>ペアリングファイルが無効になっていることがあります。PC の iloader で作り直してください（<a href="https://docs.sidestore.io/docs/advanced/pairing-file">公式の手順・英語</a>）。</li>
   </ul>
   <p class="note">詳しくは <a href="https://docs.sidestore.io/docs/installation/prerequisites">SideStore の公式ドキュメント（英語）</a>と<a href="https://docs.sidestore.io/docs/troubleshooting">トラブルシューティング</a>をご覧ください。</p>

@@ -24,10 +24,10 @@
 
 **スマホで開く導入ページ：<https://wog3366.github.io/Library/>**（各ダウンロード先へのリンクと、ボタン 1 つで SideStore に Library を追加するリンクがあります）
 
-PC が要るのは SideStore を入れる最初の 1 回だけです。以下は 2026 年 12 月時点の [SideStore の公式ドキュメント](https://docs.sidestore.io/docs/installation/prerequisites) に沿った手順です。
+PC が要るのは SideStore を入れる最初の 1 回だけです。以下は 2026 年 12 月時点の [SideStore の公式ドキュメント](https://docs.sidestore.io/docs/installation/prerequisites) に沿った手順です。ただし公式ドキュメントが使う LocalDevVPN は 2026 年 12 月に App Store から削除されたため、SideStore のコミュニティが案内している WireGuard を代わりに使います（設定の項目名は SideStore 0.6.4・0.7.0 のソースコードで確認）。
 
 ### 用意するもの
-1. iPhone に **LocalDevVPN**（[App Store](https://apps.apple.com/app/localdevvpn/id6755608044)）。開いて **Connect** を押し、VPN 構成の追加を許可する。
+1. iPhone に **WireGuard**（[App Store](https://apps.apple.com/app/wireguard/id1441195209)）。入れるだけでよく、設定は下の手順で行う。
 2. PC（Windows の 64 ビット版）に **iTunes**（Microsoft Store 版より [Apple から直接ダウンロードする版](https://www.apple.com/itunes/download/win64) が推奨）
 3. PC に **iloader**（[Windows 用 MSI](https://github.com/nab138/iloader/releases/latest/download/iloader-windows-x64.msi)。公式の配布先は GitHub と iloader.app だけ）
 4. Apple ID（無料のもので可。普段使いと別の ID でも構いません）と Wi-Fi（モバイル通信では入れられません）
@@ -37,9 +37,12 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。以下は
 2. PC で iloader を開き、Apple ID でサインインし、iPhone を選んで **Install SideStore (Stable)** を実行。
 3. iPhone の **設定 › 一般 › VPN とデバイス管理** で、「デベロッパ App」の自分の Apple ID を開いて「信頼」。再起動を求められたら許可してパスコードを入れる。
 4. **設定 › プライバシーとセキュリティ › デベロッパモード** をオンにして再起動（初回のみ）。
-5. LocalDevVPN を開いて **Connect**。
-6. SideStore を開き、iloader と同じ Apple ID でサインイン。
-7. **My Apps** で SideStore の右の **7 DAYS** を押して更新（証明書について聞かれたら Yes か Refresh Now）。ホーム画面に戻って通知が出れば完了。
+5. SideStore の **Settings › User Customizations** の「EMPROXY & WIREGUARD」で **Export WireGuard Config** を押し、共有メニューで WireGuard を選んで取り込む（VPN 構成の追加を許可）。
+6. 同じ所の **EMProxy (WireGuard) Server** をオンにし、求められたら SideStore を開き直す。
+7. **Settings** の画面を 3 本指で上へ素早く 3 回スワイプすると、いちばん下に「DIAGNOSTICS」が出る。**Developer Options › Start EMProxy** を押す。
+8. WireGuard で「SideStore」をオンにする。
+9. SideStore で iloader と同じ Apple ID でサインイン。
+10. **My Apps** で SideStore の右の **7 DAYS** を押して更新（証明書について聞かれたら Yes か Refresh Now）。ホーム画面に戻って通知が出れば完了。
 
 ### Library を入れる
 1. 導入ページの **「SideStore に Library を追加」** を iPhone の Safari で押すか、SideStore の **Sources** タブの右上の「+」で次の URL を追加します。
@@ -54,13 +57,13 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。以下は
 
 ### うまくいかない時
 - サインインできない：SideStore の **Settings** で Anisette のサーバーを「SideStore (new)」に変えて再試行。
-- 入れる・更新する途中で失敗する：Wi-Fi と LocalDevVPN の両方がつながっているか確かめる。
+- 入れる・更新する途中で失敗する：Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、**Developer Options › Start EMProxy** を押してからやり直す。
 - iPhone を更新・リセットしたあとに動かない：iloader でペアリングファイルを作り直す（[公式の手順](https://docs.sidestore.io/docs/advanced/pairing-file)）。
 
 ## 更新と 7 日ごとの再署名
 
 - **アプリの更新**：新しい版を公開すると、SideStore の **My Apps** に「Update」が出ます。押すだけで更新され、写真やフォルダはそのまま残ります。
-- **7 日ごとの再署名**：無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限前に Wi-Fi と LocalDevVPN をつないだ状態で SideStore の **My Apps** を開き、アプリの右の「7 DAYS」などの表示を押して更新（Refresh）してください。期限が切れてもデータは消えず、再署名すればまた開けます。
+- **7 日ごとの再署名**：無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限前に Wi-Fi につなぎ、WireGuard の「SideStore」をオンにした状態で SideStore の **My Apps** を開き、アプリの右の「7 DAYS」などの表示を押して更新（Refresh）してください。期限が切れてもデータは消えず、再署名すればまた開けます。
 
 ### 無料 Apple ID の制限
 - 同時に入れておけるアプリは 3 つまで（SideStore 自身を含む。SideStore と Library で 2 つ使います）。
