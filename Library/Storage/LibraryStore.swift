@@ -165,9 +165,15 @@ final class LibraryStore {
 
     // MARK: - Photos
 
-    func addPhotos(_ items: [PhotoFiles.Stored], to folderID: UUID, addedAt start: Date = .now) {
-        guard !items.isEmpty else { return }
-        guard let target = folderModel(folderID) ?? inboxFolderModel() else { return }
+    /// Records photos whose files are already in Originals. Returns whether they were saved; when not,
+    /// the files are removed again so nothing is left without a record.
+    @discardableResult
+    func addPhotos(_ items: [PhotoFiles.Stored], to folderID: UUID, addedAt start: Date = .now) -> Bool {
+        guard !items.isEmpty else { return true }
+        guard let target = folderModel(folderID) ?? inboxFolderModel() else {
+            Self.removeAdopted(items)
+            return false
+        }
         for (offset, item) in items.enumerated() {
             let added = item.addedAt ?? start.addingTimeInterval(Double(offset) * 0.001)
             context.insert(Photo(folderID: target.id, fileName: item.fileName, addedAt: added,
@@ -176,7 +182,16 @@ final class LibraryStore {
                                  fileSize: item.fileSize))
         }
         target.lastAddedAt = .now
-        commit()
+        let saved = save()
+        if !saved { Self.removeAdopted(items) }
+        reload()
+        return saved
+    }
+
+    private static func removeAdopted(_ items: [PhotoFiles.Stored]) {
+        for item in items {
+            PhotoFiles.remove(fileName: item.fileName, editedFileName: nil)
+        }
     }
 
     func deletePhotos(_ ids: Set<UUID>) {
@@ -250,14 +265,16 @@ final class LibraryStore {
         guard !isImportingInbox, SharedInbox.directoryURL != nil else { return }
         isImportingInbox = true
         Task {
-            let stored = await Task.detached(priority: .userInitiated) { () -> [PhotoFiles.Stored] in
+            // Files are copied, and the inbox copies removed only once the records are saved,
+            // so a failed save leaves them in the inbox for the next attempt.
+            let adopted = await Task.detached(priority: .userInitiated) { () -> [(URL, PhotoFiles.Stored)] in
                 SharedInbox.removeStaleTemporaryFiles()
                 return SharedInbox.pendingFiles().compactMap { url in
                     let created = SharedInbox.creationDate(of: url)
                     do {
-                        var item = try PhotoFiles.adopt(url, move: true)
+                        var item = try PhotoFiles.adopt(url, move: false)
                         item.addedAt = created == .distantPast ? nil : created
-                        return item
+                        return (url, item)
                     } catch LibraryError.unreadableImage {
                         try? FileManager.default.removeItem(at: url)
                         return nil
@@ -266,8 +283,13 @@ final class LibraryStore {
                     }
                 }
             }.value
-            if !stored.isEmpty, let inbox = inboxFolderID {
-                addPhotos(stored, to: inbox)
+            if !adopted.isEmpty, let inbox = inboxFolderID, addPhotos(adopted.map(\.1), to: inbox) {
+                let imported = adopted.map(\.0)
+                Task.detached(priority: .utility) {
+                    for url in imported { try? FileManager.default.removeItem(at: url) }
+                }
+            } else if !adopted.isEmpty, inboxFolderID == nil {
+                Self.removeAdopted(adopted.map(\.1))
             }
             isImportingInbox = false
         }

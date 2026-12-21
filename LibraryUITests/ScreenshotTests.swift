@@ -135,7 +135,7 @@ final class ScreenshotTests: XCTestCase {
         let slideshow = waitFor("slideshow.view")
         let interval = element("slideshow.interval")
         XCTAssertTrue(interval.waitForExistence(timeout: 1.5), "the interval slider shows when the slideshow starts")
-        XCTAssertTrue(interval.waitForNonExistence(withTimeout: 5), "the interval slider hides after 2 seconds")
+        XCTAssertTrue(interval.waitForNonExistence(timeout: 5), "the interval slider hides after 2 seconds")
         let first = slideshow.label
         slideshow.swipeLeft(velocity: .fast)
         waitForChange(of: slideshow, from: first, timeout: 3)

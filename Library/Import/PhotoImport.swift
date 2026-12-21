@@ -36,8 +36,10 @@ enum PhotoImport {
         }
 
         let imported = stored.compactMap { $0 }
-        library.addPhotos(imported, to: folderID, addedAt: start)
+        let saved = library.addPhotos(imported, to: folderID, addedAt: start)
         library.importProgress = nil
+        // Never delete originals that Library did not keep.
+        guard saved else { return }
 
         let failures = results.count - imported.count
         if failures > 0 {
