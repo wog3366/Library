@@ -28,8 +28,9 @@
 - XCUITest は操作のたびに待つので、「開始から 2 秒」のような短い表示は、タップの直後にすぐ確かめる。
 - 確認ダイアログ（confirmationDialog）は iOS 26 で吹き出しになり、修飾子を付けたビューを指す。画面全体に付けると尾の位置がおかしくなる（利用者が指摘）。押したボタン・メニューを開いたセルに付ける。
 - `ScrollPosition.scrollTo(id:anchor: .center)` で一覧の端の写真を中央へ送ると、上に空白が残ることがあった（触ると消える）。`FolderPhotosModel.revealAnchor` で、端に近い時は `scrollTo(edge:)` を使う。直した後、閉じる前後で一覧の位置が同じことを UI テストで確かめている。
-- XCUITest：Form（List）の画面外の行はまだ存在しないので、`swipeUp` で送ってから探す（`reveal`）。トグルは行の中央を押すとラベルに当たるので、右端（スイッチ）を押す（`flip`）。
+- XCUITest：Form（List）の画面外の行はまだ存在しない。設定の Form は `swipeUp()` では動かなかったので、左の余白を `press(forDuration:thenDragTo:)` でなぞって送ってから探す（`reveal`）。トグルは行の中央を押すとラベルに当たるので、右端（スイッチ）を押す（`flip`）。
 - 並び順「カスタム」は `Photo.sortIndex`（既定値 0、小さいほど前）。古いデータが開けることは `MigrationTests` で確かめている。新しく入った写真・移動してきた写真は先頭に置く（`LibraryStore.lowestSortIndex`）。
+- 写真の長押しメニューと並び替え：SwiftUI の `.contextMenu` と `.onDrag` を同じセルに付けると、長押しのまま動かしてもメニューからドラッグに移らなかった（XCUITest）。`ScrollViewPhotoInteractions` でグリッドの UIScrollView に UIContextMenuInteraction・UIDragInteraction・UIDropInteraction を付けると、写真アプリと同じく移れた。メニューの操作はメニューが閉じてから行う（シートや確認ダイアログを出すため）。
 
 ## リリース
 - `git tag v1.2.3 && git push origin v1.2.3`（または Actions の Release を手動実行）。release.yml が IPA を作り GitHub Release に置き、`source.json` の versions 先頭に追加して main に push する。

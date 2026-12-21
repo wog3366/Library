@@ -348,6 +348,8 @@ final class ScreenshotTests: XCTestCase {
         snap("light-27-slideshow-zoomed", settle: 0.5)
         slideshow.swipeDown(velocity: .fast)
         waitFor("viewer.close").tap()
+        // A custom slideshow ends on its photo in that photo's folder; go back to the folders.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
 
         waitFor("home.settings").tap()
         reveal("settings.appearance", label: "外観モード").tap()
