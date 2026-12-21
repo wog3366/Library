@@ -53,7 +53,8 @@ final class SlideshowOptionsTests: XCTestCase {
     }
 
     func testCustomSortComesLastInTheMenu() {
-        XCTAssertEqual(PhotoSort.allCases.last, .custom)
+        XCTAssertEqual(PhotoSort.allCases.suffix(2), [.random, .custom])
+        XCTAssertEqual(PhotoSort.random.title, "ランダム")
         XCTAssertEqual(PhotoSort.custom.title, "カスタム")
     }
 }

@@ -141,6 +141,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(interval.waitForExistence(timeout: 3), "the interval slider shows when the slideshow starts")
         let slideshow = waitFor("slideshow.view")
         XCTAssertTrue(interval.waitForNonExistence(timeout: 6), "the interval slider hides after 2 seconds")
+        // Holding the photo only stops the slideshow; a tap brings the slider back.
+        slideshow.press(forDuration: 1)
+        XCTAssertFalse(interval.exists, "holding the photo does not bring the slider back")
+        slideshow.tap()
+        XCTAssertTrue(interval.waitForExistence(timeout: 2), "a tap brings the interval slider back")
+        XCTAssertTrue(interval.waitForNonExistence(timeout: 6), "and it hides again")
         let first = slideshow.label
         slideshow.swipeLeft(velocity: .fast)
         waitForChange(of: slideshow, from: first, timeout: 3)
@@ -148,6 +154,49 @@ final class ScreenshotTests: XCTestCase {
         let back = NSPredicate(format: "label == %@", first)
         XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: back, evaluatedWith: slideshow)], timeout: 3), .completed,
                        "swiping right returns to the previous photo")
+    }
+
+    /// Pinching zooms the photo and the slideshow waits meanwhile; the next photo is at its normal size.
+    @MainActor
+    func testSlideshowZoom() {
+        launch(dark: false, arguments: ["-slideshowInterval", "0"])
+        waitFor("folder.猫", timeout: 20).tap()
+        waitFor("photo.0")
+        waitFor("grid.play").tap()
+        let slideshow = waitFor("slideshow.view")
+
+        slideshow.pinch(withScale: 2.5, velocity: 2)
+        XCTAssertGreaterThan(Double(slideshow.value as? String ?? "") ?? 1, 1.5, "pinching out zooms the photo")
+        snap("light-34-slideshow-zoom", settle: 0.3)
+        let shown = slideshow.label
+        Thread.sleep(forTimeInterval: 2.5)
+        XCTAssertEqual(slideshow.label, shown, "the 1-second slideshow waits while the photo is zoomed")
+
+        // A swipe moves the zoomed photo to its edge, and past it on to the next photo.
+        for _ in 0..<4 where slideshow.label == shown {
+            slideshow.swipeLeft(velocity: .fast)
+        }
+        XCTAssertNotEqual(slideshow.label, shown, "swiping past the photo's edge shows the next photo")
+        XCTAssertEqual(slideshow.value as? String, "1.00", "the next photo is at its normal size")
+        waitForChange(of: slideshow, from: slideshow.label, timeout: 4)
+    }
+
+    /// Leaving the app ends the slideshow on its photo, as swiping down does.
+    @MainActor
+    func testSlideshowEndsInBackground() {
+        launch(dark: false, arguments: ["-slideshowInterval", "10"])
+        waitFor("folder.猫", timeout: 20).tap()
+        waitFor("photo.0")
+        waitFor("grid.play").tap()
+        waitFor("slideshow.view")
+
+        XCUIDevice.shared.press(.home)
+        // Suspended a few seconds after leaving.
+        _ = app.wait(for: .runningBackgroundSuspended, timeout: 10)
+        XCTAssertNotEqual(app.state, .runningForeground)
+        app.activate()
+        waitFor("viewer.close")
+        XCTAssertFalse(element("slideshow.view").exists, "leaving the app ends the slideshow")
     }
 
     /// Pinching out shows fewer, larger photos; pinching in shows more, smaller ones.
@@ -328,6 +377,59 @@ final class ScreenshotTests: XCTestCase {
                            "a long-press drag moves the photo from \(from) to \(to) "
                                + "(menu still open: \(app.buttons["共有"].exists))")
         }
+    }
+
+    /// "ランダム" deals a new order each time it is chosen, also when it is already the order, and
+    /// "カスタム" then starts from it.
+    @MainActor
+    func testRandomOrder() {
+        launch(dark: false)
+        waitFor("folder.猫", timeout: 20).tap()
+        waitFor("photo.8")
+        let start = photoOrder(count: 9)
+        XCTAssertEqual(Set(start).count, 9, "nine photos are shown")
+
+        waitFor("grid.sort").tap()
+        let random = app.buttons["ランダム"].firstMatch
+        XCTAssertTrue(random.waitForExistence(timeout: 3), "the order menu offers ランダム")
+        snap("light-32-sort-menu", settle: 0.5)
+        random.tap()
+        let first = waitForOrder(count: 9, differentFrom: start)
+        XCTAssertEqual(Set(first), Set(start), "the same photos in another order")
+        snap("light-33-random-order", settle: 0.5)
+
+        // Chosen again while it is checked: another new order.
+        waitFor("grid.sort").tap()
+        app.buttons["ランダム"].firstMatch.tap()
+        let second = waitForOrder(count: 9, differentFrom: first)
+        XCTAssertEqual(Set(second), Set(start))
+
+        // "カスタム" starts from the order shown until then.
+        waitFor("grid.sort").tap()
+        app.buttons["カスタム"].firstMatch.tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(photoOrder(count: 9), second, "カスタム keeps the order shown before")
+    }
+
+    /// The IDs of the first `count` photos of the grid, in order.
+    @MainActor
+    private func photoOrder(count: Int) -> [String] {
+        (0..<count).map { waitFor("photo.\($0)").value as? String ?? "" }
+    }
+
+    /// The grid's order once it differs from `previous`. A new random order of nine photos repeats
+    /// the previous one only by a 1 in 362,880 chance.
+    @MainActor
+    private func waitForOrder(count: Int, differentFrom previous: [String],
+                              file: StaticString = #filePath, line: UInt = #line) -> [String] {
+        let deadline = Date().addingTimeInterval(5)
+        var order = photoOrder(count: count)
+        while order == previous, Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.3)
+            order = photoOrder(count: count)
+        }
+        XCTAssertNotEqual(order, previous, "the order changed", file: file, line: line)
+        return order
     }
 
     /// Settings: hiding the slider, automatic zoom and the appearance choice.

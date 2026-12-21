@@ -37,6 +37,14 @@ struct RootView: View {
         .animation(.smooth(duration: 0.3), value: library.importProgress == nil)
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active { library.importSharedInbox() }
+            // Out of sight a slideshow would only use the battery: its clock waits while the app is
+            // not in front, and leaving the app ends it on its photo, as swiping down does.
+            guard let slideshow = app.slideshow else { return }
+            slideshow.isAppActive = phase == .active
+            if phase == .background {
+                slideshow.isTransitioning = true
+                app.finishSlideshow(showing: slideshow.current)
+            }
         }
         .alert(library.alert?.title ?? "",
                isPresented: Binding(get: { library.alert != nil }, set: { if !$0 { library.alert = nil } }),

@@ -142,8 +142,27 @@ final class LibraryStore {
         commit()
     }
 
+    /// Sets a folder's order. Choosing "ランダム" deals the photos a new order every time, also
+    /// when it is already the folder's order. Switching to "カスタム" starts from the order shown
+    /// until then, so the photos stay where they are until they are moved by hand.
     func setPhotoSort(_ sort: PhotoSort, for folderID: UUID) {
-        guard let folder = folderModel(folderID) else { return }
+        guard let folder = folderModel(folderID), sort == .random || folder.photoSortRaw != sort.rawValue else { return }
+        let id = folderID
+        switch sort {
+        case .random:
+            let photos = (try? context.fetch(FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }))) ?? []
+            for (photo, position) in zip(photos, Array(0..<photos.count).shuffled()) {
+                photo.shuffleIndex = Double(position)
+            }
+        case .custom:
+            let shown = PhotoSort(rawValue: folder.photoSortRaw) ?? .addedNewest
+            let descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }, sortBy: shown.descriptors)
+            for (position, photo) in ((try? context.fetch(descriptor)) ?? []).enumerated() {
+                photo.sortIndex = Double(position)
+            }
+        case .addedNewest, .addedOldest, .takenNewest, .takenOldest:
+            break
+        }
         folder.photoSortRaw = sort.rawValue
         commit()
     }
@@ -174,8 +193,9 @@ final class LibraryStore {
             Self.removeAdopted(items)
             return false
         }
-        // New photos come first in the "カスタム" order, newest first like the other orders.
-        let front = lowestSortIndex(in: target.id)
+        // New photos come first in the "カスタム" and "ランダム" orders, newest first like the other orders.
+        let front = lowest(\.sortIndex, in: target.id)
+        let shuffleFront = lowest(\.shuffleIndex, in: target.id)
         for (offset, item) in items.enumerated() {
             let added = item.addedAt ?? start.addingTimeInterval(Double(offset) * 0.001)
             let photo = Photo(folderID: target.id, fileName: item.fileName, addedAt: added,
@@ -183,6 +203,7 @@ final class LibraryStore {
                               pixelWidth: item.info.pixelWidth, pixelHeight: item.info.pixelHeight,
                               fileSize: item.fileSize)
             photo.sortIndex = front - Double(offset + 1)
+            photo.shuffleIndex = shuffleFront - Double(offset + 1)
             context.insert(photo)
         }
         target.lastAddedAt = .now
@@ -209,12 +230,15 @@ final class LibraryStore {
 
     func movePhotos(_ ids: Set<UUID>, to folderID: UUID) {
         guard !ids.isEmpty, let target = folderModel(folderID) else { return }
-        // Moved photos are new to the target folder, so they come first in its "カスタム" order.
-        let front = lowestSortIndex(in: target.id)
+        // Moved photos are new to the target folder, so they come first in its "カスタム" and
+        // "ランダム" orders.
+        let front = lowest(\.sortIndex, in: target.id)
+        let shuffleFront = lowest(\.shuffleIndex, in: target.id)
         let moving = photoModels(ids).filter { $0.folderID != target.id }.sorted { $0.addedAt < $1.addedAt }
         for (offset, photo) in moving.enumerated() {
             photo.folderID = target.id
             photo.sortIndex = front - Double(offset + 1)
+            photo.shuffleIndex = shuffleFront - Double(offset + 1)
         }
         target.lastAddedAt = .now
         commit()
@@ -316,7 +340,8 @@ final class LibraryStore {
             photos: photos.map {
                 BackupManifest.PhotoRecord(id: $0.id, folderID: $0.folderID, fileName: $0.fileName, editedFileName: $0.editedFileName,
                       editRecipe: $0.editRecipe, addedAt: $0.addedAt, takenAt: $0.takenAt, pixelWidth: $0.pixelWidth,
-                      pixelHeight: $0.pixelHeight, fileSize: $0.fileSize, revision: $0.revision, sortIndex: $0.sortIndex)
+                      pixelHeight: $0.pixelHeight, fileSize: $0.fileSize, revision: $0.revision, sortIndex: $0.sortIndex,
+                      shuffleIndex: $0.shuffleIndex)
             },
             presets: presets.map {
                 BackupManifest.PresetRecord(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle, createdAt: $0.createdAt)
@@ -373,6 +398,7 @@ final class LibraryStore {
             photo.editRecipe = edited ? record.editRecipe : nil
             photo.revision = max(0, record.revision)
             if record.sortIndex.isFinite { photo.sortIndex = record.sortIndex }
+            if let shuffleIndex = record.shuffleIndex, shuffleIndex.isFinite { photo.shuffleIndex = shuffleIndex }
             context.insert(photo)
             added += 1
         }
@@ -477,12 +503,13 @@ final class LibraryStore {
         try? context.save()
     }
 
-    /// The first position in the folder's "カスタム" order (0 for an empty folder).
-    private func lowestSortIndex(in folderID: UUID) -> Double {
+    /// The first position in the folder's "カスタム" (`\.sortIndex`) or "ランダム" (`\.shuffleIndex`)
+    /// order (0 for an empty folder).
+    private func lowest(_ position: KeyPath<Photo, Double>, in folderID: UUID) -> Double {
         var descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == folderID },
-                                                sortBy: [SortDescriptor(\Photo.sortIndex)])
+                                                sortBy: [SortDescriptor(position)])
         descriptor.fetchLimit = 1
-        return min((try? context.fetch(descriptor))?.first?.sortIndex ?? 0, 0)
+        return min((try? context.fetch(descriptor))?.first?[keyPath: position] ?? 0, 0)
     }
 
     private func folderModel(_ id: UUID) -> Folder? {

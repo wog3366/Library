@@ -31,6 +31,8 @@ struct BackupManifest: Codable, Sendable {
         var fileSize: Int
         var revision: Int
         var sortIndex: Double
+        /// Position in the "ランダム" order; missing in backups made before version 1.0.4.
+        var shuffleIndex: Double?
     }
 
     struct PresetRecord: Codable, Sendable {

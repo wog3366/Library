@@ -29,7 +29,7 @@
 - 確認ダイアログ（confirmationDialog）は iOS 26 で吹き出しになり、修飾子を付けたビューを指す。画面全体に付けると尾の位置がおかしくなる（利用者が指摘）。押したボタン・メニューを開いたセルに付ける。
 - `ScrollPosition.scrollTo(id:anchor: .center)` で一覧の端の写真を中央へ送ると、上に空白が残ることがあった（触ると消える）。`FolderPhotosModel.revealAnchor` で、端に近い時は `scrollTo(edge:)` を使う。直した後、閉じる前後で一覧の位置が同じことを UI テストで確かめている。
 - XCUITest：Form（List）の画面外の行はまだ存在しない。設定の Form は `swipeUp()` では動かなかったので、左の余白を `press(forDuration:thenDragTo:)` でなぞって送ってから探す（`reveal`）。トグルは行の中央を押すとラベルに当たるので、右端（スイッチ）を押す（`flip`）。
-- 並び順「カスタム」は `Photo.sortIndex`（既定値 0、小さいほど前）。古いデータが開けることは `MigrationTests` で確かめている。新しく入った写真・移動してきた写真は先頭に置く（`LibraryStore.lowestSortIndex`）。
+- 並び順「カスタム」は `Photo.sortIndex`、「ランダム」は `Photo.shuffleIndex`（どちらも既定値 0、小さいほど前。shuffleIndex は 1.0.4 で追加）。古いデータが開けることは `MigrationTests` で確かめている。新しく入った写真・移動してきた写真はどちらでも先頭に置く（`LibraryStore.lowest(_:in:)`）。ランダムは選ぶたびに `setPhotoSort` が並べ直す。カスタムに切り替えた時は、それまでの並び順を `setPhotoSort` が sortIndex に写す（利用者の希望：直前の並びのまま手で直せる）。並び順のメニューは Picker ではなく Toggle にしている（チェック済みの「ランダム」をもう一度選んでも並べ直すため）。
 - 写真の長押しメニューと並び替え：SwiftUI の `.contextMenu` と `.onDrag` を同じセルに付けると、長押しのまま動かしてもメニューからドラッグに移らなかった（XCUITest）。`ScrollViewPhotoInteractions` でグリッドの UIScrollView に UIContextMenuInteraction・UIDragInteraction・UIDropInteraction を付けると、写真アプリと同じく移れた。メニューの操作はメニューが閉じてから行う（シートや確認ダイアログを出すため）。
 
 ## リリース
@@ -51,3 +51,4 @@
 - 一覧から詳細を開く・閉じる動きは `HeroTransitionView`（UIViewPropertyAnimator。Core Animation が主スレッドの外で描く）。SwiftUI の withAnimation で frame を動かすと、開く時の重い処理（ページャーやバーの作成）でコマが落ちた。
 - 削除：一覧は「消えただけ」の時（`FolderPhotosModel.removedIndexes`）だけ withAnimation で更新し、セルの transition で縮んで消える。詳細のページャーは performBatchUpdates の deleteItems（`PagerLayout` が縮めて消す）。
 - 並び順「カスタム」の長押し：UIKit のメニューとドラッグは、指が少し動くと長押しを取り消す。`ScrollViewPhotoInteractions` に UILongPressGestureRecognizer（0.3 秒・14pt まで許す）を足し、押してから動いたらメニューとドラッグの interaction を付け直して取り消し、自前で写真を浮かせて動かす。0.3 秒より長く動かさずにいればメニューが出て、そこからは UIKit のドラッグになる。
+- スライドショー（1.0.4 で作り直し）：写真は `SlideshowPager`（UIKit。3 枚のページを Core Animation で動かす）。SwiftUI の DragGesture と withAnimation では、動いている途中の写真を指で止められず、短い間隔で続けたスワイプがうまく効かなかった（利用者の報告）。指が触れた瞬間に時計を止め、切り替えのフェード中なら多く見えている方の写真に揃える（1 秒間隔ではほとんどの時間がフェード中で、長押ししても次へ移っていた）。ピンチの拡大中（`isZoomed`）とアプリが前面にない間（`isAppActive`）も時計は止まる。アプリを離れると `RootView` がスライドショーを終える。タップ（0.5 秒未満・1 本指・スワイプなし）でスライダーを出す。スワイプの計算は `SlidePaging`、拡大の計算は `SlideZoom`（どちらも単体テストあり）。

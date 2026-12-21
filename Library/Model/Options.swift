@@ -92,6 +92,9 @@ enum PhotoSort: String, CaseIterable, Identifiable {
     case addedOldest
     case takenNewest
     case takenOldest
+    /// A new random order each time it is chosen (`Photo.shuffleIndex`, smaller first).
+    /// Photos added afterwards are put first, newest first, and the rest keep their order.
+    case random
     /// Arranged by hand (`Photo.sortIndex`, smaller first). New photos are put first.
     case custom
 
@@ -104,6 +107,7 @@ enum PhotoSort: String, CaseIterable, Identifiable {
         case .takenNewest: return "撮影日が新しい順"
         case .takenOldest: return "撮影日が古い順"
         case .custom: return "カスタム"
+        case .random: return "ランダム"
         }
     }
 
@@ -119,6 +123,8 @@ enum PhotoSort: String, CaseIterable, Identifiable {
             return [SortDescriptor(\Photo.takenAt, order: .forward), SortDescriptor(\Photo.addedAt, order: .forward)]
         case .custom:
             return [SortDescriptor(\Photo.sortIndex, order: .forward), SortDescriptor(\Photo.addedAt, order: .reverse)]
+        case .random:
+            return [SortDescriptor(\Photo.shuffleIndex, order: .forward), SortDescriptor(\Photo.addedAt, order: .reverse)]
         }
     }
 }

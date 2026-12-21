@@ -436,9 +436,11 @@ struct FolderGridView: View {
         model.photos.filter { selection.contains($0.id) }
     }
 
-    private var sortBinding: Binding<PhotoSort> {
-        Binding(get: { folder?.photoSort ?? .addedNewest },
-                set: { library.setPhotoSort($0, for: folderID) })
+    /// A menu item for an order, checked when it is the folder's. A toggle rather than a picker
+    /// option, so that choosing "ランダム" again (already checked) deals a new order.
+    private func sortToggle(_ sort: PhotoSort) -> some View {
+        Toggle(sort.title, isOn: Binding(get: { (folder?.photoSort ?? .addedNewest) == sort },
+                                         set: { _ in library.setPhotoSort(sort, for: folderID) }))
     }
 
     @ToolbarContentBuilder
@@ -503,11 +505,7 @@ struct FolderGridView: View {
         } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Picker("並び順", selection: sortBinding) {
-                        ForEach(PhotoSort.allCases) { sort in
-                            Text(sort.title).tag(sort)
-                        }
-                    }
+                    ForEach(PhotoSort.allCases) { sortToggle($0) }
                 } label: {
                     Label("並び順", systemImage: "arrow.up.arrow.down")
                 }

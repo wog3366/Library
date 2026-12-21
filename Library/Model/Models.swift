@@ -45,6 +45,10 @@ final class Photo {
     /// time it was added, so the custom order begins as newest first; `LibraryStore` lowers it
     /// below the folder's current minimum whenever a photo is added or moved in.
     var sortIndex: Double = 0
+    /// Position in the folder's "ランダム" order (smaller comes first). `LibraryStore` deals the
+    /// folder's photos new positions each time ランダム is chosen, and lowers it below the folder's
+    /// current minimum whenever a photo is added or moved in, so those come first.
+    var shuffleIndex: Double = 0
 
     init(id: UUID = UUID(), folderID: UUID, fileName: String, addedAt: Date, takenAt: Date,
          pixelWidth: Int, pixelHeight: Int, fileSize: Int) {

@@ -21,6 +21,7 @@ final class CustomOrderTests: XCTestCase {
         return photos
     }
 
+    /// From the default order (newest first), "カスタム" starts newest first.
     func testCustomOrderStartsNewestFirstAndKeepsTheChosenOrder() throws {
         let store = try makeStore()
         let folder = try XCTUnwrap(store.createFolder(named: "A"))
@@ -32,6 +33,29 @@ final class CustomOrderTests: XCTestCase {
         store.setCustomOrder(order, in: folder)
         XCTAssertEqual(store.photos(in: folder).map(\.id), order)
         XCTAssertEqual(store.folder(id: folder)?.cover?.id, photos[1].id, "the cover follows the custom order")
+    }
+
+    /// Switching to "カスタム" keeps the order shown until then, whichever it was, so that only
+    /// the photos moved by hand change place.
+    func testCustomOrderStartsFromTheOrderShownBefore() throws {
+        let store = try makeStore()
+        let folder = try XCTUnwrap(store.createFolder(named: "A"))
+        let photos = try insertPhotos(6, in: folder, store: store, start: 3_000_000)
+
+        store.setPhotoSort(.addedOldest, for: folder)
+        store.setPhotoSort(.custom, for: folder)
+        XCTAssertEqual(store.photos(in: folder).map(\.id), photos.map(\.id), "oldest first, as shown before")
+
+        store.setPhotoSort(.random, for: folder)
+        let dealt = store.photos(in: folder).map(\.id)
+        store.setPhotoSort(.custom, for: folder)
+        XCTAssertEqual(store.photos(in: folder).map(\.id), dealt, "the random order, as shown before")
+
+        // Chosen again while it is the order: the hand-made order stays.
+        let order = Array(dealt.reversed())
+        store.setCustomOrder(order, in: folder)
+        store.setPhotoSort(.custom, for: folder)
+        XCTAssertEqual(store.photos(in: folder).map(\.id), order)
     }
 
     func testMovedPhotosComeFirst() throws {
