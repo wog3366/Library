@@ -334,6 +334,7 @@ struct FolderGridView: View {
                 Label("写真を読み込む", systemImage: "plus")
             }
             .buttonStyle(.glassProminent)
+            .buttonBorderShape(.roundedRectangle(radius: Corner.control))
         }
     }
 }
@@ -423,7 +424,7 @@ struct FolderRow: View {
                 }
             }
             .frame(width: 44, height: 44)
-            .clipShape(.rect(cornerRadius: 8))
+            .clipShape(.rect(cornerRadius: Corner.small))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(folder.name)

@@ -141,14 +141,14 @@ struct FolderTile: View {
             Color.clear
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { cover }
-                .clipShape(.rect(cornerRadius: 18))
+                .clipShape(.rect(cornerRadius: Corner.tile))
                 .overlay(alignment: .bottomTrailing) {
                     Text(folder.count, format: .number)
                         .font(.caption.weight(.semibold))
                         .monospacedDigit()
                         .padding(.horizontal, 9)
                         .padding(.vertical, 5)
-                        .glassEffect(.regular, in: .capsule)
+                        .glassEffect(.regular, in: .rect(cornerRadius: Corner.small))
                         .padding(8)
                 }
             HStack(spacing: 5) {
@@ -229,8 +229,8 @@ struct PresetChip: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 44)
-        .contentShape(.capsule)
-        .glassEffect(.regular.tint(Color.libraryAccent.opacity(0.22)).interactive(), in: .capsule)
+        .contentShape(.rect(cornerRadius: Corner.control))
+        .glassEffect(.regular.tint(Color.libraryAccent.opacity(0.22)).interactive(), in: .rect(cornerRadius: Corner.control))
         .onTapGesture(perform: onPlay)
         .onLongPressGesture(minimumDuration: 0.45) {
             editTrigger += 1

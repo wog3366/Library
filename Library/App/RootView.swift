@@ -48,7 +48,7 @@ struct RootView: View {
     }
 }
 
-/// Small glass capsule at the bottom while photos are being imported.
+/// Small glass panel at the bottom while photos are being imported.
 struct ImportProgressBadge: View {
     let progress: ImportProgress
 
@@ -64,7 +64,7 @@ struct ImportProgressBadge: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
-            .glassEffect(.regular, in: .capsule)
+            .glassEffect(.regular, in: .rect(cornerRadius: Corner.control))
             .padding(.bottom, 90)
         }
         .allowsHitTesting(false)

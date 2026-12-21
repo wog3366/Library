@@ -90,7 +90,7 @@ struct SlideshowOverlay: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
         .frame(maxWidth: 480)
-        .glassEffect(.regular, in: .rect(cornerRadius: 26))
+        .glassEffect(.regular, in: .rect(cornerRadius: Corner.panel))
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("slideshow.interval")

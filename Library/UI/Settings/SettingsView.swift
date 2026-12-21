@@ -136,7 +136,7 @@ struct PresetRow: View {
                 .font(.footnote.weight(.bold))
                 .foregroundStyle(Color.libraryAccent)
                 .frame(width: 28, height: 28)
-                .background(Color.libraryAccent.opacity(0.15), in: .circle)
+                .background(Color.libraryAccent.opacity(0.15), in: .rect(cornerRadius: Corner.small))
             VStack(alignment: .leading, spacing: 2) {
                 Text(preset.name)
                 Text(folderNames)

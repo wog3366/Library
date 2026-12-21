@@ -41,6 +41,7 @@ struct ShareCardView: View {
             if showsCloseButton {
                 Button("閉じる", action: onClose)
                     .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: Corner.control))
                     .controlSize(.large)
                     .padding(.top, 4)
             }
@@ -48,7 +49,7 @@ struct ShareCardView: View {
         .padding(.horizontal, 28)
         .padding(.vertical, 26)
         .frame(maxWidth: 320)
-        .glassEffect(.regular, in: .rect(cornerRadius: 34))
+        .glassEffect(.regular, in: .rect(cornerRadius: Corner.panel))
         .padding(32)
         .accessibilityElement(children: .contain)
     }

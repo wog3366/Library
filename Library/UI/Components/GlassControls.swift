@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A round Liquid Glass button with an SF Symbol, used on top of photos.
+/// A Liquid Glass button with an SF Symbol (a rounded square), used on top of photos and in bars.
 struct GlassIconButton: View {
     let title: String
     let systemImage: String
@@ -12,11 +12,11 @@ struct GlassIconButton: View {
             Image(systemName: systemImage)
                 .font(.system(size: size * 0.38, weight: .semibold))
                 .frame(width: size, height: size)
-                .contentShape(.circle)
+                .contentShape(.rect(cornerRadius: Corner.control))
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Corner.control))
         .accessibilityLabel(title)
     }
 }
@@ -41,7 +41,7 @@ struct PlainIconButton: View {
     }
 }
 
-/// Several related buttons sharing one glass capsule, like grouped toolbar items.
+/// Several related buttons sharing one glass background, like grouped toolbar items.
 struct GlassButtonGroup<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -50,11 +50,11 @@ struct GlassButtonGroup<Content: View>: View {
             content
         }
         .padding(.horizontal, 4)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Corner.control))
     }
 }
 
-/// A capsule-shaped Liquid Glass button with text.
+/// A Liquid Glass button with text.
 struct GlassTextButton: View {
     let title: String
     var prominent = false
@@ -66,11 +66,12 @@ struct GlassTextButton: View {
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 18)
                 .frame(height: 48)
-                .contentShape(.capsule)
+                .contentShape(.rect(cornerRadius: Corner.control))
         }
         .buttonStyle(.plain)
         .foregroundStyle(prominent ? Color.white : Color.primary)
-        .glassEffect(prominent ? .regular.tint(.libraryAccent).interactive() : .regular.interactive(), in: .capsule)
+        .glassEffect(prominent ? .regular.tint(.libraryAccent).interactive() : .regular.interactive(),
+                     in: .rect(cornerRadius: Corner.control))
     }
 }
 
@@ -92,11 +93,11 @@ struct IntervalSlider: View {
                 let step = usable / CGFloat(count - 1)
                 let current = CGFloat(SlideshowInterval.clamped(index))
                 ZStack(alignment: .leading) {
-                    Capsule()
+                    RoundedRectangle(cornerRadius: 2)
                         .fill(Color.secondary.opacity(0.25))
                         .frame(height: 6)
                         .padding(.horizontal, knobWidth / 2)
-                    Capsule()
+                    RoundedRectangle(cornerRadius: 2)
                         .fill(Color.libraryAccent)
                         .frame(width: step * current, height: 6)
                         .padding(.leading, knobWidth / 2)
@@ -106,10 +107,10 @@ struct IntervalSlider: View {
                             .frame(width: 4, height: 4)
                             .offset(x: knobWidth / 2 + step * CGFloat(tick) - 2)
                     }
-                    Capsule()
+                    RoundedRectangle(cornerRadius: Corner.small)
                         .fill(Color.white.opacity(dragging ? 0.35 : 1))
                         .frame(width: knobWidth, height: knobHeight)
-                        .glassEffect(.regular.interactive(), in: .capsule)
+                        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Corner.small))
                         .shadow(color: .black.opacity(dragging ? 0 : 0.18), radius: 3, y: 1)
                         .scaleEffect(dragging ? 1.25 : 1)
                         .offset(x: step * current)

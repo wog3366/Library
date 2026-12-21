@@ -182,21 +182,6 @@ struct ViewerOverlay: View {
                 GlassIconButton(title: "閉じる", systemImage: "chevron.backward") { close() }
                     .accessibilityIdentifier("viewer.close")
                 Spacer(minLength: 4)
-                if let ref = session.current {
-                    VStack(spacing: 1) {
-                        Text(ref.takenAt.formatted(date: .long, time: .omitted))
-                            .font(.subheadline.weight(.semibold))
-                        Text(ref.takenAt.formatted(date: .omitted, time: .shortened))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    .lineLimit(1)
-                    .padding(.horizontal, 16)
-                    .frame(height: 48)
-                    .glassEffect(.regular, in: .capsule)
-                    .accessibilityElement(children: .combine)
-                }
-                Spacer(minLength: 4)
                 GlassTextButton(title: "編集") { editingPhoto = session.current }
                     .accessibilityIdentifier("viewer.edit")
             }
