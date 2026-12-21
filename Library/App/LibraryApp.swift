@@ -7,6 +7,8 @@ struct LibraryApp: App {
     @State private var app = AppModel()
 
     init() {
+        // UIKit screens (share sheet, photo picker, alerts) take their tint from the window.
+        UIWindow.appearance().tintColor = .libraryAccent
         #if DEBUG
         DebugSeeder.resetIfRequested()
         #endif
@@ -23,16 +25,19 @@ struct LibraryApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if let library {
-                RootView()
-                    .environment(library)
-                    .environment(app)
-                    #if DEBUG
-                    .preferredColorScheme(DebugSeeder.forcedColorScheme)
-                    #endif
-            } else {
-                StartupErrorView(message: startupError ?? "")
+            Group {
+                if let library {
+                    RootView()
+                        .environment(library)
+                        .environment(app)
+                        #if DEBUG
+                        .preferredColorScheme(DebugSeeder.forcedColorScheme)
+                        #endif
+                } else {
+                    StartupErrorView(message: startupError ?? "")
+                }
             }
+            .tint(.libraryAccent)
         }
     }
 }

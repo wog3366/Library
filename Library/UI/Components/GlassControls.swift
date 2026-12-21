@@ -70,7 +70,7 @@ struct GlassTextButton: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(prominent ? Color.white : Color.primary)
-        .glassEffect(prominent ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
+        .glassEffect(prominent ? .regular.tint(.libraryAccent).interactive() : .regular.interactive(), in: .capsule)
     }
 }
 
@@ -97,7 +97,7 @@ struct IntervalSlider: View {
                         .frame(height: 6)
                         .padding(.horizontal, knobWidth / 2)
                     Capsule()
-                        .fill(Color.accentColor)
+                        .fill(Color.libraryAccent)
                         .frame(width: step * current, height: 6)
                         .padding(.leading, knobWidth / 2)
                     ForEach(0..<count, id: \.self) { tick in

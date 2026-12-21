@@ -19,9 +19,10 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        view.tintColor = .libraryAccent
 
         let card = ShareCardView(model: model) { [weak self] in self?.close() }
-        let host = UIHostingController(rootView: card)
+        let host = UIHostingController(rootView: card.tint(.libraryAccent))
         host.view.backgroundColor = .clear
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false

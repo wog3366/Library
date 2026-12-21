@@ -134,9 +134,9 @@ struct PresetRow: View {
         HStack(spacing: 12) {
             Image(systemName: preset.shuffle ? "shuffle" : "play.fill")
                 .font(.footnote.weight(.bold))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color.libraryAccent)
                 .frame(width: 28, height: 28)
-                .background(Color.accentColor.opacity(0.15), in: .circle)
+                .background(Color.libraryAccent.opacity(0.15), in: .circle)
             VStack(alignment: .leading, spacing: 2) {
                 Text(preset.name)
                 Text(folderNames)

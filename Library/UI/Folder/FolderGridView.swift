@@ -135,7 +135,7 @@ struct FolderGridView: View {
                     Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: markSize, weight: .semibold))
                         .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.white, isSelected ? Color.accentColor : Color.black.opacity(0.2))
+                        .foregroundStyle(Color.white, isSelected ? Color.libraryAccent : Color.black.opacity(0.2))
                         .shadow(color: .black.opacity(0.3), radius: 2)
                         .padding(4)
                 }
@@ -428,7 +428,7 @@ struct FolderRow: View {
             if let selected {
                 Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(selected ? Color.libraryAccent : Color.secondary)
             }
         }
         .contentShape(.rect)

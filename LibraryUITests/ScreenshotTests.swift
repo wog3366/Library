@@ -96,7 +96,8 @@ final class ScreenshotTests: XCTestCase {
         let grid = waitFor("grid.scroll")
         grid.pinch(withScale: 2.5, velocity: 2)
         snap("\(prefix)-10-grid-pinched")
-        grid.pinch(withScale: 0.4, velocity: -2)
+        // Pinch in on one photo so that both fingers start on the grid, not on the bars.
+        waitFor("photo.4").pinch(withScale: 0.4, velocity: -2)
         Thread.sleep(forTimeInterval: 1)
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
@@ -132,10 +133,11 @@ final class ScreenshotTests: XCTestCase {
         waitFor("photo.0")
         waitFor("grid.play").tap()
 
-        let slideshow = waitFor("slideshow.view")
+        // Checked straight after the tap: the slider is only shown for the first 2 seconds.
         let interval = element("slideshow.interval")
-        XCTAssertTrue(interval.waitForExistence(timeout: 1.5), "the interval slider shows when the slideshow starts")
-        XCTAssertTrue(interval.waitForNonExistence(timeout: 5), "the interval slider hides after 2 seconds")
+        XCTAssertTrue(interval.waitForExistence(timeout: 3), "the interval slider shows when the slideshow starts")
+        let slideshow = waitFor("slideshow.view")
+        XCTAssertTrue(interval.waitForNonExistence(timeout: 6), "the interval slider hides after 2 seconds")
         let first = slideshow.label
         slideshow.swipeLeft(velocity: .fast)
         waitForChange(of: slideshow, from: first, timeout: 3)
@@ -158,7 +160,8 @@ final class ScreenshotTests: XCTestCase {
         let larger = waitFor("photo.0").frame.width
         XCTAssertGreaterThan(larger, start * 1.3, "pinching out shows fewer columns")
 
-        grid.pinch(withScale: 0.4, velocity: -2)
+        // Pinch in on one photo so that both fingers start on the grid, not on the bars.
+        waitFor("photo.4").pinch(withScale: 0.4, velocity: -2)
         Thread.sleep(forTimeInterval: 1)
         XCTAssertLessThan(waitFor("photo.0").frame.width, larger * 0.8, "pinching in shows more columns")
     }

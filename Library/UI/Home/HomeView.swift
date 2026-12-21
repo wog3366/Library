@@ -177,7 +177,7 @@ struct FolderTile: View {
             }
         } else {
             ZStack {
-                LinearGradient(colors: [Color.accentColor.opacity(0.22), Color.accentColor.opacity(0.08)],
+                LinearGradient(colors: [Color.libraryAccent.opacity(0.22), Color.libraryAccent.opacity(0.08)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
                 Image(systemName: folder.isInbox ? "tray" : "photo.on.rectangle.angled")
                     .font(.system(size: 34, weight: .light))
@@ -230,7 +230,7 @@ struct PresetChip: View {
         .padding(.horizontal, 16)
         .frame(height: 44)
         .contentShape(.capsule)
-        .glassEffect(.regular.tint(Color.accentColor.opacity(0.22)).interactive(), in: .capsule)
+        .glassEffect(.regular.tint(Color.libraryAccent.opacity(0.22)).interactive(), in: .capsule)
         .onTapGesture(perform: onPlay)
         .onLongPressGesture(minimumDuration: 0.45) {
             editTrigger += 1
