@@ -407,13 +407,13 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         private func beginQuickDrag(_ hit: GridItemHit, at point: CGPoint) {
             guard let scrollView, let window = scrollView.window, let parent else { return }
             // The menu and the system drag wait for the finger to stay still; this item is already
-            // moving, so stop them for this touch (taking an interaction off cancels it).
-            if menuAttached {
-                scrollView.removeInteraction(menuInteraction)
-                scrollView.addInteraction(menuInteraction)
-            }
+            // moving, so stop them for this touch (taking an interaction off cancels it). The drag goes
+            // back first: the menu hands over to the drag interaction that is there when it is added,
+            // and a menu added before it no longer turned into a drag (from the second drag on).
+            if menuAttached { scrollView.removeInteraction(menuInteraction) }
             scrollView.removeInteraction(dragInteraction)
             scrollView.addInteraction(dragInteraction)
+            if menuAttached { scrollView.addInteraction(menuInteraction) }
 
             let lifted = UIView(frame: hit.frame)
             lifted.layer.shadowColor = UIColor.black.cgColor

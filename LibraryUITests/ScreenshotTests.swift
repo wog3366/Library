@@ -375,9 +375,10 @@ final class ScreenshotTests: XCTestCase {
 
         // Like a person: hold, move slowly and rest on the target so the drop lands there. The first
         // drag waits until the menu is fully shown; the second moves after a short press, before the
-        // menu (the press that does not wait for it). The photo goes there and back, so both have to work.
+        // menu (the press that does not wait for it); the third waits for the menu again, which has to
+        // work after a short-press drag too. The photo goes there and back, so each has to work.
         let moving = waitFor("photo.0").value as? String
-        for (from, to, hold) in [(0, 2, 2.0), (2, 0, 0.4)] {
+        for (from, to, hold) in [(0, 2, 2.0), (2, 0, 0.4), (0, 2, 2.0)] {
             waitFor("photo.\(from)").press(forDuration: hold, thenDragTo: waitFor("photo.\(to)"),
                                            withVelocity: .slow, thenHoldForDuration: 1.0)
             Thread.sleep(forTimeInterval: 1.5)
