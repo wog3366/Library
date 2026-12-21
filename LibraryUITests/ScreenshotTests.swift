@@ -24,6 +24,16 @@ final class ScreenshotTests: XCTestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
+    /// Keeps what the grid interactions did (`debug.grid`), to compare drags that worked with
+    /// ones that did not.
+    @MainActor
+    private func attachGridEvents(_ name: String) {
+        let attachment = XCTAttachment(string: element("debug.grid").label)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     @MainActor
     @discardableResult
     private func waitFor(_ identifier: String, timeout: TimeInterval = 10,
@@ -383,6 +393,7 @@ final class ScreenshotTests: XCTestCase {
                                            withVelocity: .slow, thenHoldForDuration: 1.0)
             Thread.sleep(forTimeInterval: 1.5)
             if to == 2 { snap("light-23-custom-drag", settle: 0) }
+            attachGridEvents("events-photo-drag-\(from)-\(to)-\(hold)")
             XCTAssertEqual(waitFor("photo.\(to)").value as? String, moving,
                            "a long-press drag moves the photo from \(from) to \(to) "
                                + "(menu still open: \(app.buttons["共有"].exists); events: \(element("debug.grid").label))")
@@ -548,6 +559,7 @@ final class ScreenshotTests: XCTestCase {
                        withVelocity: .slow, thenHoldForDuration: 1.0)
             Thread.sleep(forTimeInterval: 1.5)
             if step == 0 { snap("light-35-folder-drag", settle: 0) }
+            attachGridEvents("events-folder-drag-\(step + 1)")
             let menuOpen = app.buttons["名前を変更"].exists
             XCTAssertEqual(waitFor("folder.旅行").frame.midX, target.midX, accuracy: 2,
                            "drag \(step + 1) (press \(hold) s) puts 旅行 in place \(place + 2) "

@@ -29,6 +29,9 @@
 - 確認ダイアログ（confirmationDialog）は iOS 26 で吹き出しになり、修飾子を付けたビューを指す。画面全体に付けると尾の位置がおかしくなる（利用者が指摘）。押したボタン・メニューを開いたセルに付ける。吹き出しには「キャンセル」がなく、外側を押すと閉じる（XCUITest では `PopoverDismissRegion` を押す）。
 - XCUITest：シートの子ページで `navigationBars.buttons.element(boundBy: 0)` を押すと、シートの後ろのホームのバーのボタンに当たる。戻るは `buttons["BackButton"]`。
 - UIDragInteraction は持ち上げ（lift）の途中で取り消されると、`itemsForBeginning` は呼ばれても `didEndWith` が来ない。並べ替えは `sessionWillBegin` で始める（`GridInteractions`。持ち上げで始めていた時、ホームのフォルダが半透明のまま残った）。
+- 押してすぐのドラッグ（`GridInteractions` の `beginQuickDrag`）は、メニューとドラッグの interaction を外して付け直し、この指の分を取り消す。付け直す時はドラッグを先にする（メニューを先に付けると、その後の長押しでメニューからドラッグに移れなかった）。
+- ホームのフォルダの並べ替えの行き先は、指の下の「場所」（グリッドの何番目か、`FolderTileFrames.places`）で決める。ほかのフォルダの位置は動いた少し後に届くため、フォルダの位置で決めると並びが前後に揺れ、1 つ手前で止まった。
+- DEBUG：見本データで起動した時、グリッドの操作の記録（触れた時の遅れ、長押し、メニュー、システムのドラッグ、並びの変化）を `debug.grid` に出す。並べ替えの UI テストは失敗の文にこれを入れる。
 - `ScrollPosition.scrollTo(id:anchor: .center)` で一覧の端の写真を中央へ送ると、上に空白が残ることがあった（触ると消える）。`FolderPhotosModel.revealAnchor` で、端に近い時は `scrollTo(edge:)` を使う。直した後、閉じる前後で一覧の位置が同じことを UI テストで確かめている。
 - XCUITest：Form（List）の画面外の行はまだ存在しない。設定の Form は `swipeUp()` では動かなかったので、左の余白を `press(forDuration:thenDragTo:)` でなぞって送ってから探す（`reveal`）。トグルは行の中央を押すとラベルに当たるので、右端（スイッチ）を押す（`flip`）。
 - 並び順「カスタム」は `Photo.sortIndex`、「ランダム」は `Photo.shuffleIndex`（どちらも既定値 0、小さいほど前。shuffleIndex は 1.0.4 で追加）。古いデータが開けることは `MigrationTests` で確かめている。新しく入った写真・移動してきた写真はどちらでも先頭に置く（`LibraryStore.lowest(_:in:)`）。ランダムは選ぶたびに `setPhotoSort` が並べ直す。カスタムに切り替えた時は、それまでの並び順を `setPhotoSort` が sortIndex に写す（利用者の希望：直前の並びのまま手で直せる）。並び順のメニューは Picker ではなく Toggle にしている（チェック済みの「ランダム」をもう一度選んでも並べ直すため）。

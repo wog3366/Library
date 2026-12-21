@@ -31,10 +31,18 @@ enum GridDebugLog {
     }
 }
 
-/// A tiny element whose label is the log above, read when a test asks for it.
+/// A tiny element whose label is the log above, read when a test asks for it. It sits on the
+/// window, outside the grids, so that it does not take part in them.
 final class GridDebugView: UIView {
+    static func install(in window: UIWindow?) {
+        guard DebugSeeder.isRequested, let window,
+              !window.subviews.contains(where: { $0 is GridDebugView }) else { return }
+        window.addSubview(GridDebugView(frame: CGRect(x: 0, y: 0, width: 2, height: 2)))
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
+        isUserInteractionEnabled = false
         isAccessibilityElement = true
         accessibilityIdentifier = "debug.grid"
     }
@@ -92,12 +100,6 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         let view = FinderView()
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
-        #if DEBUG
-        if DebugSeeder.isRequested {
-            view.accessibilityElementsHidden = false
-            view.addSubview(GridDebugView(frame: CGRect(x: 0, y: 0, width: 2, height: 2)))
-        }
-        #endif
         context.coordinator.parent = self
         view.coordinator = context.coordinator
         return view
@@ -178,6 +180,9 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             self.scrollView = scrollView
             updateEnabled()
             note("attach")
+            #if DEBUG
+            GridDebugView.install(in: scrollView.window)
+            #endif
         }
 
         func detach() {

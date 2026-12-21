@@ -127,6 +127,7 @@ jobs:
           path: |
             build/screenshots/*.png
             build/screenshots/App_UI_hierarchy*
+            build/screenshots/events-*
           if-no-files-found: warn
           retention-days: 14
 
