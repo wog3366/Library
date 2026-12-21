@@ -13,7 +13,8 @@ struct GridPhotoHit {
 /// SwiftUI's `.contextMenu` and `.onDrag` on the same cell did not hand over from the menu to a drag
 /// (iOS 26), so both are UIKit interactions on the grid's UIScrollView, which UIKit coordinates as in
 /// the Photos app: a long press shows the menu, and moving the finger then lifts the photo and drags it.
-/// The order shown while dragging is kept when the photo is let go.
+/// The order shown while dragging is kept when the photo is let go. When rearranging is on, moving the
+/// finger after a short press (0.3 s) starts the drag at once, without waiting for the menu.
 struct ScrollViewPhotoInteractions: UIViewRepresentable {
     var menuEnabled: Bool
     var reorderEnabled: Bool
@@ -73,18 +74,33 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UIContextMenuInteractionDelegate, UIDragInteractionDelegate,
-                             UIDropInteractionDelegate {
+                             UIDropInteractionDelegate, UIGestureRecognizerDelegate {
         var parent: ScrollViewPhotoInteractions?
         private weak var scrollView: UIScrollView?
         private lazy var menuInteraction = UIContextMenuInteraction(delegate: self)
         private lazy var dragInteraction = UIDragInteraction(delegate: self)
         private lazy var dropInteraction = UIDropInteraction(delegate: self)
+        /// Starts a rearranging drag as soon as the finger moves after a short press, without waiting
+        /// for the menu. UIKit's own long press gives up when the finger drifts; this one allows more.
+        private lazy var pressRecognizer: UILongPressGestureRecognizer = {
+            let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
+            recognizer.minimumPressDuration = 0.3
+            recognizer.allowableMovement = 14
+            recognizer.delegate = self
+            return recognizer
+        }()
         private var menuAttached = false
         private var menuHit: GridPhotoHit?
         private var menuIsOpen = false
         /// A menu choice waits until the menu has gone, so that a sheet or dialog can be presented.
         private var pendingAction: (() -> Void)?
         private var draggedHit: GridPhotoHit?
+        private var pressHit: GridPhotoHit?
+        private var pressStart: CGPoint = .zero
+        /// The photo moved by the press above (not by a system drag), and the copy that follows the finger.
+        private var quickHit: GridPhotoHit?
+        private var liftedView: UIView?
+        private var liftOffset: CGSize = .zero
         private var dropLocation: CGPoint?
         private var displayLink: CADisplayLink?
         private var lastTimestamp: CFTimeInterval = 0
@@ -98,16 +114,19 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             guard let scrollView else { return }
             scrollView.addInteraction(dragInteraction)
             scrollView.addInteraction(dropInteraction)
+            scrollView.addGestureRecognizer(pressRecognizer)
             self.scrollView = scrollView
             updateEnabled()
         }
 
         func detach() {
             stopAutoScroll()
+            endQuickDrag(animated: false)
             if let scrollView {
                 if menuAttached { scrollView.removeInteraction(menuInteraction) }
                 scrollView.removeInteraction(dragInteraction)
                 scrollView.removeInteraction(dropInteraction)
+                scrollView.removeGestureRecognizer(pressRecognizer)
             }
             menuAttached = false
             scrollView = nil
@@ -127,6 +146,9 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             // while the menu opens, and touching the setting then could cancel a lift in progress.
             if dragInteraction.isEnabled != parent.reorderEnabled {
                 dragInteraction.isEnabled = parent.reorderEnabled
+            }
+            if pressRecognizer.isEnabled != parent.reorderEnabled {
+                pressRecognizer.isEnabled = parent.reorderEnabled
             }
         }
 
@@ -201,6 +223,11 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
                                     animator: (any UIContextMenuInteractionAnimating)?) {
             menuIsOpen = true
             parent?.onMenuPhotoChange(menuHit?.id)
+            // Held still long enough for the menu: from here a system drag takes over if the finger moves.
+            if pressHit != nil, quickHit == nil {
+                pressRecognizer.isEnabled = false
+                pressRecognizer.isEnabled = parent?.reorderEnabled ?? false
+            }
         }
 
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
@@ -225,7 +252,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
         // MARK: - Drag
 
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
-            guard let parent, parent.reorderEnabled, let scrollView else { return [] }
+            guard let parent, parent.reorderEnabled, let scrollView, quickHit == nil else { return [] }
             // From an open menu, the photo is the one the menu is for.
             let opened = menuIsOpen ? menuHit : nil
             guard let hit = opened ?? windowPoint(session.location(in: scrollView)).flatMap(parent.photoAt) else {
@@ -308,6 +335,117 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             stopAutoScroll()
         }
 
+        // MARK: - Rearranging without waiting for the menu
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gestureRecognizer === pressRecognizer else { return true }
+            guard let parent, parent.reorderEnabled, !menuIsOpen, draggedHit == nil, quickHit == nil else { return false }
+            // The photo under the finger when it touched down, in case it drifts onto the next one.
+            pressHit = parent.photoAt(touch.location(in: nil))
+            return pressHit != nil
+        }
+
+        /// The press runs alongside the menu and the system drag (they act when the finger stays
+        /// still), but not alongside scrolling or pinching.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+            guard gestureRecognizer === pressRecognizer else { return false }
+            return other !== scrollView?.panGestureRecognizer && !(other is UIPinchGestureRecognizer)
+        }
+
+        /// Scrolling waits while a press on a photo can still become a drag, so a slight drift of
+        /// the finger does not turn it into a scroll.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === pressRecognizer && other === scrollView?.panGestureRecognizer
+        }
+
+        @objc private func handlePress(_ recognizer: UILongPressGestureRecognizer) {
+            let point = recognizer.location(in: nil)
+            switch recognizer.state {
+            case .began:
+                pressStart = point
+            case .changed:
+                if quickHit == nil {
+                    guard !menuIsOpen, draggedHit == nil, let hit = pressHit,
+                          hypot(point.x - pressStart.x, point.y - pressStart.y) >= 6 else { return }
+                    beginQuickDrag(hit, at: point)
+                }
+                moveQuickDrag(to: point)
+            default:
+                pressHit = nil
+                endQuickDrag(animated: true)
+            }
+        }
+
+        private func beginQuickDrag(_ hit: GridPhotoHit, at point: CGPoint) {
+            guard let scrollView, let window = scrollView.window, let parent else { return }
+            // The menu and the system drag wait for the finger to stay still; this photo is already
+            // moving, so stop them for this touch (taking an interaction off cancels it).
+            if menuAttached {
+                scrollView.removeInteraction(menuInteraction)
+                scrollView.addInteraction(menuInteraction)
+            }
+            scrollView.removeInteraction(dragInteraction)
+            scrollView.addInteraction(dragInteraction)
+
+            let lifted = UIView(frame: hit.frame)
+            lifted.layer.shadowColor = UIColor.black.cgColor
+            lifted.layer.shadowOpacity = 0.25
+            lifted.layer.shadowRadius = 10
+            lifted.layer.shadowOffset = CGSize(width: 0, height: 4)
+            let imageView = UIImageView(image: hit.image)
+            imageView.frame = lifted.bounds
+            imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            imageView.backgroundColor = .secondarySystemFill
+            imageView.contentMode = .scaleAspectFill
+            imageView.clipsToBounds = true
+            imageView.layer.cornerRadius = 6
+            lifted.addSubview(imageView)
+            window.addSubview(lifted)
+
+            quickHit = hit
+            liftedView = lifted
+            liftOffset = CGSize(width: hit.frame.midX - point.x, height: hit.frame.midY - point.y)
+            UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+                lifted.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
+            }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            parent.onReorderBegin(hit.id)
+        }
+
+        private func moveQuickDrag(to point: CGPoint) {
+            guard let hit = quickHit, let lifted = liftedView else { return }
+            lifted.center = CGPoint(x: point.x + liftOffset.width, y: point.y + liftOffset.height)
+            dropLocation = point
+            parent?.onReorderMove(hit.id, point)
+            startAutoScroll()
+        }
+
+        /// Puts the photo down in its new place; the order shown is then saved.
+        private func endQuickDrag(animated: Bool) {
+            guard let hit = quickHit, let lifted = liftedView else { return }
+            stopAutoScroll()
+            quickHit = nil
+            liftedView = nil
+            dropLocation = nil
+            let target = parent?.frameOf(hit.id) ?? hit.frame
+            let finish = { [weak self] in
+                lifted.removeFromSuperview()
+                self?.parent?.onReorderEnd()
+            }
+            guard animated else {
+                finish()
+                return
+            }
+            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
+                lifted.transform = .identity
+                lifted.frame = target
+            } completion: { _ in
+                finish()
+            }
+        }
+
         // MARK: - Scrolling near the top and bottom while dragging
 
         private func startAutoScroll() {
@@ -325,7 +463,8 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
 
         @objc private func step(_ link: CADisplayLink) {
             defer { lastTimestamp = link.timestamp }
-            guard let scrollView, let location = dropLocation, let id = draggedHit?.id, lastTimestamp > 0 else { return }
+            guard let scrollView, let location = dropLocation, let id = (draggedHit ?? quickHit)?.id,
+                  lastTimestamp > 0 else { return }
             let elapsed = CGFloat(link.timestamp - lastTimestamp)
             let point = scrollView.convert(location, from: nil)
             let insets = scrollView.adjustedContentInset

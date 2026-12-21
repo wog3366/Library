@@ -8,6 +8,7 @@ struct ViewerOverlay: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.colorScheme) private var colorScheme
     @State private var containerFrame: CGRect = .zero
     @State private var confirmingDelete = false
     @State private var editingPhoto: PhotoRef?
@@ -17,9 +18,8 @@ struct ViewerOverlay: View {
     }
 
     private var chromeOpacity: Double {
-        guard session.phase != .closing, session.chromeVisible else { return 0 }
-        let base = session.phase == .presented ? 1.0 : session.backgroundOpacity
-        return max(0, base - Double(session.dragProgress) * 2.5)
+        guard session.chromeVisible else { return 0 }
+        return max(0, session.chromeReveal - Double(session.dragProgress) * 2.5)
     }
 
     var body: some View {
@@ -46,8 +46,11 @@ struct ViewerOverlay: View {
                     .allowsHitTesting(session.phase == .presented)
                     .accessibilityHidden(session.phase != .presented)
 
-                    if let hero = session.hero {
-                        heroView(hero)
+                    if let transition = session.transition {
+                        HeroTransitionView(transition: transition) { finishTransition($0) }
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                 }
                 .onAppear {
@@ -64,7 +67,7 @@ struct ViewerOverlay: View {
                 .opacity(chromeOpacity)
                 .allowsHitTesting(session.phase == .presented && session.chromeVisible)
         }
-        .statusBarHidden(app.slideshow != nil || !session.chromeVisible || session.phase != .presented)
+        .statusBarHidden(app.slideshow != nil || !session.chromeVisible)
         .persistentSystemOverlays(app.slideshow == nil && session.chromeVisible ? .automatic : .hidden)
         .accessibilityAction(.escape) { close() }
         .fullScreenCover(item: $editingPhoto) { photo in
@@ -75,23 +78,15 @@ struct ViewerOverlay: View {
 
     // MARK: - Hero transition
 
-    private func heroView(_ hero: ViewerSession.Hero) -> some View {
-        let frame = hero.frame.offsetBy(dx: -containerFrame.minX, dy: -containerFrame.minY)
-        return Group {
-            if let image = hero.image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Rectangle().fill(Color(.secondarySystemFill))
-            }
-        }
-        .frame(width: max(frame.width, 1), height: max(frame.height, 1))
-        .clipped()
-        .position(x: frame.midX, y: frame.midY)
-        .opacity(hero.opacity)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
+    /// The background behind the photo, as a UIKit colour for the hero view.
+    private var backgroundUIColor: UIColor {
+        guard session.chromeVisible else { return .black }
+        return UIColor.systemBackground.resolvedColor(with: UITraitCollection(userInterfaceStyle: colorScheme == .dark ? .dark : .light))
+    }
+
+    /// A rectangle in global coordinates, in the viewer's own coordinates.
+    private func local(_ rect: CGRect) -> CGRect {
+        rect.offsetBy(dx: -containerFrame.minX, dy: -containerFrame.minY)
     }
 
     private func open() {
@@ -102,25 +97,22 @@ struct ViewerOverlay: View {
         let target = ViewerGeometry.fitRect(aspect: ref.aspectRatio, in: containerFrame)
         if session.animatedOpen, !reduceMotion,
            let source = session.folder.cellFrame(for: ref.id), containerFrame.intersects(source) {
-            session.hero = .init(ref: ref, image: ImagePipeline.shared.bestCachedImage(for: ref), frame: source)
-            withAnimation(.spring(duration: 0.42, bounce: 0.12), completionCriteria: .logicallyComplete) {
-                session.hero?.frame = target
-                session.backgroundOpacity = 1
-            } completion: {
-                session.pagerVisible = true
-                session.hero = nil
-                session.phase = .presented
-            }
+            session.transition = .init(purpose: .open, image: ImagePipeline.shared.bestCachedImage(for: ref),
+                                       from: local(source), to: local(target), backgroundColor: backgroundUIColor,
+                                       backgroundFrom: 0, backgroundTo: 1, duration: 0.42, dampingRatio: 0.86)
+            withAnimation(.easeOut(duration: 0.3)) { session.chromeReveal = 1 }
         } else if session.animatedOpen {
             session.pagerVisible = true
             withAnimation(.easeOut(duration: 0.22), completionCriteria: .logicallyComplete) {
                 session.backgroundOpacity = 1
+                session.chromeReveal = 1
             } completion: {
                 session.phase = .presented
             }
         } else {
             session.pagerVisible = true
             session.backgroundOpacity = 1
+            session.chromeReveal = 1
             session.phase = .presented
         }
     }
@@ -132,27 +124,32 @@ struct ViewerOverlay: View {
             app.viewer = nil
             return
         }
-        session.phase = .closing
         let start = startFrame ?? ViewerGeometry.fitRect(aspect: ref.aspectRatio, in: containerFrame)
-        session.hero = .init(ref: ref, image: image ?? ImagePipeline.shared.bestCachedImage(for: ref), frame: start)
+        let target = session.folder.cellFrame(for: ref.id).flatMap { frame in
+            !reduceMotion && containerFrame.insetBy(dx: -40, dy: -40).intersects(frame) ? frame : nil
+        }
+        // The hero view takes over the photo and the background as they are on screen right now.
+        let shownBackground = session.backgroundOpacity * (1 - Double(session.dragProgress))
+        session.phase = .closing
+        session.transition = .init(purpose: .close, image: image ?? ImagePipeline.shared.bestCachedImage(for: ref),
+                                   from: local(start), to: target.map(local), backgroundColor: backgroundUIColor,
+                                   backgroundFrom: shownBackground, backgroundTo: 0,
+                                   duration: target == nil ? 0.22 : 0.36, dampingRatio: 0.92)
         session.pagerVisible = false
-        let target = session.folder.cellFrame(for: ref.id)
-        if let target, !reduceMotion, containerFrame.insetBy(dx: -40, dy: -40).intersects(target) {
-            withAnimation(.spring(duration: 0.36, bounce: 0.06), completionCriteria: .logicallyComplete) {
-                session.hero?.frame = target
-                session.backgroundOpacity = 0
-                session.dragProgress = 0
-            } completion: {
-                app.viewer = nil
-            }
-        } else {
-            withAnimation(.easeOut(duration: 0.22), completionCriteria: .logicallyComplete) {
-                session.hero?.opacity = 0
-                session.backgroundOpacity = 0
-                session.dragProgress = 0
-            } completion: {
-                app.viewer = nil
-            }
+        session.backgroundOpacity = 0
+        withAnimation(.easeOut(duration: 0.2)) { session.chromeReveal = 0 }
+    }
+
+    private func finishTransition(_ id: UUID) {
+        guard let transition = session.transition, transition.id == id else { return }
+        switch transition.purpose {
+        case .open:
+            session.backgroundOpacity = 1
+            session.pagerVisible = true
+            session.transition = nil
+            session.phase = .presented
+        case .close:
+            app.viewer = nil
         }
     }
 
@@ -247,6 +244,7 @@ struct ViewerOverlay: View {
         session.pagerVisible = false
         withAnimation(.easeOut(duration: 0.2), completionCriteria: .logicallyComplete) {
             session.backgroundOpacity = 0
+            session.chromeReveal = 0
         } completion: {
             app.viewer = nil
         }

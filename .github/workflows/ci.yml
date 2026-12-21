@@ -17,19 +17,31 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  DESTINATION: "platform=iOS Simulator,name=iPhone 17 Pro,OS=latest"
+  DEVICE_NAME: "iPhone 17 Pro"
+  # The UI tests are split in three jobs that run at the same time; the long ones are listed here
+  # and every other test (with the unit tests) runs in "rest".
+  TOURS: "testDarkAppearanceTour testLightAppearanceTour"
+  FLOWS: "testSettingsOptions testCustomOrder testPhotoMenuAndDragSelection testBackupFromSettings"
 
 jobs:
-  build-and-test:
+  test:
+    name: test (${{ matrix.shard }})
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [tours, flows, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Show tools
+      - name: Start the simulator
         run: |
           xcodebuild -version
-          xcrun simctl list runtimes | grep -i ios || true
+          UDID=$(xcrun simctl list devices available -j | python3 scripts/simulator-udid.py "$DEVICE_NAME")
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          # Booting takes minutes; it goes on while the app builds.
+          nohup xcrun simctl boot "$UDID" > simulator-boot.log 2>&1 &
 
       - name: Install XcodeGen
         run: bash scripts/install-xcodegen.sh
@@ -43,11 +55,11 @@ jobs:
           mkdir -p build
           xcodebuild build-for-testing \
             -project Library.xcodeproj -scheme Library \
-            -destination "$DESTINATION" \
+            -destination "id=$UDID" \
             -derivedDataPath build/DerivedData | tee build/build.log | xcbeautify
 
       - name: Show the compiled assets and accent colour
-        if: always()
+        if: always() && matrix.shard == 'rest'
         continue-on-error: true
         run: |
           APP=build/DerivedData/Build/Products/Debug-iphonesimulator/Library.app
@@ -56,14 +68,26 @@ jobs:
           grep -E "^CompileAssetCatalog|/actool " build/build.log | cut -c1-900 | head -6 || true
           grep -i -E "warning.*(accent|asset)" build/build.log | head -10 || true
 
-      - name: Run unit and UI tests
+      - name: Wait for the simulator
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          cat simulator-boot.log || true
+
+      - name: Run the tests
         run: |
           set -o pipefail
+          SELECT=()
+          case "${{ matrix.shard }}" in
+            tours) for t in $TOURS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
+            flows) for t in $FLOWS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
+            rest) for t in $TOURS $FLOWS; do SELECT+=("-skip-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
+          esac
           xcodebuild test-without-building \
             -project Library.xcodeproj -scheme Library \
-            -destination "$DESTINATION" \
+            -destination "id=$UDID" \
             -derivedDataPath build/DerivedData \
-            -resultBundlePath build/Tests.xcresult | xcbeautify
+            -resultBundlePath build/Tests.xcresult \
+            "${SELECT[@]}" | xcbeautify
 
       - name: Export screenshots
         if: always()
@@ -72,17 +96,50 @@ jobs:
             bash scripts/export-screenshots.sh build/Tests.xcresult build/screenshots
           fi
 
+      - name: Check the ZIP files written by the unit tests
+        if: matrix.shard == 'rest'
+        run: |
+          shopt -s nullglob
+          files=(build/screenshots/*.zip)
+          echo "${#files[@]} ZIP files"
+          [ "${#files[@]}" -ge 3 ]
+          for file in "${files[@]}"; do
+            echo "== $file"
+            unzip -t "$file"
+            python3 -c 'import sys, zipfile; bad = zipfile.ZipFile(sys.argv[1]).testzip(); sys.exit(f"damaged: {bad}" if bad else 0)' "$file"
+            out=$(mktemp -d)
+            ditto -x -k "$file" "$out"
+            find "$out" -type f | sed "s|^$out/||" | sort | head -20
+            rm -rf "$out"
+          done
+          unzip -p build/screenshots/backup-sample.zip manifest.json | head -c 1500
+
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.shard }}
           # The UI hierarchy text is attached by XCTest when a UI test fails.
           path: |
             build/screenshots/*.png
             build/screenshots/App_UI_hierarchy*
           if-no-files-found: warn
           retention-days: 14
+
+  release-build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install XcodeGen
+        run: bash scripts/install-xcodegen.sh
+
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Build the Release IPA
+        run: bash scripts/build-ipa.sh 0.0.0 "${{ github.run_number }}" build/ipa
 
       - name: Render the app icon
         if: always()
@@ -97,6 +154,3 @@ jobs:
           path: build/icon/*.png
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Build the Release IPA
-        run: bash scripts/build-ipa.sh 0.0.0 "${{ github.run_number }}" build/ipa

@@ -16,6 +16,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKeys.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
     @State private var creatingPreset = false
     @State private var permissionMessage: String?
+    @State private var backup = BackupController()
 
     var body: some View {
         NavigationStack {
@@ -78,16 +79,20 @@ struct SettingsView: View {
                     Text("オンにすると、Library に読み込み終えた写真を写真アプリから削除します。削除の前に iOS の確認が表示され、削除した写真は写真アプリの「最近削除した項目」に一定期間残ります。")
                 }
 
+                BackupSection(backup: backup)
+
                 Section("情報") {
                     LabeledContent("バージョン", value: Self.versionString)
                 }
             }
+            .interactiveDismissDisabled(backup.isBusy)
             .navigationTitle("設定")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("完了") { dismiss() }
                         .accessibilityIdentifier("settings.done")
+                        .disabled(backup.isBusy)
                 }
             }
             .sheet(isPresented: $creatingPreset) {

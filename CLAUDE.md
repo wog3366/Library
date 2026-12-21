@@ -17,8 +17,8 @@
 - 編集は非破壊：元ファイルは変えず、`EditRecipe` を DB に、描画結果を Edited/<id>-r<rev>.heic に保存。プレビューの回転は `EditRecipe.imageOrientation`、保存は `EditRenderer.geometry`（両者の一致は単体テストで確認）。
 
 ## ビルド・確認（Mac なし）
-- GitHub Actions `macos-26`：`.github/workflows/ci.yml` が生成・ビルド・単体/UI テスト・スクリーンショット・アイコン描画・Release IPA 作成まで行う。
-- スクリーンショットは CI の artifact `screenshots`、アイコンは `icon`。`gh run download <id> -n screenshots -D F:\Claude\.cache\tmp\...` で落として確認する。
+- GitHub Actions `macos-26`：`.github/workflows/ci.yml` が生成・ビルド・単体/UI テスト・スクリーンショット・アイコン描画・Release IPA 作成まで行う。テストは matrix の 3 ジョブ（tours・flows・rest）に分けて同時に走らせ、Release IPA とアイコンは別ジョブ（release-build）。長い UI テストは ci.yml の env `TOURS`・`FLOWS` に並べ、それ以外（単体テスト・新しいテスト）は rest で走る。シミュレーターは最初に `simctl boot` を始め、ビルドの後に `bootstatus -b` で待つ（以前は起動に約 4 分かかっていた）。
+- スクリーンショットは CI の artifact `screenshots-tours`・`screenshots-flows`・`screenshots-rest`、アイコンは `icon`。`gh run download <id> -p "screenshots-*" -D F:\Claude\.cache\tmp\...` で落として確認する。
 - gh は `F:\Claude\tools\gh\bin\gh.exe`、設定は `GH_CONFIG_DIR=F:\Claude\tools\gh\config`。
 
 ## iOS 26 / Xcode 26 で分かった事（CI で確認済み）
@@ -43,3 +43,11 @@
 - SideStore 0.7.0-alpha は自分の更新（7 DAYS）の最後に期限切れ前の通知を予約する（`PipelineRunner` の `ScheduleExpirationWarningNotificationOperation`）。通知が許可されていないとそこで投げ、「更新に失敗」と出る（2026-12-21 に利用者が遭遇）。導入ページで通知の許可と、やり直しの手順（`#routine`：Wi-Fi → WireGuard → SideStore を開き直す → ◯ DAYS／Update）を案内している。EMProxy は「EMProxy (WireGuard) Server」がオンなら SideStore の起動時に自動で始まる（`AppBootManager.startMinimuxer`）。
 - Health Check のいちばん上（SideStore Ready／Action Required）は DDI の mount も含めて判定する（`isReady(withDDIMountCheck: true)`）。そのため JIT を使わないと「Action Required」になる。7 DAYS などの判定（`isMinimuxerReady`）は DDI を見ない。案内では Core Requirements の 4 項目を見るよう書いている（2026-12-21 に利用者が DDI の表示で迷った）。
 - 無料の Apple ID で Library を入れると「App Contains Extensions」が出る。「Keep App Extensions (Register App ID for Each Extension)」を選ぶよう案内する（Remove だと共有拡張が消える）。
+
+## バックアップ・読み込み・動き（2026-12-21、v1.0.3 で追加）
+- バックアップは無圧縮の ZIP（`Storage/ZipArchive.swift` の自前の ZipWriter／ZipReader。外部の依存なし）：`Originals/<fileName>`・`Edited/<editedFileName>`・最後に `manifest.json`（`BackupManifest`。format・version・フォルダ・写真・カスタムスライドショー）。4GB を超える所だけ ZIP64。ファイル App やパソコンでそのまま開ける形にしている（CI の rest で unzip・Python・ditto が単体テストの ZIP を確かめる）。設定（UserDefaults）は含めない。
+- 戻す時は今のライブラリにない ID の写真だけを足す（今のデータは変えない）。ファイルは新しい名前で取り出し、`LibraryStore.applyRestore` で記録する。記録に失敗したらファイルを消す。manifest の format が違えば「バックアップではない」、version が新しければ断る。
+- 写真の読み込み（PHPicker）は `selection = .ordered` にすると、なぞって複数選ぶ操作が効かなくなる（Apple の資料）。既定のままにする。
+- 一覧から詳細を開く・閉じる動きは `HeroTransitionView`（UIViewPropertyAnimator。Core Animation が主スレッドの外で描く）。SwiftUI の withAnimation で frame を動かすと、開く時の重い処理（ページャーやバーの作成）でコマが落ちた。
+- 削除：一覧は「消えただけ」の時（`FolderPhotosModel.removedIndexes`）だけ withAnimation で更新し、セルの transition で縮んで消える。詳細のページャーは performBatchUpdates の deleteItems（`PagerLayout` が縮めて消す）。
+- 並び順「カスタム」の長押し：UIKit のメニューとドラッグは、指が少し動くと長押しを取り消す。`ScrollViewPhotoInteractions` に UILongPressGestureRecognizer（0.3 秒・14pt まで許す）を足し、押してから動いたらメニューとドラッグの interaction を付け直して取り消し、自前で写真を浮かせて動かす。0.3 秒より長く動かさずにいればメニューが出て、そこからは UIKit のドラッグになる。

@@ -315,11 +315,12 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(waitFor("photo.1").value as? String, second, "then the second selected photo")
         snap("light-22-custom-order", settle: 0)
 
-        // Like a person: hold until the menu is fully shown, then move slowly and rest on the target
-        // so the drop lands there. The photo goes there and back, so both drags have to work.
+        // Like a person: hold, move slowly and rest on the target so the drop lands there. The first
+        // drag waits until the menu is fully shown; the second moves after a short press, before the
+        // menu (the press that does not wait for it). The photo goes there and back, so both have to work.
         let moving = waitFor("photo.0").value as? String
-        for (from, to) in [(0, 2), (2, 0)] {
-            waitFor("photo.\(from)").press(forDuration: 2.0, thenDragTo: waitFor("photo.\(to)"),
+        for (from, to, hold) in [(0, 2, 2.0), (2, 0, 0.4)] {
+            waitFor("photo.\(from)").press(forDuration: hold, thenDragTo: waitFor("photo.\(to)"),
                                            withVelocity: .slow, thenHoldForDuration: 1.0)
             Thread.sleep(forTimeInterval: 1.5)
             if to == 2 { snap("light-23-custom-drag", settle: 0) }
@@ -361,6 +362,23 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["iPhone と同じ"].firstMatch.tap()
         waitFor("settings.done").tap()
         snap("light-28-home-system")
+    }
+
+    /// Settings › バックアップ: the sample library is written to a backup without an error, and the
+    /// screen for choosing where to save it comes up.
+    @MainActor
+    func testBackupFromSettings() {
+        launch(dark: false)
+        waitFor("home.settings", timeout: 20).tap()
+        waitFor("settings.done")
+        let create = reveal("backup.create", label: "バックアップを作成")
+        snap("light-30-settings-backup")
+        create.tap()
+        let finished = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element("backup.progress"))
+        XCTAssertEqual(XCTWaiter().wait(for: [finished], timeout: 60), .completed, "the backup is written")
+        XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2),
+                       "no error (\(app.alerts.firstMatch.label))")
+        snap("light-31-backup-save", settle: 2)
     }
 
     /// The folder tiles also change size with a pinch.

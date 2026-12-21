@@ -293,6 +293,113 @@ final class LibraryStore {
         commit()
     }
 
+    // MARK: - Backup
+
+    struct RestoreSummary: Equatable {
+        let photos: Int
+        let folders: Int
+        let presets: Int
+    }
+
+    /// The whole library as a backup manifest; `BackupService` adds the photo files.
+    func backupManifest(appVersion: String) -> BackupManifest {
+        let folders = (try? context.fetch(FetchDescriptor<Folder>(sortBy: [SortDescriptor(\Folder.createdAt)]))) ?? []
+        let photos = (try? context.fetch(FetchDescriptor<Photo>(sortBy: [SortDescriptor(\Photo.addedAt)]))) ?? []
+        let presets = (try? context.fetch(FetchDescriptor<SlideshowPreset>(sortBy: [SortDescriptor(\SlideshowPreset.createdAt)]))) ?? []
+        return BackupManifest(
+            createdAt: .now,
+            appVersion: appVersion,
+            folders: folders.map {
+                BackupManifest.FolderRecord(id: $0.id, name: $0.name, createdAt: $0.createdAt, lastAddedAt: $0.lastAddedAt,
+                      isSystemInbox: $0.isSystemInbox, photoSort: $0.photoSortRaw)
+            },
+            photos: photos.map {
+                BackupManifest.PhotoRecord(id: $0.id, folderID: $0.folderID, fileName: $0.fileName, editedFileName: $0.editedFileName,
+                      editRecipe: $0.editRecipe, addedAt: $0.addedAt, takenAt: $0.takenAt, pixelWidth: $0.pixelWidth,
+                      pixelHeight: $0.pixelHeight, fileSize: $0.fileSize, revision: $0.revision, sortIndex: $0.sortIndex)
+            },
+            presets: presets.map {
+                BackupManifest.PresetRecord(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle, createdAt: $0.createdAt)
+            }
+        )
+    }
+
+    func allPhotoIDs() -> Set<UUID> {
+        Set(((try? context.fetch(FetchDescriptor<Photo>())) ?? []).map(\.id))
+    }
+
+    /// Records photos copied out of a backup, with the folders and custom slideshows the library
+    /// does not have yet. Nothing already in the library changes: the backup's "未分類" goes into
+    /// this one, and a folder that exists keeps its name. If saving fails, the copied files are
+    /// removed again and nil is returned.
+    func applyRestore(_ restored: BackupService.Restored) -> RestoreSummary? {
+        let manifest = restored.manifest
+        let folderModels = (try? context.fetch(FetchDescriptor<Folder>())) ?? []
+        let existingFolders = Set(folderModels.map(\.id))
+        let inboxID = folderModels.first(where: \.isSystemInbox)?.id
+        var targets: [UUID: UUID] = [:]
+        var newFolders = 0
+        for record in manifest.folders where targets[record.id] == nil {
+            if record.isSystemInbox {
+                if let inboxID { targets[record.id] = inboxID }
+            } else if existingFolders.contains(record.id) {
+                targets[record.id] = record.id
+            } else {
+                let name = Self.cleanName(record.name)
+                let folder = Folder(id: record.id, name: name.isEmpty ? "フォルダ" : name, createdAt: record.createdAt)
+                folder.lastAddedAt = record.lastAddedAt
+                folder.photoSortRaw = (PhotoSort(rawValue: record.photoSort) ?? .addedNewest).rawValue
+                context.insert(folder)
+                targets[record.id] = record.id
+                newFolders += 1
+            }
+        }
+
+        var existingPhotos = allPhotoIDs()
+        var added = 0
+        for item in restored.photos {
+            let record = item.record
+            guard existingPhotos.insert(record.id).inserted, let folderID = targets[record.folderID] ?? inboxID else {
+                PhotoFiles.remove(fileName: item.fileName, editedFileName: item.editedFileName)
+                continue
+            }
+            let edited = item.editedFileName != nil
+            let photo = Photo(id: record.id, folderID: folderID, fileName: item.fileName, addedAt: record.addedAt,
+                              takenAt: record.takenAt,
+                              pixelWidth: max(1, edited ? record.pixelWidth : item.originalPixelWidth),
+                              pixelHeight: max(1, edited ? record.pixelHeight : item.originalPixelHeight),
+                              fileSize: max(0, record.fileSize))
+            photo.editedFileName = item.editedFileName
+            photo.editRecipe = edited ? record.editRecipe : nil
+            photo.revision = max(0, record.revision)
+            if record.sortIndex.isFinite { photo.sortIndex = record.sortIndex }
+            context.insert(photo)
+            added += 1
+        }
+
+        var existingPresets = Set(((try? context.fetch(FetchDescriptor<SlideshowPreset>())) ?? []).map(\.id))
+        var newPresets = 0
+        for record in manifest.presets where existingPresets.insert(record.id).inserted {
+            var seen = Set<UUID>()
+            let folderIDs = record.folderIDs.compactMap { targets[$0] }.filter { seen.insert($0).inserted }
+            let name = Self.cleanName(record.name)
+            guard !folderIDs.isEmpty, !name.isEmpty else { continue }
+            context.insert(SlideshowPreset(id: record.id, name: name, folderIDs: folderIDs, shuffle: record.shuffle,
+                                           createdAt: record.createdAt))
+            newPresets += 1
+        }
+
+        guard save() else {
+            for item in restored.photos {
+                PhotoFiles.remove(fileName: item.fileName, editedFileName: item.editedFileName)
+            }
+            reload()
+            return nil
+        }
+        reload()
+        return RestoreSummary(photos: added, folders: newFolders, presets: newPresets)
+    }
+
     // MARK: - Shared inbox
 
     /// Moves images saved by the share extension into "未分類".

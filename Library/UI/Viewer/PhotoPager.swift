@@ -43,7 +43,7 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
     var onDismiss: ((CGRect, UIImage?) -> Void)?
     var displayPixelSize = 2048
 
-    private let layout = UICollectionViewFlowLayout()
+    private let layout = PagerLayout()
     private let collectionView: UICollectionView
     private let dismissPan = UIPanGestureRecognizer()
     private var photos: [PhotoRef] = []
@@ -109,9 +109,14 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
 
     func update(photos newPhotos: [PhotoRef], version newVersion: Int, currentID newID: UUID) {
         if newVersion != version {
+            let removed = FolderPhotosModel.removedIndexes(from: photos, to: newPhotos)
             version = newVersion
             photos = newPhotos
             currentID = newID
+            if let removed, window != nil, bounds.width > 0, !UIAccessibility.isReduceMotionEnabled {
+                animateRemoval(of: removed)
+                return
+            }
             isAdjustingOffset = true
             collectionView.reloadData()
             collectionView.layoutIfNeeded()
@@ -121,6 +126,18 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
             currentID = newID
             scrollToCurrent()
         }
+    }
+
+    /// A deleted photo shrinks and fades while the next one slides into its place.
+    private func animateRemoval(of indexes: [Int]) {
+        isAdjustingOffset = true
+        collectionView.performBatchUpdates {
+            collectionView.deleteItems(at: indexes.map { IndexPath(item: $0, section: 0) })
+        } completion: { [weak self] _ in
+            guard let self, !collectionView.isDragging, !collectionView.isDecelerating else { return }
+            scrollToCurrent()
+        }
+        isAdjustingOffset = false
     }
 
     private func scrollToCurrent() {
@@ -364,5 +381,29 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
             guard let self, let image, self.ref == ref, !Task.isCancelled else { return }
             self.imageView.image = image
         }
+    }
+}
+
+/// Paging layout whose deleted pages shrink and fade instead of just disappearing.
+final class PagerLayout: UICollectionViewFlowLayout {
+    private var deleting: Set<IndexPath> = []
+
+    override func prepare(forCollectionViewUpdates updateItems: [UICollectionViewUpdateItem]) {
+        super.prepare(forCollectionViewUpdates: updateItems)
+        deleting = Set(updateItems.filter { $0.updateAction == .delete }.compactMap(\.indexPathBeforeUpdate))
+    }
+
+    override func finalizeCollectionViewUpdates() {
+        super.finalizeCollectionViewUpdates()
+        deleting = []
+    }
+
+    override func finalLayoutAttributesForDisappearingItem(at itemIndexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
+        let attributes = super.finalLayoutAttributesForDisappearingItem(at: itemIndexPath)
+        guard deleting.contains(itemIndexPath),
+              let shrinking = attributes?.copy() as? UICollectionViewLayoutAttributes else { return attributes }
+        shrinking.alpha = 0
+        shrinking.transform = CGAffineTransform(scaleX: 0.8, y: 0.8)
+        return shrinking
     }
 }

@@ -119,7 +119,7 @@ struct PhotoPicker: UIViewControllerRepresentable {
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
         configuration.filter = .images
         configuration.selectionLimit = 0
-        configuration.selection = .ordered
+        // The default selection: "ordered" numbers the photos but turns off swiping across them to select.
         configuration.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: configuration)
         picker.delegate = context.coordinator

@@ -21,12 +21,38 @@ final class FolderPhotosModel {
         self.folderID = folderID
     }
 
-    func reload(from library: LibraryStore) {
+    /// Reloads the photos. When photos were only taken away (deleted or moved out), the change runs
+    /// in `removal`, so the grid lets them fade and closes the gap instead of jumping.
+    func reload(from library: LibraryStore, removal: Animation? = nil) {
         let fresh = library.photos(in: folderID)
         guard fresh != photos else { return }
+        if let removal, Self.removedIndexes(from: photos, to: fresh) != nil {
+            withAnimation(removal) { apply(fresh) }
+        } else {
+            apply(fresh)
+        }
+    }
+
+    private func apply(_ fresh: [PhotoRef]) {
         photos = fresh
         indexByID = Dictionary(fresh.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         version &+= 1
+    }
+
+    /// The positions (in `old`) of the photos that are gone, when nothing else changed: the rest are
+    /// the same photos in the same order. Nil for any other change, or when nothing was removed.
+    nonisolated static func removedIndexes(from old: [PhotoRef], to new: [PhotoRef]) -> [Int]? {
+        guard new.count < old.count else { return nil }
+        var removed: [Int] = []
+        var next = 0
+        for (index, ref) in old.enumerated() {
+            if next < new.count, new[next] == ref {
+                next += 1
+            } else {
+                removed.append(index)
+            }
+        }
+        return next == new.count ? removed : nil
     }
 
     func index(of id: UUID) -> Int? { indexByID[id] }

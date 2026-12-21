@@ -9,6 +9,7 @@ struct FolderGridView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(AppModel.self) private var app
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(SettingsKeys.gridColumns) private var storedColumns = 4
     @State private var model: FolderPhotosModel
     @State private var position = ScrollPosition(idType: UUID.self)
@@ -133,7 +134,8 @@ struct FolderGridView: View {
     }
 
     private func libraryChanged() {
-        model.reload(from: library)
+        // Deleted or moved-out photos shrink away and the others close the gap.
+        model.reload(from: library, removal: reduceMotion ? nil : .smooth(duration: 0.35))
         let existing = Set(model.photos.map(\.id))
         if !selection.isSubset(of: existing) {
             setSelection(selectionOrder.filter { existing.contains($0) })
@@ -207,6 +209,7 @@ struct FolderGridView: View {
 
     private func cell(for ref: PhotoRef) -> some View {
         cellActions(cellImage(for: ref), for: ref)
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 
     /// The thumbnail with its selection mark.
