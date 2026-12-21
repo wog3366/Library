@@ -8,31 +8,39 @@ struct SettingsView: View {
     @AppStorage(SettingsKeys.slideshowInterval) private var intervalIndex = SlideshowInterval.defaultIndex
     @AppStorage(SettingsKeys.folderSort) private var folderSortRaw = FolderSort.createdNewest.rawValue
     @AppStorage(SettingsKeys.deleteAfterImport) private var deleteAfterImport = false
+    @AppStorage(SettingsKeys.slideshowTransition) private var transitionIndex = SlideshowTransition.defaultIndex
+    @AppStorage(SettingsKeys.slideshowShowsSlider) private var showsSlider = true
+    @AppStorage(SettingsKeys.slideshowAutoZoom) private var autoZoom = false
+    @AppStorage(SettingsKeys.slideshowZoomPortrait) private var zoomPortrait = SlideshowZoom.defaultTenths
+    @AppStorage(SettingsKeys.slideshowZoomLandscape) private var zoomLandscape = SlideshowZoom.defaultTenths
+    @AppStorage(SettingsKeys.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
     @State private var creatingPreset = false
     @State private var permissionMessage: String?
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("切り替えの間隔")
-                            Spacer()
-                            Text(SlideshowInterval.label(at: intervalIndex))
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        IntervalSlider(index: $intervalIndex)
+                Section("スライドショー") {
+                    sliderRow("切り替えの間隔", value: SlideshowInterval.label(at: intervalIndex)) {
+                        StepSlider.interval(index: $intervalIndex)
                     }
-                    .padding(.vertical, 6)
-                } header: {
-                    Text("スライドショー")
-                } footer: {
-                    Text("スライドショーの開始から2秒間は、画面上部のスライダーでその回だけ間隔を変えられます。")
+                    sliderRow("切り替え時間", value: SlideshowTransition.label(at: transitionIndex)) {
+                        StepSlider(index: $transitionIndex, count: SlideshowTransition.options.count,
+                                   label: "切り替え時間", valueText: SlideshowTransition.label(at:),
+                                   endLabels: ("すぐ", SlideshowTransition.label(at: SlideshowTransition.options.count - 1)),
+                                   identifier: "transition.slider")
+                    }
+                    Toggle("スライダーを表示する", isOn: $showsSlider)
+                        .accessibilityIdentifier("settings.showsSlider")
+                    Toggle("自動で写真を拡大する", isOn: $autoZoom.animation())
+                        .accessibilityIdentifier("settings.autoZoom")
+                    if autoZoom {
+                        zoomRow("縦向き", tenths: $zoomPortrait, identifier: "zoom.portrait")
+                        zoomRow("横向き", tenths: $zoomLandscape, identifier: "zoom.landscape")
+                    }
                 }
 
-                Section {
+                Section("カスタムスライドショー") {
                     ForEach(library.presets) { preset in
                         NavigationLink {
                             PresetEditorView(preset: preset, isSheet: false)
@@ -46,10 +54,15 @@ struct SettingsView: View {
                         Label("新しいスライドショーを作成", systemImage: "plus.circle.fill")
                     }
                     .accessibilityIdentifier("settings.newPreset")
-                } header: {
-                    Text("カスタムスライドショー")
-                } footer: {
-                    Text("作ったスライドショーはホーム画面の上部に並びます。ボタンを長押しすると編集できます。")
+                }
+
+                Section("表示") {
+                    Picker("外観モード", selection: $appearanceRaw) {
+                        ForEach(AppearanceMode.allCases) { mode in
+                            Text(mode.title).tag(mode.rawValue)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.appearance")
                 }
 
                 Section {
@@ -113,6 +126,34 @@ struct SettingsView: View {
         })
     }
 
+    private func sliderRow<Content: View>(_ title: String, value: String,
+                                         @ViewBuilder slider: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text(value)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            slider()
+        }
+        .padding(.vertical, 6)
+    }
+
+    /// How far "自動で写真を拡大する" enlarges photos, in tenths of the screen (4割 to 10割).
+    private func zoomRow(_ title: String, tenths: Binding<Int>, identifier: String) -> some View {
+        let lower = SlideshowZoom.range.lowerBound
+        let index = Binding(get: { SlideshowZoom.clamped(tenths.wrappedValue) - lower },
+                            set: { tenths.wrappedValue = SlideshowZoom.clamped($0 + lower) })
+        return sliderRow(title, value: SlideshowZoom.label(tenths.wrappedValue)) {
+            StepSlider(index: index, count: SlideshowZoom.range.count, label: "\(title)の拡大",
+                       valueText: { SlideshowZoom.label($0 + lower) },
+                       endLabels: (SlideshowZoom.label(lower), SlideshowZoom.label(SlideshowZoom.range.upperBound)),
+                       identifier: identifier)
+        }
+    }
+
     private func folderNames(for preset: PresetSummary) -> String {
         let names = preset.folderIDs.compactMap { library.folder(id: $0)?.name }
         return names.isEmpty ? "フォルダがありません" : names.joined(separator: "、")
@@ -136,7 +177,7 @@ struct PresetRow: View {
                 .font(.footnote.weight(.bold))
                 .foregroundStyle(Color.libraryAccent)
                 .frame(width: 28, height: 28)
-                .background(Color.libraryAccent.opacity(0.15), in: .rect(cornerRadius: Corner.small))
+                .background(Color.libraryAccent.opacity(0.15), in: .circle)
             VStack(alignment: .leading, spacing: 2) {
                 Text(preset.name)
                 Text(folderNames)
@@ -186,8 +227,6 @@ struct PresetEditorView: View {
             }
             Section {
                 Toggle("シャッフル再生", isOn: $shuffle)
-            } footer: {
-                Text("オフにすると、フォルダの順・各フォルダの並び順で再生します。")
             }
             Section {
                 ForEach(folders) { folder in

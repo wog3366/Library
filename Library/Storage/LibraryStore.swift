@@ -174,12 +174,16 @@ final class LibraryStore {
             Self.removeAdopted(items)
             return false
         }
+        // New photos come first in the "カスタム" order, newest first like the other orders.
+        let front = lowestSortIndex(in: target.id)
         for (offset, item) in items.enumerated() {
             let added = item.addedAt ?? start.addingTimeInterval(Double(offset) * 0.001)
-            context.insert(Photo(folderID: target.id, fileName: item.fileName, addedAt: added,
-                                 takenAt: item.info.captureDate ?? added,
-                                 pixelWidth: item.info.pixelWidth, pixelHeight: item.info.pixelHeight,
-                                 fileSize: item.fileSize))
+            let photo = Photo(folderID: target.id, fileName: item.fileName, addedAt: added,
+                              takenAt: item.info.captureDate ?? added,
+                              pixelWidth: item.info.pixelWidth, pixelHeight: item.info.pixelHeight,
+                              fileSize: item.fileSize)
+            photo.sortIndex = front - Double(offset + 1)
+            context.insert(photo)
         }
         target.lastAddedAt = .now
         let saved = save()
@@ -205,9 +209,40 @@ final class LibraryStore {
 
     func movePhotos(_ ids: Set<UUID>, to folderID: UUID) {
         guard !ids.isEmpty, let target = folderModel(folderID) else { return }
-        for photo in photoModels(ids) { photo.folderID = target.id }
+        // Moved photos are new to the target folder, so they come first in its "カスタム" order.
+        let front = lowestSortIndex(in: target.id)
+        let moving = photoModels(ids).filter { $0.folderID != target.id }.sorted { $0.addedAt < $1.addedAt }
+        for (offset, photo) in moving.enumerated() {
+            photo.folderID = target.id
+            photo.sortIndex = front - Double(offset + 1)
+        }
         target.lastAddedAt = .now
         commit()
+    }
+
+    /// Stores the "カスタム" order of a folder. `orderedIDs` lists its photos from first to last;
+    /// photos missing from the list (added meanwhile) stay in front of them.
+    func setCustomOrder(_ orderedIDs: [UUID], in folderID: UUID) {
+        let descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == folderID },
+                                                sortBy: [SortDescriptor(\Photo.sortIndex), SortDescriptor(\Photo.addedAt, order: .reverse)])
+        guard let photos = try? context.fetch(descriptor), !photos.isEmpty else { return }
+        let listed = Set(orderedIDs)
+        let unlisted = photos.filter { !listed.contains($0.id) }
+        let byID = Dictionary(photos.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var changed = false
+        func place(_ photo: Photo, at value: Double) {
+            guard photo.sortIndex != value else { return }
+            photo.sortIndex = value
+            changed = true
+        }
+        for (offset, photo) in unlisted.enumerated() {
+            place(photo, at: Double(offset - unlisted.count))
+        }
+        var seen = Set<UUID>()
+        for id in orderedIDs where seen.insert(id).inserted {
+            if let photo = byID[id] { place(photo, at: Double(seen.count - 1)) }
+        }
+        if changed { commit() }
     }
 
     /// Records a rendered edit (or, with `renderedFileName == nil`, a return to the original).
@@ -333,6 +368,14 @@ final class LibraryStore {
         guard ((try? context.fetchCount(descriptor)) ?? 0) == 0 else { return }
         context.insert(Folder(name: Self.inboxName, isSystemInbox: true))
         try? context.save()
+    }
+
+    /// The first position in the folder's "カスタム" order (0 for an empty folder).
+    private func lowestSortIndex(in folderID: UUID) -> Double {
+        var descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == folderID },
+                                                sortBy: [SortDescriptor(\Photo.sortIndex)])
+        descriptor.fetchLimit = 1
+        return min((try? context.fetch(descriptor))?.first?.sortIndex ?? 0, 0)
     }
 
     private func folderModel(_ id: UUID) -> Folder? {

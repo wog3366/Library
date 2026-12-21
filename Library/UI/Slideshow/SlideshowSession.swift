@@ -27,18 +27,19 @@ final class SlideshowSession {
     var isTransitioning = false
     var dragOffset: CGSize = .zero
     var dragAxis: DragAxis = .none
-    var sliderVisible = true
+    var sliderVisible: Bool
     var sliderInteracting = false
     @ObservationIgnored var elapsed: Double = 0
     @ObservationIgnored private var sequence: SlideshowSequence
     @ObservationIgnored private var sliderHideTask: Task<Void, Never>?
 
-    init(photos: [PhotoRef], startIndex: Int?, shuffle: Bool, intervalIndex: Int, origin: Origin) {
+    init(photos: [PhotoRef], startIndex: Int?, shuffle: Bool, intervalIndex: Int, showsSlider: Bool = true, origin: Origin) {
         var sequence = SlideshowSequence(count: photos.count, shuffle: shuffle, start: startIndex)
         sequence.prepareNeighbours()
         self.photos = photos
         self.origin = origin
         self.intervalIndex = SlideshowInterval.clamped(intervalIndex)
+        self.sliderVisible = showsSlider
         self.sequence = sequence
         self.currentIndex = sequence.current
         self.upcomingIndex = sequence.upcoming
@@ -77,13 +78,14 @@ final class SlideshowSession {
         return elapsed >= seconds
     }
 
-    /// Hides the interval slider after `seconds`, unless it is being used.
+    /// Fades the interval slider out after `seconds`, unless it is being used.
     func scheduleSliderHide(after seconds: Double = 2) {
         sliderHideTask?.cancel()
+        guard sliderVisible else { return }
         sliderHideTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard let self, !Task.isCancelled, !self.sliderInteracting else { return }
-            withAnimation(.easeOut(duration: 0.35)) { self.sliderVisible = false }
+            withAnimation(.easeInOut(duration: 0.6)) { self.sliderVisible = false }
         }
     }
 }

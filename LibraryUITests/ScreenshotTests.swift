@@ -85,9 +85,10 @@ final class ScreenshotTests: XCTestCase {
 
         waitFor("viewer.edit").tap()
         waitFor("editor.done")
-        snap("\(prefix)-07-editor", settle: 1.5)
-        app.buttons["切り取り"].firstMatch.tap()
-        snap("\(prefix)-08-editor-crop")
+        XCTAssertTrue(app.buttons["切り取り"].firstMatch.isSelected, "the editor opens on crop")
+        snap("\(prefix)-07-editor-crop", settle: 1.5)
+        app.buttons["調整"].firstMatch.tap()
+        snap("\(prefix)-08-editor-adjust")
         waitFor("editor.cancel").tap()
 
         waitFor("viewer.close").tap()
@@ -196,5 +197,151 @@ final class ScreenshotTests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         waitFor("photo.0")
         snap("light-16-grid-portrait-again")
+    }
+
+    // MARK: - Added with the 2026-12 review
+
+    /// Closes a confirmation dialog without choosing anything (iOS 26 shows it as a popover).
+    @MainActor
+    private func dismissDialog() {
+        let region = app.otherElements["PopoverDismissRegion"]
+        if region.waitForExistence(timeout: 1) {
+            region.tap()
+        } else if app.sheets.buttons["キャンセル"].exists {
+            app.sheets.buttons["キャンセル"].tap()
+        } else {
+            app.buttons["キャンセル"].firstMatch.tap()
+        }
+    }
+
+    /// Taps the switch of a settings toggle (tapping the middle of the row would hit the label).
+    @MainActor
+    private func flip(_ identifier: String) {
+        let toggle = waitFor(identifier)
+        let before = toggle.value as? String
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertNotEqual(toggle.value as? String, before, "\(identifier) changed")
+    }
+
+    /// Swiping the viewer away leaves the grid where it was (no empty band above the photos).
+    @MainActor
+    func testClosingViewerKeepsGridInPlace() {
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        for index in [0, 5] {
+            let top = waitFor("photo.0").frame.minY
+            waitFor("photo.\(index)").tap()
+            waitFor("viewer.close")
+            Thread.sleep(forTimeInterval: 0.6)
+            app.swipeDown(velocity: .fast)
+            XCTAssertTrue(element("viewer.close").waitForNonExistence(timeout: 4), "swiping down closes the viewer")
+            Thread.sleep(forTimeInterval: 0.8)
+            XCTAssertEqual(waitFor("photo.0").frame.minY, top, accuracy: 1,
+                           "the grid stays in place after closing photo.\(index)")
+        }
+        snap("light-17-grid-after-swipe-close", settle: 0)
+    }
+
+    /// A long press offers share / move / delete; deleting asks first. In selection mode a sideways
+    /// drag selects every photo it passes.
+    @MainActor
+    func testPhotoMenuAndDragSelection() {
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        waitFor("photo.0").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["共有"].waitForExistence(timeout: 3), "a long press shows the photo menu")
+        XCTAssertTrue(app.buttons["フォルダへ移動"].exists)
+        snap("light-18-photo-menu", settle: 0.5)
+        app.buttons["削除"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["写真を削除"].waitForExistence(timeout: 3), "deleting asks first")
+        snap("light-19-photo-delete", settle: 0.5)
+        dismissDialog()
+        XCTAssertTrue(app.buttons["写真を削除"].waitForNonExistence(timeout: 3))
+
+        waitFor("grid.select").tap()
+        waitFor("photo.0").press(forDuration: 0.05, thenDragTo: waitFor("photo.3"))
+        XCTAssertTrue(app.navigationBars["4枚を選択"].waitForExistence(timeout: 3), "dragging across selects four photos")
+        snap("light-20-drag-select", settle: 0.5)
+        waitFor("grid.delete").tap()
+        XCTAssertTrue(app.buttons["4枚を削除"].waitForExistence(timeout: 3), "deleting the selection asks first")
+        snap("light-21-selection-delete", settle: 0.5)
+        dismissDialog()
+        XCTAssertTrue(app.buttons["4枚を削除"].waitForNonExistence(timeout: 3))
+        XCTAssertTrue(app.navigationBars["4枚を選択"].exists, "nothing was deleted")
+    }
+
+    /// "カスタム": "最初に移動" puts the selected photos first, in the order they were selected;
+    /// a long-press drag moves a photo.
+    @MainActor
+    func testCustomOrder() {
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        let third = waitFor("photo.3").value as? String
+        let second = waitFor("photo.1").value as? String
+        XCTAssertNotNil(third)
+        waitFor("grid.sort").tap()
+        app.buttons["カスタム"].firstMatch.tap()
+        waitFor("grid.select").tap()
+        waitFor("photo.3").tap()
+        waitFor("photo.1").tap()
+        waitFor("grid.moveFirst").tap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(waitFor("photo.0").value as? String, third, "the first selected photo comes first")
+        XCTAssertEqual(waitFor("photo.1").value as? String, second, "then the second selected photo")
+        snap("light-22-custom-order", settle: 0)
+
+        let moving = waitFor("photo.0").value as? String
+        waitFor("photo.0").press(forDuration: 1.2, thenDragTo: waitFor("photo.2"))
+        Thread.sleep(forTimeInterval: 1.5)
+        snap("light-23-custom-drag", settle: 0)
+        XCTAssertEqual(waitFor("photo.2").value as? String, moving, "a long-press drag moves the photo")
+    }
+
+    /// Settings: hiding the slider, automatic zoom and the appearance choice.
+    @MainActor
+    func testSettingsOptions() {
+        launch(dark: false)
+        waitFor("home.settings", timeout: 20).tap()
+        waitFor("settings.done")
+        XCTAssertFalse(element("zoom.portrait").exists)
+        flip("settings.showsSlider")
+        flip("settings.autoZoom")
+        XCTAssertTrue(waitFor("zoom.portrait").exists, "zoom settings appear when it is turned on")
+        snap("light-24-settings-options")
+
+        waitFor("settings.appearance").tap()
+        app.buttons["ダーク"].firstMatch.tap()
+        snap("light-25-settings-dark")
+        waitFor("settings.done").tap()
+        snap("light-26-home-dark")
+
+        waitFor("preset.旅行と空").tap()
+        let slideshow = waitFor("slideshow.view")
+        XCTAssertFalse(element("slideshow.interval").waitForExistence(timeout: 1.5), "the slider can be turned off")
+        snap("light-27-slideshow-zoomed", settle: 0.5)
+        slideshow.swipeDown(velocity: .fast)
+        waitFor("viewer.close").tap()
+
+        waitFor("home.settings").tap()
+        waitFor("settings.appearance").tap()
+        app.buttons["iPhone と同じ"].firstMatch.tap()
+        waitFor("settings.done").tap()
+        snap("light-28-home-system")
+    }
+
+    /// The folder tiles also change size with a pinch.
+    @MainActor
+    func testHomePinchChangesColumns() {
+        launch(dark: false)
+        let start = waitFor("folder.旅行", timeout: 20).frame.width
+        waitFor("home.scroll").pinch(withScale: 2.5, velocity: 2)
+        Thread.sleep(forTimeInterval: 1)
+        let larger = waitFor("folder.旅行").frame.width
+        XCTAssertGreaterThan(larger, start * 1.3, "pinching out shows fewer folder columns")
+        XCTAssertTrue(element("home.settings").exists, "pinching does not open a folder")
+        waitFor("folder.旅行").pinch(withScale: 0.4, velocity: -2)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThan(waitFor("folder.旅行").frame.width, larger * 0.8, "pinching in shows more folder columns")
+        snap("light-29-home-pinched", settle: 0)
     }
 }

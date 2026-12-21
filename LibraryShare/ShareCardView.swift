@@ -32,16 +32,17 @@ struct ShareCardView: View {
             VStack(spacing: 6) {
                 Text(title)
                     .font(.headline)
-                Text(message)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+                if !message.isEmpty {
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if showsCloseButton {
                 Button("閉じる", action: onClose)
                     .buttonStyle(.glass)
-                    .buttonBorderShape(.roundedRectangle(radius: Corner.control))
                     .controlSize(.large)
                     .padding(.top, 4)
             }
@@ -49,7 +50,7 @@ struct ShareCardView: View {
         .padding(.horizontal, 28)
         .padding(.vertical, 26)
         .frame(maxWidth: 320)
-        .glassEffect(.regular, in: .rect(cornerRadius: Corner.panel))
+        .glassEffect(.regular, in: .rect(cornerRadius: 34))
         .padding(32)
         .accessibilityElement(children: .contain)
     }
@@ -83,11 +84,9 @@ struct ShareCardView: View {
     private var message: String {
         switch model.phase {
         case .saving(let done, let total):
-            return total > 1 ? "\(done) / \(total)" : "しばらくお待ちください"
+            return total > 1 ? "\(done) / \(total)" : ""
         case .finished(_, let failed):
-            return failed == 0
-                ? "次に Library を開くと「未分類」に入ります。"
-                : "\(failed)枚は保存できませんでした。保存できた写真は次に Library を開くと「未分類」に入ります。"
+            return failed == 0 ? "" : "\(failed)枚は保存できませんでした。"
         case .failed(let reason):
             return reason
         }

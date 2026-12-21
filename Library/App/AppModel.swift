@@ -28,8 +28,10 @@ final class AppModel {
         let storedInterval = defaults.object(forKey: SettingsKeys.slideshowInterval) != nil
             ? defaults.integer(forKey: SettingsKeys.slideshowInterval)
             : SlideshowInterval.defaultIndex
+        let showsSlider = defaults.object(forKey: SettingsKeys.slideshowShowsSlider) == nil
+            || defaults.bool(forKey: SettingsKeys.slideshowShowsSlider)
         let session = SlideshowSession(photos: photos, startIndex: startIndex, shuffle: shuffle,
-                                       intervalIndex: storedInterval, origin: origin)
+                                       intervalIndex: storedInterval, showsSlider: showsSlider, origin: origin)
         withAnimation(.easeInOut(duration: 0.35)) {
             slideshow = session
         }

@@ -5,6 +5,7 @@ struct LibraryApp: App {
     @State private var library: LibraryStore?
     @State private var startupError: String?
     @State private var app = AppModel()
+    @AppStorage(SettingsKeys.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
 
     init() {
         // UIKit screens (share sheet, photo picker, alerts) take their tint from the window.
@@ -30,15 +31,21 @@ struct LibraryApp: App {
                     RootView()
                         .environment(library)
                         .environment(app)
-                        #if DEBUG
-                        .preferredColorScheme(DebugSeeder.forcedColorScheme)
-                        #endif
+                        .preferredColorScheme(colorScheme)
                 } else {
                     StartupErrorView(message: startupError ?? "")
                 }
             }
             .tint(.libraryAccent)
         }
+    }
+
+    /// The appearance chosen in Settings ("外観モード"); UI tests may force dark.
+    private var colorScheme: ColorScheme? {
+        #if DEBUG
+        if let forced = DebugSeeder.forcedColorScheme { return forced }
+        #endif
+        return (AppearanceMode(rawValue: appearanceRaw) ?? .system).colorScheme
     }
 }
 

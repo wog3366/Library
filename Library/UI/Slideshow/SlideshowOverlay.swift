@@ -7,6 +7,10 @@ struct SlideshowOverlay: View {
     @Environment(AppModel.self) private var app
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SettingsKeys.slideshowTransition) private var transitionIndex = SlideshowTransition.defaultIndex
+    @AppStorage(SettingsKeys.slideshowAutoZoom) private var autoZoom = false
+    @AppStorage(SettingsKeys.slideshowZoomPortrait) private var zoomPortrait = SlideshowZoom.defaultTenths
+    @AppStorage(SettingsKeys.slideshowZoomLandscape) private var zoomLandscape = SlideshowZoom.defaultTenths
     @State private var pixelSize = 2048
 
     private let gap: CGFloat = 24
@@ -16,17 +20,18 @@ struct SlideshowOverlay: View {
             GeometryReader { proxy in
                 let size = proxy.size
                 let progress = verticalProgress(in: size)
+                let zoom = zoomTenths(for: size)
                 ZStack {
                     Color.black.opacity(1 - progress * 0.85)
 
                     ZStack {
                         if session.dragAxis == .horizontal {
-                            SlideImage(ref: session.preceding, maxPixel: pixelSize)
+                            SlideImage(ref: session.preceding, maxPixel: pixelSize, zoomTenths: zoom)
                                 .offset(x: -(size.width + gap) + session.dragOffset.width)
-                            SlideImage(ref: session.upcoming, maxPixel: pixelSize)
+                            SlideImage(ref: session.upcoming, maxPixel: pixelSize, zoomTenths: zoom)
                                 .offset(x: size.width + gap + session.dragOffset.width)
                         }
-                        SlideImage(ref: session.current, maxPixel: pixelSize)
+                        SlideImage(ref: session.current, maxPixel: pixelSize, zoomTenths: zoom)
                             .id(session.current.id)
                             .transition(.opacity)
                             .offset(x: session.dragAxis == .horizontal ? session.dragOffset.width : 0,
@@ -54,7 +59,7 @@ struct SlideshowOverlay: View {
                 sliderPanel
                     .padding(.horizontal, 20)
                     .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .transition(.opacity)
             }
         }
         .statusBarHidden(true)
@@ -73,27 +78,34 @@ struct SlideshowOverlay: View {
         .onChange(of: session.intervalIndex) { session.elapsed = 0 }
     }
 
+    /// Only the interval slider and the current value, on one glass capsule.
     private var sliderPanel: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("切り替えの間隔")
-                Spacer()
-                Text(SlideshowInterval.label(at: session.intervalIndex))
-                    .monospacedDigit()
-            }
-            .font(.footnote.weight(.semibold))
-            IntervalSlider(index: $session.intervalIndex) { editing in
+        HStack(spacing: 14) {
+            StepSlider.interval(index: $session.intervalIndex, showsEndLabels: false) { editing in
                 session.sliderInteracting = editing
                 if !editing { session.scheduleSliderHide() }
             }
+            Text(SlideshowInterval.label(at: session.intervalIndex))
+                .font(.footnote.weight(.semibold))
+                .monospacedDigit()
+                .lineLimit(1)
+                .fixedSize()
+                .accessibilityHidden(true)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 14)
+        .padding(.leading, 12)
+        .padding(.trailing, 18)
+        .padding(.vertical, 8)
         .frame(maxWidth: 480)
-        .glassEffect(.regular, in: .rect(cornerRadius: Corner.panel))
+        .glassEffect(.regular, in: .capsule)
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("slideshow.interval")
+    }
+
+    /// Share of the screen "自動で写真を拡大する" fills, for the current screen orientation.
+    private func zoomTenths(for size: CGSize) -> Int? {
+        guard autoZoom else { return nil }
+        return size.height >= size.width ? zoomPortrait : zoomLandscape
     }
 
     // MARK: - Gestures
@@ -184,13 +196,19 @@ struct SlideshowOverlay: View {
         }
     }
 
-    /// Cross-fades to the next photo. Swipes stay possible during the fade.
+    /// Cross-fades to the next photo over "切り替え時間" (0 switches at once).
+    /// Swipes stay possible during the fade.
     private func autoAdvance() {
-        guard !reduceMotion else {
-            session.moveForward()
+        var duration = SlideshowTransition.seconds(at: transitionIndex)
+        // A fade longer than the interval would overlap the next one.
+        if let interval = SlideshowInterval.seconds(at: session.intervalIndex) { duration = min(duration, interval * 0.9) }
+        guard !reduceMotion, duration > 0 else {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { session.moveForward() }
             return
         }
-        withAnimation(.easeInOut(duration: 0.8)) {
+        withAnimation(.easeInOut(duration: duration)) {
             session.moveForward()
         }
     }
@@ -225,30 +243,43 @@ struct SlideshowOverlay: View {
     }
 }
 
-/// One photo fitted to the screen.
+/// One photo fitted to the screen. With `zoomTenths` ("自動で写真を拡大する") it is enlarged until it
+/// covers that share of the screen, and the parts beyond the screen are cut off.
 struct SlideImage: View {
     let ref: PhotoRef
     let maxPixel: Int
+    var zoomTenths: Int?
     @State private var image: UIImage?
 
-    init(ref: PhotoRef, maxPixel: Int) {
+    init(ref: PhotoRef, maxPixel: Int, zoomTenths: Int? = nil) {
         self.ref = ref
         self.maxPixel = maxPixel
+        self.zoomTenths = zoomTenths
         _image = State(initialValue: ImagePipeline.shared.bestCachedImage(for: ref))
     }
 
     var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
+        GeometryReader { proxy in
+            ZStack {
+                if let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .scaleEffect(zoomScale(in: proxy.size))
+                }
             }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
         .task(id: "\(ref.cacheKey)-\(maxPixel)") {
             let loaded = await ImagePipeline.shared.displayImage(for: ref, maxPixel: maxPixel)
             if let loaded, !Task.isCancelled { image = loaded }
         }
+    }
+
+    private func zoomScale(in size: CGSize) -> CGFloat {
+        guard let zoomTenths else { return 1 }
+        return SlideshowZoom.scale(imageSize: CGSize(width: ref.pixelWidth, height: ref.pixelHeight),
+                                   containerSize: size, tenths: zoomTenths)
     }
 }

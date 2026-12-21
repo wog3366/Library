@@ -21,7 +21,7 @@ struct PhotoEditorView: View {
     @State private var source: EditSource?
     @State private var preview: EditPreview?
     @State private var loadFailed = false
-    @State private var mode: Mode = .adjust
+    @State private var mode: Mode = .crop
     @State private var adjustment: Adjustment = .brightness
     @State private var saving = false
     @State private var confirmingDiscard = false
@@ -47,7 +47,7 @@ struct PhotoEditorView: View {
             if saving {
                 ProgressView("保存中…")
                     .padding(24)
-                    .glassEffect(.regular, in: .rect(cornerRadius: Corner.panel))
+                    .glassEffect(.regular, in: .rect(cornerRadius: 22))
             }
         }
         .statusBarHidden(true)
@@ -86,7 +86,7 @@ struct PhotoEditorView: View {
                 .foregroundStyle(.red)
                 .padding(.horizontal, 14)
                 .frame(height: 40)
-                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Corner.control))
+                .glassEffect(.regular.interactive(), in: .capsule)
                 .accessibilityIdentifier("editor.revert")
                 .transition(.opacity)
             }
@@ -193,8 +193,8 @@ struct PhotoEditorView: View {
                             .padding(.horizontal, 14)
                             .frame(height: 34)
                             .foregroundStyle(recipe.aspect == aspect ? Color.black : Color.white)
-                            .background(recipe.aspect == aspect ? Color.white : Color.clear, in: .rect(cornerRadius: Corner.chip))
-                            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Corner.chip))
+                            .background(recipe.aspect == aspect ? Color.white : Color.clear, in: .capsule)
+                            .glassEffect(.regular.interactive(), in: .capsule)
                             .accessibilityAddTraits(recipe.aspect == aspect ? .isSelected : [])
                             .accessibilityIdentifier("editor.aspect.\(aspect.rawValue)")
                     }
@@ -385,15 +385,11 @@ private struct AdjustmentButton: View {
                         .rotationEffect(.degrees(-90))
                         .scaleEffect(x: amount < 0 ? -1 : 1, y: 1)
                     Image(systemName: item.systemImage)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(selected ? Color.yellow : Color.white)
                 }
-                // The ring stays round (it is a gauge); the glass behind it is a rounded square
-                // like the other buttons.
-                .padding(7)
                 .frame(width: 52, height: 52)
-                .glassEffect(selected ? .regular.interactive() : .clear.interactive(),
-                             in: .rect(cornerRadius: Corner.control))
+                .glassEffect(selected ? .regular.interactive() : .clear.interactive(), in: .circle)
                 Text(item.title)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(selected ? Color.white : Color.white.opacity(0.7))

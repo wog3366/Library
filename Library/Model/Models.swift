@@ -41,6 +41,10 @@ final class Photo {
     var fileSize: Int
     /// Increases on every edit so caches keyed by it are never stale.
     var revision: Int
+    /// Position in the folder's "カスタム" order (smaller comes first). Starts as the negated
+    /// time it was added, so the custom order begins as newest first; `LibraryStore` lowers it
+    /// below the folder's current minimum whenever a photo is added or moved in.
+    var sortIndex: Double = 0
 
     init(id: UUID = UUID(), folderID: UUID, fileName: String, addedAt: Date, takenAt: Date,
          pixelWidth: Int, pixelHeight: Int, fileSize: Int) {
@@ -55,6 +59,7 @@ final class Photo {
         self.pixelHeight = pixelHeight
         self.fileSize = fileSize
         self.revision = 0
+        self.sortIndex = -addedAt.timeIntervalSinceReferenceDate
     }
 }
 

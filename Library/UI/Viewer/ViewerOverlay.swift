@@ -10,7 +10,6 @@ struct ViewerOverlay: View {
     @Environment(\.displayScale) private var displayScale
     @State private var containerFrame: CGRect = .zero
     @State private var confirmingDelete = false
-    @State private var showingImporter = false
     @State private var editingPhoto: PhotoRef?
 
     private var backgroundColor: Color {
@@ -68,13 +67,6 @@ struct ViewerOverlay: View {
         .statusBarHidden(app.slideshow != nil || !session.chromeVisible || session.phase != .presented)
         .persistentSystemOverlays(app.slideshow == nil && session.chromeVisible ? .automatic : .hidden)
         .accessibilityAction(.escape) { close() }
-        .confirmationDialog("この写真を削除しますか？", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("写真を削除", role: .destructive) { deleteCurrent() }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("Library から完全に削除されます。この操作は取り消せません。")
-        }
-        .photoImporter(isPresented: $showingImporter, folderID: session.folder.folderID, library: library)
         .fullScreenCover(item: $editingPhoto) { photo in
             PhotoEditorView(photo: photo)
         }
@@ -192,15 +184,19 @@ struct ViewerOverlay: View {
         GlassEffectContainer(spacing: 16) {
             ZStack {
                 HStack(spacing: 12) {
-                    GlassButtonGroup {
-                        PlainIconButton(title: "書き出す", systemImage: "square.and.arrow.up") { export() }
-                            .accessibilityIdentifier("viewer.export")
-                        PlainIconButton(title: "写真を読み込む", systemImage: "plus") { showingImporter = true }
-                            .accessibilityIdentifier("viewer.import")
-                    }
+                    GlassIconButton(title: "書き出す", systemImage: "square.and.arrow.up") { export() }
+                        .accessibilityIdentifier("viewer.export")
                     Spacer()
                     GlassIconButton(title: "削除", systemImage: "trash") { confirmingDelete = true }
                         .accessibilityIdentifier("viewer.delete")
+                        // Attached to the button so the dialog points at it.
+                        .confirmationDialog("この写真を削除しますか？", isPresented: $confirmingDelete,
+                                            titleVisibility: .visible) {
+                            Button("写真を削除", role: .destructive) { deleteCurrent() }
+                            Button("キャンセル", role: .cancel) {}
+                        } message: {
+                            Text("Library から完全に削除されます。この操作は取り消せません。")
+                        }
                 }
                 GlassButtonGroup {
                     PlainIconButton(title: "スライドショー", systemImage: "play.fill") { play(shuffle: false) }

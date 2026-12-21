@@ -50,6 +50,32 @@ final class FolderPhotosModel {
         return photos[index].id
     }
 
+    /// Puts the photos in the given order at once (while they are being rearranged by hand).
+    func applyOrder(_ orderedIDs: [UUID]) {
+        let reordered = orderedIDs.compactMap { photo(id: $0) }
+        guard reordered.count == photos.count, reordered != photos else { return }
+        photos = reordered
+        indexByID = Dictionary(reordered.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        version &+= 1
+    }
+
+    enum RevealAnchor {
+        case top, center, bottom
+    }
+
+    /// How to scroll so the photo is in view: centred, unless that would scroll past the top or
+    /// bottom of the grid (which leaves an empty band until the grid is touched).
+    func revealAnchor(for id: UUID) -> RevealAnchor? {
+        guard let index = indexByID[id], gridFrame.width > 0, viewportFrame.height > 0, columns > 0 else { return nil }
+        let frame = metrics.frame(at: index, origin: .zero)
+        let rows = (photos.count + columns - 1) / columns
+        let contentHeight = CGFloat(rows) * (metrics.itemSide + Self.spacing) - Self.spacing
+        let half = viewportFrame.height / 2
+        if frame.midY <= half { return .top }
+        if contentHeight - frame.midY <= half { return .bottom }
+        return .center
+    }
+
     /// True when the cell is on screen and not hidden under the navigation or bottom bar.
     func isComfortablyVisible(_ id: UUID) -> Bool {
         guard let frame = cellFrame(for: id), viewportFrame.height > 0 else { return false }

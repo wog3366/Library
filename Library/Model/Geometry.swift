@@ -34,6 +34,16 @@ struct GridMetrics: Equatable {
         let index = row * columns + column
         return index < count ? index : nil
     }
+
+    /// Like `index(at:)`, but a point between or beyond the items gives the closest one
+    /// (used while dragging across the grid to select).
+    func nearestIndex(at point: CGPoint, origin: CGPoint, count: Int) -> Int? {
+        let step = itemSide + spacing
+        guard columns > 0, step > 0, count > 0 else { return nil }
+        let column = min(max(Int(floor((point.x - origin.x) / step)), 0), columns - 1)
+        let row = max(Int(floor((point.y - origin.y) / step)), 0)
+        return min(row * columns + column, count - 1)
+    }
 }
 
 enum ViewerGeometry {

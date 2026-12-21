@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A Liquid Glass button with an SF Symbol (a rounded square), used on top of photos and in bars.
+/// A round Liquid Glass button with an SF Symbol, used on top of photos.
 struct GlassIconButton: View {
     let title: String
     let systemImage: String
@@ -12,11 +12,11 @@ struct GlassIconButton: View {
             Image(systemName: systemImage)
                 .font(.system(size: size * 0.38, weight: .semibold))
                 .frame(width: size, height: size)
-                .contentShape(.rect(cornerRadius: Corner.control))
+                .contentShape(.circle)
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Corner.control))
+        .glassEffect(.regular.interactive(), in: .circle)
         .accessibilityLabel(title)
     }
 }
@@ -41,7 +41,7 @@ struct PlainIconButton: View {
     }
 }
 
-/// Several related buttons sharing one glass background, like grouped toolbar items.
+/// Several related buttons sharing one glass capsule, like grouped toolbar items.
 struct GlassButtonGroup<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -50,11 +50,11 @@ struct GlassButtonGroup<Content: View>: View {
             content
         }
         .padding(.horizontal, 4)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Corner.control))
+        .glassEffect(.regular.interactive(), in: .capsule)
     }
 }
 
-/// A Liquid Glass button with text.
+/// A capsule-shaped Liquid Glass button with text.
 struct GlassTextButton: View {
     let title: String
     var prominent = false
@@ -66,51 +66,50 @@ struct GlassTextButton: View {
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 18)
                 .frame(height: 48)
-                .contentShape(.rect(cornerRadius: Corner.control))
+                .contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .foregroundStyle(prominent ? Color.white : Color.primary)
-        .glassEffect(prominent ? .regular.tint(.libraryAccent).interactive() : .regular.interactive(),
-                     in: .rect(cornerRadius: Corner.control))
+        .glassEffect(prominent ? .regular.tint(.libraryAccent).interactive() : .regular.interactive(), in: .capsule)
     }
 }
 
-/// The slideshow interval control used in Settings and at the top of a running slideshow:
-/// eleven fixed steps from 1 second to "no automatic advance".
-struct IntervalSlider: View {
+/// A slider that snaps to a fixed number of steps, with a round Liquid Glass knob.
+/// Used for the slideshow settings and at the top of a running slideshow.
+struct StepSlider: View {
     @Binding var index: Int
+    let count: Int
+    let label: String
+    let valueText: (Int) -> String
+    /// Small captions under both ends of the track, such as "1秒" and "なし".
+    var endLabels: (String, String)?
+    var identifier: String
     var onEditingChanged: (Bool) -> Void = { _ in }
     @State private var dragging = false
 
-    private let count = SlideshowInterval.options.count
-    private let knobWidth: CGFloat = 34
-    private let knobHeight: CGFloat = 24
+    private let knob: CGFloat = 26
+
+    private var clampedIndex: Int { min(max(index, 0), count - 1) }
 
     var body: some View {
         VStack(spacing: 6) {
             GeometryReader { proxy in
-                let usable = max(proxy.size.width - knobWidth, 1)
-                let step = usable / CGFloat(count - 1)
-                let current = CGFloat(SlideshowInterval.clamped(index))
+                let usable = max(proxy.size.width - knob, 1)
+                let step = usable / CGFloat(max(count - 1, 1))
+                let current = CGFloat(clampedIndex)
                 ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 2)
+                    Capsule()
                         .fill(Color.secondary.opacity(0.25))
                         .frame(height: 6)
-                        .padding(.horizontal, knobWidth / 2)
-                    RoundedRectangle(cornerRadius: 2)
+                        .padding(.horizontal, knob / 2)
+                    Capsule()
                         .fill(Color.libraryAccent)
                         .frame(width: step * current, height: 6)
-                        .padding(.leading, knobWidth / 2)
-                    ForEach(0..<count, id: \.self) { tick in
-                        Circle()
-                            .fill(CGFloat(tick) <= current ? Color.white.opacity(0.9) : Color.secondary.opacity(0.6))
-                            .frame(width: 4, height: 4)
-                            .offset(x: knobWidth / 2 + step * CGFloat(tick) - 2)
-                    }
-                    RoundedRectangle(cornerRadius: Corner.small)
+                        .padding(.leading, knob / 2)
+                    Circle()
                         .fill(Color.white.opacity(dragging ? 0.35 : 1))
-                        .frame(width: knobWidth, height: knobHeight)
-                        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: Corner.small))
+                        .frame(width: knob, height: knob)
+                        .glassEffect(.regular.interactive(), in: .circle)
                         .shadow(color: .black.opacity(dragging ? 0 : 0.18), radius: 3, y: 1)
                         .scaleEffect(dragging ? 1.25 : 1)
                         .offset(x: step * current)
@@ -126,7 +125,7 @@ struct IntervalSlider: View {
                                 dragging = true
                                 onEditingChanged(true)
                             }
-                            let raw = Int(((value.location.x - knobWidth / 2) / step).rounded())
+                            let raw = Int(((value.location.x - knob / 2) / step).rounded())
                             let clamped = min(max(raw, 0), count - 1)
                             if clamped != index { index = clamped }
                         }
@@ -138,26 +137,39 @@ struct IntervalSlider: View {
             }
             .frame(height: 30)
 
-            HStack {
-                Text("1秒")
-                Spacer()
-                Text("なし")
+            if let endLabels {
+                HStack {
+                    Text(endLabels.0)
+                    Spacer()
+                    Text(endLabels.1)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .accessibilityHidden(true)
         }
         .sensoryFeedback(.selection, trigger: index)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("切り替えの間隔")
-        .accessibilityValue(SlideshowInterval.label(at: index))
+        .accessibilityLabel(label)
+        .accessibilityValue(valueText(clampedIndex))
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: index = min(index + 1, count - 1)
-            case .decrement: index = max(index - 1, 0)
+            case .increment: index = min(clampedIndex + 1, count - 1)
+            case .decrement: index = max(clampedIndex - 1, 0)
             @unknown default: break
             }
         }
-        .accessibilityIdentifier("interval.slider")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+extension StepSlider {
+    /// Seconds between slides, from 1 second to "no automatic advance".
+    static func interval(index: Binding<Int>, showsEndLabels: Bool = true,
+                         onEditingChanged: @escaping (Bool) -> Void = { _ in }) -> StepSlider {
+        StepSlider(index: index, count: SlideshowInterval.options.count, label: "切り替えの間隔",
+                   valueText: SlideshowInterval.label(at:),
+                   endLabels: showsEndLabels ? ("1秒", "なし") : nil,
+                   identifier: "interval.slider", onEditingChanged: onEditingChanged)
     }
 }
