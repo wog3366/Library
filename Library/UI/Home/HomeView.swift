@@ -188,6 +188,9 @@ struct HomeView: View {
     }
 
     private func reorderBegan(_ id: UUID) {
+        #if DEBUG
+        GridDebugLog.note("begin")
+        #endif
         draggingFolderID = id
         dragOrder = displayedFolders.map(\.id)
     }
@@ -198,6 +201,9 @@ struct HomeView: View {
               let place = tileFrames.place(at: point), order.indices.contains(place), place != from else { return }
         order.remove(at: from)
         order.insert(id, at: place)
+        #if DEBUG
+        GridDebugLog.note("mv\(place)")
+        #endif
         withAnimation(.smooth(duration: 0.25)) { dragOrder = order }
     }
 
@@ -205,7 +211,11 @@ struct HomeView: View {
     private func reorderEnded() {
         guard draggingFolderID != nil else { return }
         draggingFolderID = nil
-        if let order = dragOrder, order != sortedFolders.map(\.id) {
+        let changed = dragOrder.map { $0 != sortedFolders.map(\.id) } ?? false
+        #if DEBUG
+        GridDebugLog.note(changed ? "save" : "same")
+        #endif
+        if changed, let order = dragOrder {
             library.setFolderOrder(order)
             folderSortRaw = FolderSort.custom.rawValue
         }

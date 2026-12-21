@@ -385,7 +385,7 @@ final class ScreenshotTests: XCTestCase {
             if to == 2 { snap("light-23-custom-drag", settle: 0) }
             XCTAssertEqual(waitFor("photo.\(to)").value as? String, moving,
                            "a long-press drag moves the photo from \(from) to \(to) "
-                               + "(menu still open: \(app.buttons["共有"].exists))")
+                               + "(menu still open: \(app.buttons["共有"].exists); events: \(element("debug.grid").label))")
         }
     }
 
@@ -530,25 +530,35 @@ final class ScreenshotTests: XCTestCase {
     }
 
     /// Folders move with a long-press drag on the home screen: after a short press, and from the
-    /// menu that a longer press opens. The folder order then is "カスタム".
+    /// menu that a longer press opens, each also after the other. The folder order then is "カスタム".
     @MainActor
     func testFolderDrag() {
         launch(dark: false)
+        // Every drag is checked, so that a failure shows which ways of dragging work.
+        continueAfterFailure = true
         // "新しい追加順": 未分類, 旅行, 猫, 空, …
         let places = ["旅行", "猫", "空"].map { waitFor("folder.\($0)", timeout: 20).frame }
-        waitFor("folder.旅行").press(forDuration: 0.4, thenDragTo: waitFor("folder.空"),
-                                     withVelocity: .slow, thenHoldForDuration: 1.0)
-        Thread.sleep(forTimeInterval: 1.5)
-        snap("light-35-folder-drag", settle: 0)
-        XCTAssertEqual(waitFor("folder.旅行").frame.midX, places[2].midX, accuracy: 2, "旅行 takes the place of 空")
-        XCTAssertEqual(waitFor("folder.猫").frame.midX, places[0].midX, accuracy: 2, "猫 moves up")
-
-        // A longer press opens the menu first; moving then drags the folder back.
-        waitFor("folder.旅行").press(forDuration: 2.0, thenDragTo: waitFor("folder.猫"),
-                                     withVelocity: .slow, thenHoldForDuration: 1.0)
-        Thread.sleep(forTimeInterval: 1.5)
-        XCTAssertEqual(waitFor("folder.旅行").frame.midX, places[0].midX, accuracy: 2,
-                       "旅行 goes back (menu still open: \(app.buttons["名前を変更"].exists))")
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        // A short press moves 旅行 onto the place of 空, the menu's longer press brings it back, and
+        // both once more.
+        for (step, (place, hold)) in [(2, 0.4), (0, 2.0), (2, 0.4), (0, 2.0)].enumerated() {
+            let target = places[place]
+            waitFor("folder.旅行").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                .press(forDuration: hold, thenDragTo: origin.withOffset(CGVector(dx: target.midX, dy: target.midY)),
+                       withVelocity: .slow, thenHoldForDuration: 1.0)
+            Thread.sleep(forTimeInterval: 1.5)
+            if step == 0 { snap("light-35-folder-drag", settle: 0) }
+            let menuOpen = app.buttons["名前を変更"].exists
+            XCTAssertEqual(waitFor("folder.旅行").frame.midX, target.midX, accuracy: 2,
+                           "drag \(step + 1) (press \(hold) s) puts 旅行 in place \(place + 2) "
+                               + "(menu still open: \(menuOpen); events: \(element("debug.grid").label))")
+            if menuOpen {
+                // Closes the menu, so that the next drag starts as usual.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+        XCTAssertEqual(waitFor("folder.猫").frame.midX, places[1].midX, accuracy: 2, "猫 is back in its place")
 
         waitFor("home.settings").tap()
         let sort = reveal("settings.folderSort", label: "フォルダの並び順")

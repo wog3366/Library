@@ -9,6 +9,47 @@ struct GridItemHit {
     let image: UIImage?
 }
 
+#if DEBUG
+/// What the grid interactions did lately (milliseconds after the last touch down), read by the UI
+/// tests (`debug.grid`) when a drag does not do what they expect.
+@MainActor
+enum GridDebugLog {
+    private static var events: [(event: String, ms: Int)] = []
+    private static var touchDown: TimeInterval = 0
+
+    static func note(_ event: String, touchDown isTouchDown: Bool = false) {
+        guard DebugSeeder.isRequested else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if isTouchDown { touchDown = now }
+        guard events.last?.event != event else { return }
+        events.append((event, Int((now - touchDown) * 1000)))
+        if events.count > 80 { events.removeFirst(events.count - 80) }
+    }
+
+    static var text: String {
+        events.isEmpty ? "no events" : events.map { "\($0.event)@\($0.ms)" }.joined(separator: " ")
+    }
+}
+
+/// A tiny element whose label is the log above, read when a test asks for it.
+final class GridDebugView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isAccessibilityElement = true
+        accessibilityIdentifier = "debug.grid"
+    }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
+
+    override var accessibilityLabel: String? {
+        get { GridDebugLog.text }
+        set {}
+    }
+}
+#endif
+
 /// One choice of a grid's long-press menu.
 struct GridMenuItem {
     let title: String
@@ -51,6 +92,12 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         let view = FinderView()
         view.isUserInteractionEnabled = false
         view.accessibilityElementsHidden = true
+        #if DEBUG
+        if DebugSeeder.isRequested {
+            view.accessibilityElementsHidden = false
+            view.addSubview(GridDebugView(frame: CGRect(x: 0, y: 0, width: 2, height: 2)))
+        }
+        #endif
         context.coordinator.parent = self
         view.coordinator = context.coordinator
         return view
@@ -130,12 +177,14 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             scrollView.addGestureRecognizer(pressRecognizer)
             self.scrollView = scrollView
             updateEnabled()
+            note("attach")
         }
 
         func detach() {
             stopAutoScroll()
             endQuickDrag(animated: false)
             if let scrollView {
+                note("detach")
                 if menuAttached { scrollView.removeInteraction(menuInteraction) }
                 scrollView.removeInteraction(dragInteraction)
                 scrollView.removeInteraction(dropInteraction)
@@ -165,6 +214,12 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             }
         }
 
+        private func note(_ event: @autoclosure () -> String, touchDown: Bool = false) {
+            #if DEBUG
+            GridDebugLog.note(event(), touchDown: touchDown)
+            #endif
+        }
+
         private func windowPoint(_ location: CGPoint) -> CGPoint? {
             scrollView?.convert(location, to: nil)
         }
@@ -187,7 +242,11 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                     configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
             guard let parent, parent.menuEnabled, let point = windowPoint(location),
-                  let hit = parent.itemAt(point) else { return nil }
+                  let hit = parent.itemAt(point) else {
+                note("cfg(none)")
+                return nil
+            }
+            note("cfg")
             let items = parent.menuItems(hit.id)
             guard !items.isEmpty else { return nil }
             menuHit = hit
@@ -226,6 +285,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                     willDisplayMenuFor configuration: UIContextMenuConfiguration,
                                     animator: (any UIContextMenuInteractionAnimating)?) {
+            note("menu")
             menuIsOpen = true
             parent?.onMenuItemChange(menuHit?.id)
             // Held still long enough for the menu: from here a system drag takes over if the finger moves.
@@ -238,6 +298,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                     willEndFor configuration: UIContextMenuConfiguration,
                                     animator: (any UIContextMenuInteractionAnimating)?) {
+            note("menuEnd")
             let finish = { [weak self] in
                 guard let self else { return }
                 menuIsOpen = false
@@ -257,12 +318,17 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         // MARK: - Drag
 
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
-            guard let parent, parent.reorderEnabled, let scrollView, quickHit == nil else { return [] }
+            guard let parent, parent.reorderEnabled, let scrollView, quickHit == nil else {
+                note("items(off)")
+                return []
+            }
             // From an open menu, the item is the one the menu is for.
             let opened = menuIsOpen ? menuHit : nil
             guard let hit = opened ?? windowPoint(session.location(in: scrollView)).flatMap(parent.itemAt) else {
+                note("items(none)")
                 return []
             }
+            note(menuIsOpen ? "items(menu)" : "items")
             draggedHit = hit
             let item = UIDragItem(itemProvider: NSItemProvider())
             item.localObject = hit.id
@@ -274,6 +340,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         func dragInteraction(_ interaction: UIDragInteraction, willAnimateLiftWith animator: any UIDragAnimating,
                              session: any UIDragSession) {
             animator.addCompletion { [weak self] position in
+                self?.note(position == .start ? "liftBack" : "lifted")
                 guard position == .start, let self, !self.systemDragStarted else { return }
                 self.draggedHit = nil
             }
@@ -282,6 +349,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         /// Only once the item really follows the finger does rearranging begin; a lift given up
         /// before then never reports an end.
         func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: any UIDragSession) {
+            note(draggedHit == nil ? "sys(none)" : "sys")
             guard let hit = draggedHit else { return }
             systemDragStarted = true
             parent?.onReorderBegin(hit.id)
@@ -310,6 +378,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
 
         func dragInteraction(_ interaction: UIDragInteraction, session: any UIDragSession,
                              didEndWith operation: UIDropOperation) {
+            note("sysEnd")
             stopAutoScroll()
             draggedHit = nil
             menuHit = nil
@@ -336,6 +405,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             guard let scrollView, let id = draggedHit?.id, let point = windowPoint(session.location(in: scrollView)) else {
                 return UIDropProposal(operation: .cancel)
             }
+            note("over")
             dropLocation = point
             parent?.onReorderMove(id, point)
             startAutoScroll()
@@ -363,9 +433,14 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard gestureRecognizer === pressRecognizer else { return true }
-            guard let parent, parent.reorderEnabled, !menuIsOpen, !systemDragStarted, quickHit == nil else { return false }
+            let lag = Int((ProcessInfo.processInfo.systemUptime - touch.timestamp) * 1000)
+            guard let parent, parent.reorderEnabled, !menuIsOpen, !systemDragStarted, quickHit == nil else {
+                note("rx(off, lag \(lag))", touchDown: true)
+                return false
+            }
             // The item under the finger when it touched down, in case it drifts onto the next one.
             pressHit = parent.itemAt(touch.location(in: nil))
+            note("rx(\(pressHit == nil ? "none" : "hit"), lag \(lag))", touchDown: true)
             return pressHit != nil
         }
 
@@ -388,17 +463,23 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             let point = recognizer.location(in: nil)
             switch recognizer.state {
             case .began:
+                note("began")
                 pressStart = point
             case .changed:
                 if quickHit == nil {
                     // A system lift that has not turned into a drag yet gives way (beginQuickDrag cancels it).
-                    guard !menuIsOpen, !systemDragStarted, let hit = pressHit,
-                          hypot(point.x - pressStart.x, point.y - pressStart.y) >= 6 else { return }
+                    guard !menuIsOpen, !systemDragStarted, let hit = pressHit else {
+                        note(menuIsOpen ? "chg(menu)" : systemDragStarted ? "chg(sys)" : "chg(none)")
+                        return
+                    }
+                    guard hypot(point.x - pressStart.x, point.y - pressStart.y) >= 6 else { return }
+                    note("quick")
                     draggedHit = nil
                     beginQuickDrag(hit, at: point)
                 }
                 moveQuickDrag(to: point)
             default:
+                note("end(\(recognizer.state.rawValue))")
                 pressHit = nil
                 endQuickDrag(animated: true)
             }
@@ -451,6 +532,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         /// Puts the item down in its new place; the order shown is then saved.
         private func endQuickDrag(animated: Bool) {
             guard let hit = quickHit, let lifted = liftedView else { return }
+            note("put")
             stopAutoScroll()
             quickHit = nil
             liftedView = nil
