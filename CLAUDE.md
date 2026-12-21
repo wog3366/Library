@@ -26,11 +26,13 @@
 - グリッドのピンチ：ScrollView に付けた SwiftUI のジェスチャー（MagnifyGesture・UIGestureRecognizerRepresentable）は効かなかった。`ScrollViewPinch` で UIScrollView に UIPinchGestureRecognizer を直接付け、同時認識はスクロールの pan だけに限る（写真のタップと同時に認識すると、ピンチで写真が開く）。
 - XCUITest の `pinch`：縮める方向（scale < 1）を画面全体の要素に対して行うと指がバーに乗って効かない。写真のセル（例 `photo.4`）に対して行う。
 - XCUITest は操作のたびに待つので、「開始から 2 秒」のような短い表示は、タップの直後にすぐ確かめる。
-- 確認ダイアログ（confirmationDialog）は iOS 26 で吹き出しになり、修飾子を付けたビューを指す。画面全体に付けると尾の位置がおかしくなる（利用者が指摘）。押したボタン・メニューを開いたセルに付ける。
+- 確認ダイアログ（confirmationDialog）は iOS 26 で吹き出しになり、修飾子を付けたビューを指す。画面全体に付けると尾の位置がおかしくなる（利用者が指摘）。押したボタン・メニューを開いたセルに付ける。吹き出しには「キャンセル」がなく、外側を押すと閉じる（XCUITest では `PopoverDismissRegion` を押す）。
+- XCUITest：シートの子ページで `navigationBars.buttons.element(boundBy: 0)` を押すと、シートの後ろのホームのバーのボタンに当たる。戻るは `buttons["BackButton"]`。
+- UIDragInteraction は持ち上げ（lift）の途中で取り消されると、`itemsForBeginning` は呼ばれても `didEndWith` が来ない。並べ替えは `sessionWillBegin` で始める（`GridInteractions`。持ち上げで始めていた時、ホームのフォルダが半透明のまま残った）。
 - `ScrollPosition.scrollTo(id:anchor: .center)` で一覧の端の写真を中央へ送ると、上に空白が残ることがあった（触ると消える）。`FolderPhotosModel.revealAnchor` で、端に近い時は `scrollTo(edge:)` を使う。直した後、閉じる前後で一覧の位置が同じことを UI テストで確かめている。
 - XCUITest：Form（List）の画面外の行はまだ存在しない。設定の Form は `swipeUp()` では動かなかったので、左の余白を `press(forDuration:thenDragTo:)` でなぞって送ってから探す（`reveal`）。トグルは行の中央を押すとラベルに当たるので、右端（スイッチ）を押す（`flip`）。
 - 並び順「カスタム」は `Photo.sortIndex`、「ランダム」は `Photo.shuffleIndex`（どちらも既定値 0、小さいほど前。shuffleIndex は 1.0.4 で追加）。古いデータが開けることは `MigrationTests` で確かめている。新しく入った写真・移動してきた写真はどちらでも先頭に置く（`LibraryStore.lowest(_:in:)`）。ランダムは選ぶたびに `setPhotoSort` が並べ直す。カスタムに切り替えた時は、それまでの並び順を `setPhotoSort` が sortIndex に写す（利用者の希望：直前の並びのまま手で直せる）。並び順のメニューは Picker ではなく Toggle にしている（チェック済みの「ランダム」をもう一度選んでも並べ直すため）。
-- 写真の長押しメニューと並び替え：SwiftUI の `.contextMenu` と `.onDrag` を同じセルに付けると、長押しのまま動かしてもメニューからドラッグに移らなかった（XCUITest）。`ScrollViewPhotoInteractions` でグリッドの UIScrollView に UIContextMenuInteraction・UIDragInteraction・UIDropInteraction を付けると、写真アプリと同じく移れた。メニューの操作はメニューが閉じてから行う（シートや確認ダイアログを出すため）。
+- 写真の長押しメニューと並び替え：SwiftUI の `.contextMenu` と `.onDrag` を同じセルに付けると、長押しのまま動かしてもメニューからドラッグに移らなかった（XCUITest）。`ScrollViewGridInteractions`（`UI/Components/GridInteractions.swift`。ホームのフォルダにも使う）でグリッドの UIScrollView に UIContextMenuInteraction・UIDragInteraction・UIDropInteraction を付けると、写真アプリと同じく移れた。メニューの操作はメニューが閉じてから行う（シートや確認ダイアログを出すため）。
 
 ## リリース
 - `git tag v1.2.3 && git push origin v1.2.3`（または Actions の Release を手動実行）。release.yml が IPA を作り GitHub Release に置き、`source.json` の versions 先頭に追加して main に push する。
@@ -52,5 +54,16 @@
 - 写真の読み込み（PHPicker）は `selection = .ordered` にすると、なぞって複数選ぶ操作が効かなくなる（Apple の資料）。既定のままにする。
 - 一覧から詳細を開く・閉じる動きは `HeroTransitionView`（UIViewPropertyAnimator。Core Animation が主スレッドの外で描く）。SwiftUI の withAnimation で frame を動かすと、開く時の重い処理（ページャーやバーの作成）でコマが落ちた。
 - 削除：一覧は「消えただけ」の時（`FolderPhotosModel.removedIndexes`）だけ withAnimation で更新し、セルの transition で縮んで消える。詳細のページャーは performBatchUpdates の deleteItems（`PagerLayout` が縮めて消す）。
-- 並び順「カスタム」の長押し：UIKit のメニューとドラッグは、指が少し動くと長押しを取り消す。`ScrollViewPhotoInteractions` に UILongPressGestureRecognizer（0.3 秒・14pt まで許す）を足し、押してから動いたらメニューとドラッグの interaction を付け直して取り消し、自前で写真を浮かせて動かす。0.3 秒より長く動かさずにいればメニューが出て、そこからは UIKit のドラッグになる。
+- 並び順「カスタム」の長押し：UIKit のメニューとドラッグは、指が少し動くと長押しを取り消す。`ScrollViewGridInteractions` に UILongPressGestureRecognizer（0.3 秒・14pt まで許す）を足し、押してから動いたらメニューとドラッグの interaction を付け直して取り消し、自前で写真を浮かせて動かす。0.3 秒より長く動かさずにいればメニューが出て、そこからは UIKit のドラッグになる。
 - スライドショー（1.0.4 で作り直し）：写真は `SlideshowPager`（UIKit。3 枚のページを Core Animation で動かす）。SwiftUI の DragGesture と withAnimation では、動いている途中の写真を指で止められず、短い間隔で続けたスワイプがうまく効かなかった（利用者の報告）。指が触れた瞬間に時計を止め、切り替えのフェード中なら多く見えている方の写真に揃える（1 秒間隔ではほとんどの時間がフェード中で、長押ししても次へ移っていた）。ピンチの拡大中（`isZoomed`）とアプリが前面にない間（`isAppActive`）も時計は止まる。アプリを離れると `RootView` がスライドショーを終える。タップ（0.5 秒未満・1 本指・スワイプなし）でスライダーを出す。スワイプの計算は `SlidePaging`、拡大の計算は `SlideZoom`（どちらも単体テストあり）。
+
+## 1.0.5 で足した事（2026-12-21）
+- フォルダの並び順「カスタム」：`Folder.sortIndex`（小さいほど前。新しいフォルダは先頭）。ホームで長押ししたまま動かすと `setFolderOrder` が並びを保存し、並び順を「カスタム」にする。「カスタム」では未分類も動かせる。設定で「カスタム」に切り替えた時は、それまでの並びを写す。
+- カスタムスライドショーの順番：`SlideshowPreset.sortIndex`（新しいものは最後）。設定の「並べ替え」で List の `onMove` → `movePresets`。どちらの sortIndex もバックアップの manifest に入る（無い古いバックアップは 0）。
+- 保存先フォルダ：設定の値（`SettingsKeys.shareDestination`、フォルダの ID）を、共有から取り込む時に `LibraryStore.shareDestination` が読む。消えたフォルダなら未分類。
+- 共有拡張：`modalPresentationStyle = .overFullScreen` と透明の背景で、ガラスの正方形（`ShareCardView`）だけを出す。Safari のページの共有は `SharePreprocessor.js`（NSExtensionJavaScriptPreprocessingFile）が、画像だけを開いたページの画像を canvas で data URL にして渡す（通信なし）。activation rule は辞書で、画像 100 枚とウェブページ 1 つ。Safari で画像を長押しして共有した時に何が渡されるかは実機で確かめていない（画像の URL だけなら、通信なしでは保存できない）。
+- 言語（設定 › 表示 › 言語）：`Shared/AppLanguage.swift`。本体は自分の defaults の `AppleLanguages` に書き、次の起動から変わる（iOS の設定アプリの「言語」と同じ値）。共有拡張は App Group の `language` ファイルを読み、`AppLanguage.bundle`（その言語の .lproj）で文言を引く。
+- 翻訳：`Shared/Localization/<言語>.lproj/Localizable.strings`（両方のターゲット）と `Library/Localization/<言語>.lproj/InfoPlist.strings`（写真の権限の説明）。キーはコードの日本語そのもの（数は %lld、文字列は %@、補間のある文の % は %%）。SwiftUI の Text・Button などの文字列リテラルは自動で引かれ、それ以外（UIKit・アラートの文・メニュー・列挙の title）は `String(localized:)`、共有拡張と Shared は `bundle: AppLanguage.bundle` を付ける。日本語を足したら 7 言語（en・zh-Hans・zh-Hant・ko・es・fr・de）にも足す。`LocalizationTests` が言語ごとのキーの一致と %lld・%@ の並びを確かめる。未分類は DB の名前ではなく、表示の時に訳す（`FolderSummary`）。
+- テストは日本語で走らせる：単体テストは project.yml のスキームの test の commandLineArguments（`-AppleLanguages (ja)`。テストを載せる本体だけに届く）、UI テストは起動引数 `-AppleLanguages (ja)`。CI のシミュレーターは英語。xcodebuild の `-testLanguage` は UI テストの起動にも効くはずなので使わない（言語の UI テストが英語・ドイツ語で開き直すため）。
+- 詳細表示を開く動きの途中で写真に触ると、`TouchDownObserver`（触れた瞬間に知らせて自分はすぐ失敗する認識器）で開き終える。開く間のページャーは不透明度 0.02（1% 未満だと UIKit が触れたことを下へ通す）。
+

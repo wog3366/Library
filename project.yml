@@ -94,6 +94,11 @@ schemes:
     test:
       config: Debug
       gatherCoverageData: false
+      # The unit tests check Japanese texts, and the simulator is in English. These reach the app
+      # that hosts the unit tests only; UI tests give Library its language themselves.
+      commandLineArguments:
+        "-AppleLanguages (ja)": true
+        "-AppleLocale ja_JP": true
       targets:
         - LibraryTests
         - LibraryUITests

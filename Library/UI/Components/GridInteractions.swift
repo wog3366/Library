@@ -106,6 +106,8 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
         /// A menu choice waits until the menu has gone, so that a sheet or dialog can be presented.
         private var pendingAction: (() -> Void)?
         private var draggedHit: GridItemHit?
+        /// The system drag has begun (the item follows the finger), so the order is being changed.
+        private var systemDragStarted = false
         private var pressHit: GridItemHit?
         private var pressStart: CGPoint = .zero
         /// The item moved by the press above (not by a system drag), and the copy that follows the finger.
@@ -262,10 +264,27 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
                 return []
             }
             draggedHit = hit
-            parent.onReorderBegin(hit.id)
             let item = UIDragItem(itemProvider: NSItemProvider())
             item.localObject = hit.id
             return [item]
+        }
+
+        /// A lift that went back to the start was given up before the item moved (the finger moved on
+        /// too soon, or let go): nothing was rearranged.
+        func dragInteraction(_ interaction: UIDragInteraction, willAnimateLiftWith animator: any UIDragAnimating,
+                             session: any UIDragSession) {
+            animator.addCompletion { [weak self] position in
+                guard position == .start, let self, !self.systemDragStarted else { return }
+                self.draggedHit = nil
+            }
+        }
+
+        /// Only once the item really follows the finger does rearranging begin; a lift given up
+        /// before then never reports an end.
+        func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: any UIDragSession) {
+            guard let hit = draggedHit else { return }
+            systemDragStarted = true
+            parent?.onReorderBegin(hit.id)
         }
 
         func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem,
@@ -295,6 +314,8 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             draggedHit = nil
             menuHit = nil
             dropLocation = nil
+            guard systemDragStarted else { return }
+            systemDragStarted = false
             parent?.onReorderEnd()
         }
 
@@ -342,7 +363,7 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard gestureRecognizer === pressRecognizer else { return true }
-            guard let parent, parent.reorderEnabled, !menuIsOpen, draggedHit == nil, quickHit == nil else { return false }
+            guard let parent, parent.reorderEnabled, !menuIsOpen, !systemDragStarted, quickHit == nil else { return false }
             // The item under the finger when it touched down, in case it drifts onto the next one.
             pressHit = parent.itemAt(touch.location(in: nil))
             return pressHit != nil
@@ -370,8 +391,10 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
                 pressStart = point
             case .changed:
                 if quickHit == nil {
-                    guard !menuIsOpen, draggedHit == nil, let hit = pressHit,
+                    // A system lift that has not turned into a drag yet gives way (beginQuickDrag cancels it).
+                    guard !menuIsOpen, !systemDragStarted, let hit = pressHit,
                           hypot(point.x - pressStart.x, point.y - pressStart.y) >= 6 else { return }
+                    draggedHit = nil
                     beginQuickDrag(hit, at: point)
                 }
                 moveQuickDrag(to: point)
@@ -433,9 +456,11 @@ struct ScrollViewGridInteractions: UIViewRepresentable {
             liftedView = nil
             dropLocation = nil
             let target = parent?.frameOf(hit.id) ?? hit.frame
-            let finish = { [weak self] in
+            // Held here, so that the end is reported even if the grid goes away while the item lands.
+            let parent = parent
+            let finish = {
                 lifted.removeFromSuperview()
-                self?.parent?.onReorderEnd()
+                parent?.onReorderEnd()
             }
             guard animated else {
                 finish()

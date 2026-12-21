@@ -176,7 +176,7 @@
 "%lld枚は保存できませんでした。" = "%lld photos couldn’t be saved.";
 "共有された項目に画像がありませんでした。" = "The shared items contained no images.";
 "保存できませんでした。" = "Couldn’t save.";
-"このページから保存できる画像が見つかりませんでした。画像を長押しして「共有」から保存してください。" = "No savable images were found on this page. Touch and hold an image, then save it with “Share”.";
+"このページから保存できる画像が見つかりませんでした。画像だけを開いたページで共有してください。" = "No savable images were found on this page. Share from a page that shows only the image.";
 "日本語" = "日本語";
 "简体中文" = "简体中文";
 "繁體中文" = "繁體中文";

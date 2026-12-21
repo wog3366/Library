@@ -454,7 +454,8 @@ final class ScreenshotTests: XCTestCase {
         flip("settings.autoZoom")
         XCTAssertTrue(waitFor("zoom.portrait").exists, "zoom settings appear when it is turned on")
         snap("light-24-settings-options")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // The sheet's own back button (the home screen's bar behind the sheet has buttons too).
+        app.navigationBars.buttons["BackButton"].firstMatch.tap()
 
         reveal("settings.appearance", label: "外観モード").tap()
         app.buttons["ダーク"].firstMatch.tap()
@@ -496,7 +497,12 @@ final class ScreenshotTests: XCTestCase {
         // Started again without the tests' own language: Library is in the one it was given.
         app.launchArguments = []
         app.launch()
-        waitFor("folder.Unsortiert", timeout: 20)
+        if !element("folder.Unsortiert").waitForExistence(timeout: 20) {
+            let folders = app.descendants(matching: .any)
+                .matching(NSPredicate(format: "identifier BEGINSWITH 'folder.'")).allElementsBoundByIndex.map(\.identifier)
+            XCTFail("Library did not open in German: \(folders)")
+            return
+        }
         snap("light-39-home-german")
         waitFor("home.settings").tap()
         waitFor("settings.done")
@@ -573,7 +579,10 @@ final class ScreenshotTests: XCTestCase {
         waitFor("settings.preset.ぜんぶ").tap()
         reveal("preset.delete", label: "このスライドショーを削除").tap()
         snap("light-37-preset-delete", settle: 1)
-        app.buttons["キャンセル"].firstMatch.tap()
+        // In iOS 26 the confirmation is a bubble on its button, without a cancel button: tap outside it.
+        let outside = app.otherElements["PopoverDismissRegion"].firstMatch
+        XCTAssertTrue(outside.waitForExistence(timeout: 3), "the confirmation is shown")
+        outside.tap()
         XCTAssertTrue(waitFor("preset.name").exists, "cancelling keeps the slideshow")
     }
 

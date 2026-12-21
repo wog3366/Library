@@ -176,7 +176,7 @@
 "%lld枚は保存できませんでした。" = "%lld photos n’ont pas pu être enregistrées.";
 "共有された項目に画像がありませんでした。" = "Les éléments partagés ne contenaient aucune image.";
 "保存できませんでした。" = "Impossible d’enregistrer.";
-"このページから保存できる画像が見つかりませんでした。画像を長押しして「共有」から保存してください。" = "Aucune image enregistrable n’a été trouvée sur cette page. Maintenez le doigt sur une image, puis enregistrez-la via « Partager ».";
+"このページから保存できる画像が見つかりませんでした。画像だけを開いたページで共有してください。" = "Aucune image enregistrable n’a été trouvée sur cette page. Partagez depuis une page qui n’affiche que l’image.";
 "日本語" = "日本語";
 "简体中文" = "简体中文";
 "繁體中文" = "繁體中文";

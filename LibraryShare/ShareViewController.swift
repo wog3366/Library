@@ -126,7 +126,7 @@ enum ShareSaver {
         case noPicture
 
         var errorDescription: String? {
-            String(localized: "このページから保存できる画像が見つかりませんでした。画像を長押しして「共有」から保存してください。",
+            String(localized: "このページから保存できる画像が見つかりませんでした。画像だけを開いたページで共有してください。",
                    bundle: AppLanguage.bundle)
         }
     }
@@ -143,12 +143,32 @@ enum ShareSaver {
             }
         }
         let results = (item as? NSDictionary)?[NSExtensionJavaScriptPreprocessingResultsKey] as? NSDictionary
-        guard let dataURL = results?["picture"] as? String,
-              let comma = dataURL.firstIndex(of: ","),
-              let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...])) else {
+        guard let dataURL = results?["picture"] as? NSString, let data = decode(dataURL: dataURL) else {
             throw PageError.noPicture
         }
         try SharedInbox.store(data: data)
+    }
+
+    /// The bytes of a base64 data URL ("data:image/png;base64,…"), decoded a piece at a time: a large
+    /// picture is tens of megabytes of text, and a share extension has little memory to hold it twice.
+    static func decode(dataURL: NSString) -> Data? {
+        let comma = dataURL.range(of: ",")
+        guard comma.location != NSNotFound, dataURL.substring(to: comma.location).hasSuffix(";base64") else { return nil }
+        let start = comma.location + 1
+        let piece = 1 << 22 // 4 MB of text; a multiple of 4, so each piece decodes on its own
+        var data = Data()
+        data.reserveCapacity((dataURL.length - start) / 4 * 3)
+        var location = start
+        while location < dataURL.length {
+            let length = min(piece, dataURL.length - location)
+            let decoded: Data? = autoreleasepool {
+                Data(base64Encoded: dataURL.substring(with: NSRange(location: location, length: length)))
+            }
+            guard let decoded else { return nil }
+            data.append(decoded)
+            location += length
+        }
+        return data.isEmpty ? nil : data
     }
 
     static func save(_ provider: NSItemProvider) async throws {

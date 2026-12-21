@@ -1,6 +1,6 @@
 // Runs inside Safari when a page is shared to Library. When the page is a picture opened on its own,
 // it hands over that picture as it is already shown (nothing is downloaded); for other pages it
-// reports that there is no picture, and the picture can be shared by touching and holding it.
+// reports that there is no picture.
 var LibraryPreprocessor = function() {};
 
 LibraryPreprocessor.prototype = {
