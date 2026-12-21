@@ -92,6 +92,8 @@ struct SlideshowOverlay: View {
         .frame(maxWidth: 480)
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
         .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("slideshow.interval")
     }
 
     // MARK: - Gestures

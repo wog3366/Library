@@ -40,10 +40,21 @@ jobs:
       - name: Build for testing
         run: |
           set -o pipefail
+          mkdir -p build
           xcodebuild build-for-testing \
             -project Library.xcodeproj -scheme Library \
             -destination "$DESTINATION" \
-            -derivedDataPath build/DerivedData | xcbeautify
+            -derivedDataPath build/DerivedData | tee build/build.log | xcbeautify
+
+      - name: Show the compiled assets and accent colour
+        if: always()
+        continue-on-error: true
+        run: |
+          APP=build/DerivedData/Build/Products/Debug-iphonesimulator/Library.app
+          plutil -p "$APP/Info.plist" | grep -i -E "accent|icon" || true
+          xcrun assetutil --info "$APP/Assets.car" | grep -E '"(Name|AssetType)"' | sort | uniq -c || true
+          grep -E "^CompileAssetCatalog|/actool " build/build.log | cut -c1-900 | head -6 || true
+          grep -i -E "warning.*(accent|asset)" build/build.log | head -10 || true
 
       - name: Run unit and UI tests
         run: |

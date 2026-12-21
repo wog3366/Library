@@ -74,8 +74,8 @@ final class ScreenshotTests: XCTestCase {
         snap("\(prefix)-03-viewer")
 
         waitFor("viewer.play").tap()
+        snap("\(prefix)-04-slideshow-start", settle: 0)
         let slideshow = waitFor("slideshow.view")
-        snap("\(prefix)-04-slideshow-start", settle: 0.6)
         snap("\(prefix)-05-slideshow", settle: 2.5)
         slideshow.swipeDown(velocity: .fast)
         waitFor("viewer.close")
@@ -93,9 +93,10 @@ final class ScreenshotTests: XCTestCase {
         waitFor("photo.0")
         snap("\(prefix)-09-grid")
 
-        app.scrollViews.firstMatch.pinch(withScale: 0.45, velocity: -1.5)
+        let grid = waitFor("grid.scroll")
+        grid.pinch(withScale: 2.5, velocity: 2)
         snap("\(prefix)-10-grid-pinched")
-        app.scrollViews.firstMatch.pinch(withScale: 2.2, velocity: 1.5)
+        grid.pinch(withScale: 0.4, velocity: -2)
         Thread.sleep(forTimeInterval: 1)
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
@@ -132,7 +133,9 @@ final class ScreenshotTests: XCTestCase {
         waitFor("grid.play").tap()
 
         let slideshow = waitFor("slideshow.view")
-        Thread.sleep(forTimeInterval: 2.5)
+        let interval = element("slideshow.interval")
+        XCTAssertTrue(interval.waitForExistence(timeout: 1.5), "the interval slider shows when the slideshow starts")
+        XCTAssertTrue(interval.waitForNonExistence(withTimeout: 5), "the interval slider hides after 2 seconds")
         let first = slideshow.label
         slideshow.swipeLeft(velocity: .fast)
         waitForChange(of: slideshow, from: first, timeout: 3)
@@ -142,15 +145,21 @@ final class ScreenshotTests: XCTestCase {
                        "swiping right returns to the previous photo")
     }
 
-    /// Pinching changes the number of grid columns.
+    /// Pinching out shows fewer, larger photos; pinching in shows more, smaller ones.
     @MainActor
     func testPinchChangesColumns() {
         launch(dark: false)
         waitFor("folder.旅行", timeout: 20).tap()
-        let first = waitFor("photo.0")
-        let wide = first.frame.width
-        app.scrollViews.firstMatch.pinch(withScale: 0.4, velocity: -1.5)
+        let start = waitFor("photo.0").frame.width
+        let grid = waitFor("grid.scroll")
+
+        grid.pinch(withScale: 2.5, velocity: 2)
         Thread.sleep(forTimeInterval: 1)
-        XCTAssertLessThan(element("photo.0").frame.width, wide * 0.8, "pinching in shows more columns")
+        let larger = waitFor("photo.0").frame.width
+        XCTAssertGreaterThan(larger, start * 1.3, "pinching out shows fewer columns")
+
+        grid.pinch(withScale: 0.4, velocity: -2)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThan(waitFor("photo.0").frame.width, larger * 0.8, "pinching in shows more columns")
     }
 }

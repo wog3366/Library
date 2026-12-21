@@ -67,8 +67,12 @@ struct FolderGridView: View {
                     cell(for: ref)
                 }
             }
+            .background {
+                ScrollViewPinch(onChange: pinchChanged, onEnd: { pinchBaseColumns = nil })
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.gridFrame = $0 }
         }
+        .accessibilityIdentifier("grid.scroll")
         .scrollPosition($position)
         .scrollDisabled(pinchBaseColumns != nil)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportChanged($0) }
@@ -76,9 +80,6 @@ struct FolderGridView: View {
 
     private var decoratedGrid: some View {
         grid
-            .gesture(GridPinchGesture(onChange: pinchChanged, onEnd: { pinchBaseColumns = nil }))
-            .accessibilityAction(named: "列を減らす") { changeColumns(to: max(columns - 1, 1), anchor: viewportCenter) }
-            .accessibilityAction(named: "列を増やす") { changeColumns(to: min(columns + 1, 10), anchor: viewportCenter) }
             .overlay {
                 if model.photos.isEmpty { emptyState }
             }
@@ -146,6 +147,8 @@ struct FolderGridView: View {
             .accessibilityLabel(ref.accessibilityDescription)
             .accessibilityAddTraits(.isButton)
             .accessibilityAddTraits(selecting && isSelected ? .isSelected : [])
+            .accessibilityAction(named: "列を減らす") { applyColumns(max(columns - 1, 1), keeping: ref.id, at: 0.5) }
+            .accessibilityAction(named: "列を増やす") { applyColumns(min(columns + 1, 10), keeping: ref.id, at: 0.5) }
             .accessibilityIdentifier("photo.\(model.index(of: ref.id) ?? -1)")
             .id(ref.id)
     }
@@ -169,15 +172,16 @@ struct FolderGridView: View {
         changeColumns(to: target, anchor: location)
     }
 
-    private var viewportCenter: CGPoint {
-        CGPoint(x: model.viewportFrame.midX, y: model.viewportFrame.midY)
-    }
-
     /// Changes the column count and keeps the photo under the fingers roughly in place.
     private func changeColumns(to target: Int, anchor: CGPoint) {
-        let anchorID = model.photoID(atGlobal: anchor)
         let viewport = model.viewportFrame
         let relativeY = viewport.height > 0 ? min(max((anchor.y - viewport.minY) / viewport.height, 0), 1) : 0.5
+        applyColumns(target, keeping: model.photoID(atGlobal: anchor), at: relativeY)
+    }
+
+    /// Sets the column count; `anchorID` stays at `relativeY` (0 = top, 1 = bottom of the screen).
+    private func applyColumns(_ target: Int, keeping anchorID: UUID?, at relativeY: CGFloat) {
+        guard target != columns else { return }
         withAnimation(.smooth(duration: 0.3)) {
             storedColumns = target
             if let anchorID {
