@@ -8,6 +8,8 @@
 	<array>
 		<string>ja</string>
 	</array>
+	<key>NSAccentColorName</key>
+	<string>AccentColor</string>
 	<key>CFBundleDisplayName</key>
 	<string>Library</string>
 	<key>CFBundleExecutable</key>

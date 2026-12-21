@@ -32,28 +32,28 @@ final class ImagePipeline: @unchecked Sendable {
         thumbnailBuckets.first { $0 >= side } ?? thumbnailBuckets[thumbnailBuckets.count - 1]
     }
 
-    private static func thumbnailKey(_ ref: PhotoRef, _ bucket: Int) -> NSString {
-        "\(ref.cacheKey)-t\(bucket)" as NSString
+    private static func thumbnailKey(_ ref: PhotoRef, _ bucket: Int) -> String {
+        "\(ref.cacheKey)-t\(bucket)"
     }
 
-    private static func largeKey(_ ref: PhotoRef, _ maxPixel: Int) -> NSString {
-        "\(ref.cacheKey)-l\(maxPixel)" as NSString
+    private static func largeKey(_ ref: PhotoRef, _ maxPixel: Int) -> String {
+        "\(ref.cacheKey)-l\(maxPixel)"
     }
 
     // MARK: - Memory lookups (synchronous)
 
     func cachedThumbnail(for ref: PhotoRef, pixelSide: Int) -> UIImage? {
-        thumbnails.object(forKey: Self.thumbnailKey(ref, Self.bucket(forPixelSide: pixelSide)))
+        thumbnails.object(forKey: Self.thumbnailKey(ref, Self.bucket(forPixelSide: pixelSide)) as NSString)
     }
 
     /// The sharpest image of this photo already in memory, for an instant first frame.
     func bestCachedImage(for ref: PhotoRef) -> UIImage? {
         if let maxPixel = largestDecoded.withLock({ $0[ref.cacheKey] }),
-           let image = large.object(forKey: Self.largeKey(ref, maxPixel)) {
+           let image = large.object(forKey: Self.largeKey(ref, maxPixel) as NSString) {
             return image
         }
         for bucket in Self.thumbnailBuckets.reversed() {
-            if let image = thumbnails.object(forKey: Self.thumbnailKey(ref, bucket)) { return image }
+            if let image = thumbnails.object(forKey: Self.thumbnailKey(ref, bucket) as NSString) { return image }
         }
         return nil
     }
@@ -64,11 +64,11 @@ final class ImagePipeline: @unchecked Sendable {
     func thumbnail(for ref: PhotoRef, pixelSide: Int) async -> UIImage? {
         let bucket = Self.bucket(forPixelSide: pixelSide)
         let key = Self.thumbnailKey(ref, bucket)
-        if let image = thumbnails.object(forKey: key) { return image }
+        if let image = thumbnails.object(forKey: key as NSString) { return image }
         return await run(on: thumbnailQueue) { [self] in
-            if let image = thumbnails.object(forKey: key) { return image }
+            if let image = thumbnails.object(forKey: key as NSString) { return image }
             guard let image = loadThumbnail(ref, bucket: bucket) else { return nil }
-            thumbnails.setObject(image, forKey: key, cost: image.memoryCost)
+            thumbnails.setObject(image, forKey: key as NSString, cost: image.memoryCost)
             return image
         }
     }
@@ -76,12 +76,12 @@ final class ImagePipeline: @unchecked Sendable {
     /// A full-screen image whose long side is at most `maxPixel`.
     func displayImage(for ref: PhotoRef, maxPixel: Int) async -> UIImage? {
         let key = Self.largeKey(ref, maxPixel)
-        if let image = large.object(forKey: key) { return image }
+        if let image = large.object(forKey: key as NSString) { return image }
         return await run(on: largeQueue) { [self] in
-            if let image = large.object(forKey: key) { return image }
+            if let image = large.object(forKey: key as NSString) { return image }
             guard let cgImage = Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
             let image = UIImage(cgImage: cgImage)
-            large.setObject(image, forKey: key, cost: image.memoryCost)
+            large.setObject(image, forKey: key as NSString, cost: image.memoryCost)
             largestDecoded.withLock { table in
                 if (table[ref.cacheKey] ?? 0) < maxPixel { table[ref.cacheKey] = maxPixel }
             }

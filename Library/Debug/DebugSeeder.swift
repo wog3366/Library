@@ -1,5 +1,6 @@
 #if DEBUG
 import ImageIO
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
@@ -8,6 +9,11 @@ import UniformTypeIdentifiers
 enum DebugSeeder {
     static var isRequested: Bool {
         ProcessInfo.processInfo.arguments.contains("-uiTestSeed")
+    }
+
+    /// `-uiTestDark` shows the app in dark appearance for screenshots.
+    static var forcedColorScheme: ColorScheme? {
+        ProcessInfo.processInfo.arguments.contains("-uiTestDark") ? .dark : nil
     }
 
     /// Erases the library and settings so every test run starts from the same state.

@@ -41,11 +41,14 @@ struct FolderGridView: View {
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.gridFrame = $0 }
         }
         .scrollPosition($position)
+        .scrollDisabled(pinchBaseColumns != nil)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             model.viewportFrame = frame
             if abs(frame.width - viewportWidth) > 0.5 { viewportWidth = frame.width }
         }
-        .simultaneousGesture(pinchGesture)
+        .gesture(GridPinchGesture(onChange: pinchChanged, onEnd: { pinchBaseColumns = nil }))
+        .accessibilityAction(named: "列を減らす") { changeColumns(to: max(columns - 1, 1), anchor: viewportCenter) }
+        .accessibilityAction(named: "列を増やす") { changeColumns(to: min(columns + 1, 10), anchor: viewportCenter) }
         .overlay {
             if model.photos.isEmpty { emptyState }
         }
@@ -126,18 +129,17 @@ struct FolderGridView: View {
 
     // MARK: - Pinch
 
-    private var pinchGesture: some Gesture {
-        MagnifyGesture(minimumScaleDelta: 0.02)
-            .onChanged { value in
-                if pinchBaseColumns == nil { pinchBaseColumns = columns }
-                let base = Double(pinchBaseColumns ?? columns)
-                let target = min(max(Int((base / Double(max(value.magnification, 0.05))).rounded()), 1), 10)
-                guard target != columns else { return }
-                let anchor = CGPoint(x: model.viewportFrame.minX + value.startLocation.x,
-                                     y: model.viewportFrame.minY + value.startLocation.y)
-                changeColumns(to: target, anchor: anchor)
-            }
-            .onEnded { _ in pinchBaseColumns = nil }
+    /// Pinching in shows more columns, pinching out fewer (1...10); scrolling pauses meanwhile.
+    private func pinchChanged(scale: CGFloat, location: CGPoint) {
+        if pinchBaseColumns == nil { pinchBaseColumns = columns }
+        let base = Double(pinchBaseColumns ?? columns)
+        let target = min(max(Int((base / Double(max(scale, 0.05))).rounded()), 1), 10)
+        guard target != columns else { return }
+        changeColumns(to: target, anchor: location)
+    }
+
+    private var viewportCenter: CGPoint {
+        CGPoint(x: model.viewportFrame.midX, y: model.viewportFrame.midY)
     }
 
     /// Changes the column count and keeps the photo under the fingers roughly in place.

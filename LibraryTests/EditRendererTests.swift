@@ -84,7 +84,9 @@ final class EditRendererTests: XCTestCase {
 
     func testFullRenderWritesHEIC() throws {
         let pattern = try makePattern()
-        let large = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 64, height: 48)).image { context in
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let large = try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 64, height: 48), format: format).image { context in
             context.cgContext.interpolationQuality = .none
             context.cgContext.draw(pattern, in: CGRect(x: 0, y: 0, width: 64, height: 48))
         }.pngData())

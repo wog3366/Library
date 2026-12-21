@@ -182,16 +182,14 @@ struct SlideshowOverlay: View {
         }
     }
 
+    /// Cross-fades to the next photo. Swipes stay possible during the fade.
     private func autoAdvance() {
         guard !reduceMotion else {
             session.moveForward()
             return
         }
-        session.isTransitioning = true
-        withAnimation(.easeInOut(duration: 0.8), completionCriteria: .logicallyComplete) {
+        withAnimation(.easeInOut(duration: 0.8)) {
             session.moveForward()
-        } completion: {
-            session.isTransitioning = false
         }
     }
 
@@ -206,7 +204,7 @@ struct SlideshowOverlay: View {
         let clock = ContinuousClock()
         var last = clock.now
         while !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(50))
+            try? await Task.sleep(for: .milliseconds(100))
             let now = clock.now
             let delta = (now - last) / .seconds(1)
             last = now

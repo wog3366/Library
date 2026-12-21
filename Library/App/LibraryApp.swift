@@ -27,6 +27,9 @@ struct LibraryApp: App {
                 RootView()
                     .environment(library)
                     .environment(app)
+                    #if DEBUG
+                    .preferredColorScheme(DebugSeeder.forcedColorScheme)
+                    #endif
             } else {
                 StartupErrorView(message: startupError ?? "")
             }

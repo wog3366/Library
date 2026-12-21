@@ -10,10 +10,9 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
-    private func launch(_ appearance: XCUIDevice.Appearance, arguments: [String] = []) {
-        XCUIDevice.shared.appearance = appearance
+    private func launch(dark: Bool, arguments: [String] = []) {
         app = XCUIApplication()
-        app.launchArguments = ["-uiTestSeed"] + arguments
+        app.launchArguments = ["-uiTestSeed"] + (dark ? ["-uiTestDark"] : []) + arguments
         app.launch()
     }
 
@@ -23,11 +22,20 @@ final class ScreenshotTests: XCTestCase {
     }
 
     @MainActor
+    @discardableResult
     private func waitFor(_ identifier: String, timeout: TimeInterval = 10,
                          file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let target = element(identifier)
         XCTAssertTrue(target.waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
         return target
+    }
+
+    @MainActor
+    private func waitForChange(of target: XCUIElement, from label: String, timeout: TimeInterval,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let changed = expectation(for: NSPredicate(format: "label != %@", label), evaluatedWith: target)
+        let result = XCTWaiter().wait(for: [changed], timeout: timeout)
+        XCTAssertEqual(result, .completed, "the photo did not change", file: file, line: line)
     }
 
     @MainActor
@@ -41,17 +49,17 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     func testLightAppearanceTour() {
-        tour(.light, prefix: "light")
+        tour(dark: false, prefix: "light")
     }
 
     @MainActor
     func testDarkAppearanceTour() {
-        tour(.dark, prefix: "dark")
+        tour(dark: true, prefix: "dark")
     }
 
     @MainActor
-    private func tour(_ appearance: XCUIDevice.Appearance, prefix: String) {
-        launch(appearance)
+    private func tour(dark: Bool, prefix: String) {
+        launch(dark: dark)
         let travel = waitFor("folder.旅行", timeout: 20)
         snap("\(prefix)-01-home", settle: 2)
 
@@ -61,36 +69,33 @@ final class ScreenshotTests: XCTestCase {
         done.tap()
 
         travel.tap()
-        let firstPhoto = waitFor("photo.0")
-        snap("\(prefix)-03-grid")
-
-        app.scrollViews.firstMatch.pinch(withScale: 0.45, velocity: -1.5)
-        snap("\(prefix)-04-grid-pinched")
-        app.scrollViews.firstMatch.pinch(withScale: 2.2, velocity: 1.5)
-        Thread.sleep(forTimeInterval: 1)
-
-        firstPhoto.tap()
+        waitFor("photo.0").tap()
         waitFor("viewer.close")
-        snap("\(prefix)-05-viewer")
+        snap("\(prefix)-03-viewer")
 
         waitFor("viewer.play").tap()
         let slideshow = waitFor("slideshow.view")
-        snap("\(prefix)-06-slideshow-start", settle: 0.6)
-        snap("\(prefix)-07-slideshow", settle: 2.5)
+        snap("\(prefix)-04-slideshow-start", settle: 0.6)
+        snap("\(prefix)-05-slideshow", settle: 2.5)
         slideshow.swipeDown(velocity: .fast)
         waitFor("viewer.close")
         XCTAssertFalse(element("slideshow.view").exists, "swiping down ends the slideshow")
-        snap("\(prefix)-08-after-slideshow")
+        snap("\(prefix)-06-after-slideshow")
 
         waitFor("viewer.edit").tap()
         waitFor("editor.done")
-        snap("\(prefix)-09-editor", settle: 1.5)
+        snap("\(prefix)-07-editor", settle: 1.5)
         app.buttons["切り取り"].firstMatch.tap()
-        snap("\(prefix)-10-editor-crop")
+        snap("\(prefix)-08-editor-crop")
         waitFor("editor.cancel").tap()
 
         waitFor("viewer.close").tap()
-        XCTAssertTrue(firstPhoto.waitForExistence(timeout: 5))
+        waitFor("photo.0")
+        snap("\(prefix)-09-grid")
+
+        app.scrollViews.firstMatch.pinch(withScale: 0.45, velocity: -1.5)
+        snap("\(prefix)-10-grid-pinched")
+        app.scrollViews.firstMatch.pinch(withScale: 2.2, velocity: 1.5)
         Thread.sleep(forTimeInterval: 1)
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
@@ -105,23 +110,47 @@ final class ScreenshotTests: XCTestCase {
     /// Automatic advance, swiping and the return to the viewer, with a 1-second interval.
     @MainActor
     func testSlideshowAdvancesAndReturnsToViewer() {
-        launch(.light, arguments: ["-slideshowInterval", "0"])
+        launch(dark: false, arguments: ["-slideshowInterval", "0"])
         waitFor("folder.猫", timeout: 20).tap()
         waitFor("photo.0")
         waitFor("grid.play").tap()
 
         let slideshow = waitFor("slideshow.view")
-        let firstLabel = slideshow.label
-        let advanced = NSPredicate(format: "label != %@", firstLabel)
-        expectation(for: advanced, evaluatedWith: slideshow)
-        waitForExpectations(timeout: 6)
-
-        let beforeSwipe = slideshow.label
-        slideshow.swipeLeft(velocity: .fast)
-        XCTAssertNotEqual(slideshow.label, beforeSwipe, "swiping left shows another photo")
+        waitForChange(of: slideshow, from: slideshow.label, timeout: 6)
 
         slideshow.swipeDown(velocity: .fast)
         waitFor("viewer.close")
         XCTAssertFalse(element("slideshow.view").exists)
+    }
+
+    /// Swiping moves between photos (automatic advance off, so only the swipe can change it).
+    @MainActor
+    func testSlideshowSwipes() {
+        launch(dark: false, arguments: ["-slideshowInterval", "10"])
+        waitFor("folder.猫", timeout: 20).tap()
+        waitFor("photo.0")
+        waitFor("grid.play").tap()
+
+        let slideshow = waitFor("slideshow.view")
+        Thread.sleep(forTimeInterval: 2.5)
+        let first = slideshow.label
+        slideshow.swipeLeft(velocity: .fast)
+        waitForChange(of: slideshow, from: first, timeout: 3)
+        slideshow.swipeRight(velocity: .fast)
+        let back = NSPredicate(format: "label == %@", first)
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: back, evaluatedWith: slideshow)], timeout: 3), .completed,
+                       "swiping right returns to the previous photo")
+    }
+
+    /// Pinching changes the number of grid columns.
+    @MainActor
+    func testPinchChangesColumns() {
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        let first = waitFor("photo.0")
+        let wide = first.frame.width
+        app.scrollViews.firstMatch.pinch(withScale: 0.4, velocity: -1.5)
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertLessThan(element("photo.0").frame.width, wide * 0.8, "pinching in shows more columns")
     }
 }
