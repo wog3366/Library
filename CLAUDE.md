@@ -29,9 +29,10 @@
 - 確認ダイアログ（confirmationDialog）は iOS 26 で吹き出しになり、修飾子を付けたビューを指す。画面全体に付けると尾の位置がおかしくなる（利用者が指摘）。押したボタン・メニューを開いたセルに付ける。吹き出しには「キャンセル」がなく、外側を押すと閉じる（XCUITest では `PopoverDismissRegion` を押す）。
 - XCUITest：シートの子ページで `navigationBars.buttons.element(boundBy: 0)` を押すと、シートの後ろのホームのバーのボタンに当たる。戻るは `buttons["BackButton"]`。
 - UIDragInteraction は持ち上げ（lift）の途中で取り消されると、`itemsForBeginning` は呼ばれても `didEndWith` が来ない。並べ替えは `sessionWillBegin` で始める（`GridInteractions`。持ち上げで始めていた時、ホームのフォルダが半透明のまま残った）。
-- 押してすぐのドラッグ（`GridInteractions` の `beginQuickDrag`）は、メニューとドラッグの interaction を外して付け直し、この指の分を取り消す。付け直す時はドラッグを先にする（メニューを先に付けると、その後の長押しでメニューからドラッグに移れなかった）。
+- 押してすぐのドラッグ（`GridInteractions` の `beginQuickDrag`）は、メニューとドラッグの interaction を外して付け直し、この指の分を取り消す。付け直す順は、最初に付けた時と同じ（ドラッグが先）にしている。
+- UI テストで、長押しメニューからのドラッグが時々失敗した（メニューが開いたまま。2026-12-21 の CI で、記録の要素を一覧の中に置いた 2 回のほかに 1 回。記録では `items` と `menu` の後に `sys` が来ない）。原因は分かっていない。
 - ホームのフォルダの並べ替えの行き先は、指の下の「場所」（グリッドの何番目か、`FolderTileFrames.places`）で決める。ほかのフォルダの位置は動いた少し後に届くため、フォルダの位置で決めると並びが前後に揺れ、1 つ手前で止まった。
-- DEBUG：見本データで起動した時、グリッドの操作の記録（触れた時の遅れ、長押し、メニュー、システムのドラッグ、並びの変化）を `debug.grid` に出す。並べ替えの UI テストは失敗の文にこれを入れる。
+- DEBUG：見本データで起動した時、グリッドの操作の記録（触れた時の遅れ、長押し、メニュー、システムのドラッグ、並びの変化）を `debug.grid` に出す。要素は窓に置く（写真の一覧の中に置いた時、長押しメニューからドラッグに移れなくなった。2 回続けて起き、窓に移すと通った）。並べ替えの UI テストは毎回の記録を添付（CI の成果物の `events-*`）にし、失敗の文にも入れる。
 - `ScrollPosition.scrollTo(id:anchor: .center)` で一覧の端の写真を中央へ送ると、上に空白が残ることがあった（触ると消える）。`FolderPhotosModel.revealAnchor` で、端に近い時は `scrollTo(edge:)` を使う。直した後、閉じる前後で一覧の位置が同じことを UI テストで確かめている。
 - XCUITest：Form（List）の画面外の行はまだ存在しない。設定の Form は `swipeUp()` では動かなかったので、左の余白を `press(forDuration:thenDragTo:)` でなぞって送ってから探す（`reveal`）。トグルは行の中央を押すとラベルに当たるので、右端（スイッチ）を押す（`flip`）。
 - 並び順「カスタム」は `Photo.sortIndex`、「ランダム」は `Photo.shuffleIndex`（どちらも既定値 0、小さいほど前。shuffleIndex は 1.0.4 で追加）。古いデータが開けることは `MigrationTests` で確かめている。新しく入った写真・移動してきた写真はどちらでも先頭に置く（`LibraryStore.lowest(_:in:)`）。ランダムは選ぶたびに `setPhotoSort` が並べ直す。カスタムに切り替えた時は、それまでの並び順を `setPhotoSort` が sortIndex に写す（利用者の希望：直前の並びのまま手で直せる）。並び順のメニューは Picker ではなく Toggle にしている（チェック済みの「ランダム」をもう一度選んでも並べ直すため）。
@@ -57,7 +58,7 @@
 - 写真の読み込み（PHPicker）は `selection = .ordered` にすると、なぞって複数選ぶ操作が効かなくなる（Apple の資料）。既定のままにする。
 - 一覧から詳細を開く・閉じる動きは `HeroTransitionView`（UIViewPropertyAnimator。Core Animation が主スレッドの外で描く）。SwiftUI の withAnimation で frame を動かすと、開く時の重い処理（ページャーやバーの作成）でコマが落ちた。
 - 削除：一覧は「消えただけ」の時（`FolderPhotosModel.removedIndexes`）だけ withAnimation で更新し、セルの transition で縮んで消える。詳細のページャーは performBatchUpdates の deleteItems（`PagerLayout` が縮めて消す）。
-- 並び順「カスタム」の長押し：UIKit のメニューとドラッグは、指が少し動くと長押しを取り消す。`ScrollViewGridInteractions` に UILongPressGestureRecognizer（0.3 秒・14pt まで許す）を足し、押してから動いたらメニューとドラッグの interaction を付け直して取り消し、自前で写真を浮かせて動かす。0.3 秒より長く動かさずにいればメニューが出て、そこからは UIKit のドラッグになる。
+- 並び順「カスタム」の長押し：UIKit のドラッグは押して約 0.43 秒で持ち上げを始め（`itemsForBeginning`）、メニューは約 0.8 秒で出る。どちらの後に動かしても UIKit のドラッグが動かす（CI の記録で確認。0.4 秒押してから動かした時も）。UIKit のメニューとドラッグは、指が少し（約 10pt）動くと長押しを取り消し、その間は自前の長押しも待たされる。そこで `ScrollViewGridInteractions` に UILongPressGestureRecognizer（0.3 秒・14pt まで許す）を足し、UIKit が取り消した後に動いたら、メニューとドラッグの interaction を付け直して取り消し、自前で写真を浮かせて動かす。
 - スライドショー（1.0.4 で作り直し）：写真は `SlideshowPager`（UIKit。3 枚のページを Core Animation で動かす）。SwiftUI の DragGesture と withAnimation では、動いている途中の写真を指で止められず、短い間隔で続けたスワイプがうまく効かなかった（利用者の報告）。指が触れた瞬間に時計を止め、切り替えのフェード中なら多く見えている方の写真に揃える（1 秒間隔ではほとんどの時間がフェード中で、長押ししても次へ移っていた）。ピンチの拡大中（`isZoomed`）とアプリが前面にない間（`isAppActive`）も時計は止まる。アプリを離れると `RootView` がスライドショーを終える。タップ（0.5 秒未満・1 本指・スワイプなし）でスライダーを出す。スワイプの計算は `SlidePaging`、拡大の計算は `SlideZoom`（どちらも単体テストあり）。
 
 ## 1.0.5 で足した事（2026-12-21）
