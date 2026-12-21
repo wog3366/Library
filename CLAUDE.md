@@ -33,4 +33,6 @@
 - 権限を増やしたら `source.json` の `appPermissions`（entitlements と Info.plist の NS*UsageDescription）も必ず同じにする。食い違うと SideStore が導入を拒む。
 - 導入ページ：`docs/index.html` を GitHub Pages（main の `/docs`）で https://wog3366.github.io/Library/ に公開（外部の読み込みなし・noindex）。ソースの追加は `sidestore://source?url=<エンコードした source.json の URL>`（SideStore 0.6.3〜0.7.0 のコードで確認）。SideStore の手順が変わったら README と一緒に直す。
 - LocalDevVPN は 2026-12 に App Store から削除された（どの国でも入手できない）。導入ページと README は WireGuard ＋ SideStore の EMProxy で案内している：Settings › User Customizations の「Export WireGuard Config」と「EMProxy (WireGuard) Server」、Developer Options の「Start EMProxy」（Developer Options は Settings を 3 本指で上へ 3 回スワイプすると出る。0.6.4・0.7.0 のコードで確認）。
+- iloader の「Install SideStore (Stable)」は GitHub の latest リリース（2026-12 時点で 0.7.0-alpha）を入れる。
+- 2026-11 から、SideStore の既定の On-Device Anisette（既定でオン）ではサインインできない（Apple 側の変更。-45063 など）。導入ページと README は、公式のトラブル対処「Login Errors」と同じ手順を、サインインの前に案内している：On-Device Anisette をオフ → Anisette Servers で SideStore (New)・Enable Auto Rotation をオフ → Anisette Client Configuration で Fetch → Save as Overrides → Reset adi.pb（Keep header customizations）。Anisette Servers の行は On-Device Anisette がオフの時だけ Settings に出る（0.7.0-alpha のコードで確認）。
 - 無料の Apple ID で Library を入れると「App Contains Extensions」が出る。「Keep App Extensions (Register App ID for Each Extension)」を選ぶよう案内する（Remove だと共有拡張が消える）。

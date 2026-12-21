@@ -172,14 +172,23 @@ footer ul { padding-left: 1.2em; }
     <li>「信頼」を押します。再起動を求められたら許可して、パスコードを入れます。</li>
     <li>「設定」›「プライバシーとセキュリティ」のいちばん下にある「デベロッパモード」をオンにします。iPhone が再起動します。</li>
     <li>SideStore を開き、下のタブの「Settings」›「User Customizations」を開きます。</li>
-    <li>「EMPROXY &amp; WIREGUARD」の「Export WireGuard Config」を押し、共有メニューで「WireGuard」を選びます。VPN 構成の追加を求められたら許可して、パスコードを入れます。</li>
+    <li id="anisette">サインインに使う設定（Anisette）を変えます。2026 年 11 月に Apple 側が変わったため、SideStore の最初の設定のままではサインインできません。
+      <ol type="a">
+        <li>「ANISETTE」の「On-Device Anisette」をオフにし、「Restart Now」を押します。SideStore が閉じるので、開き直します。</li>
+        <li>「Settings」の「ADVANCED SETTINGS」に「Anisette Servers」が出てくるので開き、一覧から「SideStore (New)」を選びます。いちばん下の「Enable Auto Rotation」をオフにします。</li>
+        <li>「Settings」›「User Customizations」›「Anisette Client Configuration」を開きます。下の方の「Remote Server Sync」の右にある小さな「Fetch」を押し、その下に出る「Save as Overrides」を押します（上にある大きな「Save Overrides」ではありません）。</li>
+        <li>「User Customizations」に戻って「Reset adi.pb」を押します。「Keep header customizations」に印が付いているのを確かめて、「Reset &amp; Sign Out」を押します。</li>
+      </ol>
+    </li>
+    <li>同じ「User Customizations」の「EMPROXY &amp; WIREGUARD」で「Export WireGuard Config」を押し、共有メニューで「WireGuard」を選びます。VPN 構成の追加を求められたら許可して、パスコードを入れます。</li>
     <li>同じ所の「EMProxy (WireGuard) Server」をオンにします。SideStore の再起動を求められたら、従って開き直します。</li>
     <li>「Settings」の画面を 3 本の指で上へ素早く 3 回スワイプすると、いちばん下に「DIAGNOSTICS」が出ます。「Developer Options」を開き、「Start EMProxy」を押します。</li>
     <li>WireGuard を開き、「SideStore」をオンにします。</li>
-    <li>SideStore に戻り、iloader と同じ Apple ID でサインインします（求められない時は「Settings」のいちばん上から）。</li>
+    <li>SideStore に戻り、iloader と同じ Apple ID でサインインします（求められない時は「Settings」のいちばん上から）。確認コードを求められたら、iPhone などに届く 6 桁のコードを入れます。</li>
     <li>下のタブの「My Apps」を開き、SideStore の右にある「7 DAYS」を押します。証明書について聞かれたら「Yes」か「Refresh Now」を押します。</li>
     <li>いったんホーム画面に戻り、通知が出れば完了です。数秒たつと SideStore をまた開けます。</li>
   </ol>
+  <p class="note">サインインすると、Apple ID のデバイスの一覧に Mac が増えることがあります。Anisette のサーバーが作る架空の Mac で、個人の情報がサーバーに送られることはありません（SideStore の公式 FAQ より）。</p>
 </section>
 
 <section id="add" aria-labelledby="add-title">
@@ -214,7 +223,7 @@ footer ul { padding-left: 1.2em; }
 <section id="trouble" aria-labelledby="trouble-title">
   <h2 id="trouble-title">うまくいかない時</h2>
   <ul>
-    <li><b>サインインできない：</b>SideStore の「Settings」で Anisette のサーバーを「SideStore (new)」に変えてから、もう一度サインインします。</li>
+    <li><b>サインインできない：</b><a href="#anisette">3. の 5 の設定</a>をもう一度行い、b で選ぶサーバーを「Lill q」「jkcoxson」「SideStore (Windows ADI)」などに変えて試します。表示されたエラーの番号（-45063、503 など）を控えておくと、原因を絞れます。何度も失敗して Apple ID がロックされた時は、<a href="https://iforgot.apple.com/">iforgot.apple.com</a> で解除します。</li>
     <li><b>入れる・更新する途中で失敗する：</b>Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、SideStore の「Developer Options」で「Start EMProxy」を押してからやり直します。WireGuard をいったんオフにしてオンに戻すと直ることもあります。</li>
     <li><b>iPhone を更新・リセットしたあとに動かない：</b>ペアリングファイルが無効になっていることがあります。PC の iloader で作り直してください（<a href="https://docs.sidestore.io/docs/advanced/pairing-file">公式の手順・英語</a>）。</li>
   </ul>

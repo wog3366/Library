@@ -37,12 +37,17 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。以下は
 2. PC で iloader を開き、Apple ID でサインインし、iPhone を選んで **Install SideStore (Stable)** を実行。
 3. iPhone の **設定 › 一般 › VPN とデバイス管理** で、「デベロッパ App」の自分の Apple ID を開いて「信頼」。再起動を求められたら許可してパスコードを入れる。
 4. **設定 › プライバシーとセキュリティ › デベロッパモード** をオンにして再起動（初回のみ）。
-5. SideStore の **Settings › User Customizations** の「EMPROXY & WIREGUARD」で **Export WireGuard Config** を押し、共有メニューで WireGuard を選んで取り込む（VPN 構成の追加を許可）。
-6. 同じ所の **EMProxy (WireGuard) Server** をオンにし、求められたら SideStore を開き直す。
-7. **Settings** の画面を 3 本指で上へ素早く 3 回スワイプすると、いちばん下に「DIAGNOSTICS」が出る。**Developer Options › Start EMProxy** を押す。
-8. WireGuard で「SideStore」をオンにする。
-9. SideStore で iloader と同じ Apple ID でサインイン。
-10. **My Apps** で SideStore の右の **7 DAYS** を押して更新（証明書について聞かれたら Yes か Refresh Now）。ホーム画面に戻って通知が出れば完了。
+5. サインインに使う設定（Anisette）を変える。2026 年 11 月に Apple 側が変わり、SideStore の最初の設定（On-Device Anisette がオン）のままではサインインできない（公式のトラブル対処「Login Errors」と同じ手順。項目名は SideStore 0.7.0-alpha のコードで確認）。
+   1. SideStore の **Settings › User Customizations** で **On-Device Anisette** をオフにし、**Restart Now**。SideStore を開き直す。
+   2. **Settings** の ADVANCED SETTINGS に出てくる **Anisette Servers** で「SideStore (New)」を選び、いちばん下の **Enable Auto Rotation** をオフ。
+   3. **User Customizations › Anisette Client Configuration** の下の方の **Remote Server Sync** で小さな **Fetch** を押し、その下の **Save as Overrides** を押す（上の大きな Save Overrides ではない）。
+   4. **User Customizations › Reset adi.pb** を押し、**Keep header customizations** に印が付いたまま **Reset & Sign Out**。
+6. 同じ **User Customizations** の「EMPROXY & WIREGUARD」で **Export WireGuard Config** を押し、共有メニューで WireGuard を選んで取り込む（VPN 構成の追加を許可）。
+7. 同じ所の **EMProxy (WireGuard) Server** をオンにし、求められたら SideStore を開き直す。
+8. **Settings** の画面を 3 本指で上へ素早く 3 回スワイプすると、いちばん下に「DIAGNOSTICS」が出る。**Developer Options › Start EMProxy** を押す。
+9. WireGuard で「SideStore」をオンにする。
+10. SideStore で iloader と同じ Apple ID でサインイン（確認コードを求められたら、iPhone などに届く 6 桁のコードを入れる）。サインインすると Apple ID のデバイス一覧に Mac が増えることがあるが、Anisette のサーバーが作る架空の Mac（公式 FAQ）。
+11. **My Apps** で SideStore の右の **7 DAYS** を押して更新（証明書について聞かれたら Yes か Refresh Now）。ホーム画面に戻って通知が出れば完了。
 
 ### Library を入れる
 1. 導入ページの **「SideStore に Library を追加」** を iPhone の Safari で押すか、SideStore の **Sources** タブの右上の「+」で次の URL を追加します。
@@ -56,7 +61,7 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。以下は
 4. **App Contains Extensions** と出たら **Keep App Extensions (Register App ID for Each Extension)** を選ぶ。Remove を選ぶと、Safari や X の共有から保存する機能が使えなくなります。
 
 ### うまくいかない時
-- サインインできない：SideStore の **Settings** で Anisette のサーバーを「SideStore (new)」に変えて再試行。
+- サインインできない：上の 5 の設定をもう一度行い、5-2 で選ぶサーバーを「Lill q」「jkcoxson」「SideStore (Windows ADI)」などに変えて再試行（公式のトラブル対処による）。何度も失敗して Apple ID がロックされたら <https://iforgot.apple.com/> で解除する。
 - 入れる・更新する途中で失敗する：Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、**Developer Options › Start EMProxy** を押してからやり直す。
 - iPhone を更新・リセットしたあとに動かない：iloader でペアリングファイルを作り直す（[公式の手順](https://docs.sidestore.io/docs/advanced/pairing-file)）。
 
