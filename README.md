@@ -73,7 +73,7 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。以下は
 1. Wi-Fi につなぐ。
 2. WireGuard で「SideStore」をオンにする。
 3. SideStore が開いていたら上にスワイプして閉じ、開き直す（WireGuard をオンにしてから開く）。
-4. **Settings › TECHY THINGS › Health Check** で「SideStore Ready」と出るのを確かめる。「Action Required」なら、一覧（Wi-Fi・VPN・Pairing file など）で満たされていない項目を確かめる。
+4. **Settings › TECHY THINGS › Health Check** で、「Core Requirements」の項目（Network Connectivity・VPN Tunnel・Device Reachability・Pairing file）がすべて満たされているのを確かめる。下の「Developer Disk Image (DDI)」は JIT 用で Library には不要。DDI が「Not Mounted」だと上は「Action Required」になるが、そのまま進めてよい（7 DAYS の判定は DDI を見ない。0.7.0-alpha のコードで確認）。
 5. **My Apps** で、アプリの右の「◯ DAYS」を押す。
 
 - **アプリの更新**：新しい版を公開すると、SideStore の **My Apps** に「Update」が出ます。押すだけで更新され、写真やフォルダはそのまま残ります。
