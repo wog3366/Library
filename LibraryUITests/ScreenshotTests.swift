@@ -214,18 +214,29 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    /// Scrolls the settings list until the row is created (rows below the screen do not exist yet).
+    /// Scrolls the settings list until the row is on screen (rows below the screen do not exist yet).
+    /// `swipeUp()` on the list did not scroll it (iOS 26), so this drags along the left margin, where
+    /// there is no slider or switch. The row is looked up by identifier, or by its label as a button.
     @MainActor
     @discardableResult
-    private func reveal(_ identifier: String) -> XCUIElement {
-        let target = element(identifier)
+    private func reveal(_ identifier: String, label: String) -> XCUIElement {
+        let byIdentifier = element(identifier)
+        let byLabel = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+        let list = app.collectionViews.firstMatch
+        func found() -> XCUIElement? {
+            [byIdentifier, byLabel].first { $0.exists && $0.isHittable }
+        }
         var attempts = 0
-        while !target.waitForExistence(timeout: 1), attempts < 4 {
-            app.collectionViews.firstMatch.swipeUp()
+        while found() == nil, attempts < 5 {
+            _ = byIdentifier.waitForExistence(timeout: 1)
+            if found() != nil { break }
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.85))
+                .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3)))
             attempts += 1
         }
-        XCTAssertTrue(target.exists, "\(identifier) did not appear")
-        return target
+        let target = found()
+        XCTAssertNotNil(target, "\(identifier) did not appear (first text in the list: \(list.staticTexts.firstMatch.label))")
+        return target ?? byIdentifier
     }
 
     /// Taps the switch of a settings toggle (tapping the middle of the row would hit the label).
@@ -325,7 +336,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(waitFor("zoom.portrait").exists, "zoom settings appear when it is turned on")
         snap("light-24-settings-options")
 
-        reveal("settings.appearance").tap()
+        reveal("settings.appearance", label: "外観モード").tap()
         app.buttons["ダーク"].firstMatch.tap()
         snap("light-25-settings-dark")
         waitFor("settings.done").tap()
@@ -339,7 +350,7 @@ final class ScreenshotTests: XCTestCase {
         waitFor("viewer.close").tap()
 
         waitFor("home.settings").tap()
-        reveal("settings.appearance").tap()
+        reveal("settings.appearance", label: "外観モード").tap()
         app.buttons["iPhone と同じ"].firstMatch.tap()
         waitFor("settings.done").tap()
         snap("light-28-home-system")

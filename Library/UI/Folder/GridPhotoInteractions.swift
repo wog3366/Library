@@ -1,0 +1,346 @@
+import SwiftUI
+import UIKit
+
+/// A photo under the finger: its ID, its cell (window coordinates) and the image shown in it.
+struct GridPhotoHit {
+    let id: UUID
+    let frame: CGRect
+    let image: UIImage?
+}
+
+/// The long-press menu (share / move / delete) and drag-to-rearrange of the photo grid.
+///
+/// SwiftUI's `.contextMenu` and `.onDrag` on the same cell did not hand over from the menu to a drag
+/// (iOS 26), so both are UIKit interactions on the grid's UIScrollView, which UIKit coordinates as in
+/// the Photos app: a long press shows the menu, and moving the finger then lifts the photo and drags it.
+/// The order shown while dragging is kept when the photo is let go.
+struct ScrollViewPhotoInteractions: UIViewRepresentable {
+    var menuEnabled: Bool
+    var reorderEnabled: Bool
+    /// The photo at a point in window coordinates.
+    var photoAt: (CGPoint) -> GridPhotoHit?
+    /// Where a photo's cell is now (window coordinates), for the drop animation.
+    var frameOf: (UUID) -> CGRect?
+    var onShare: (UUID) -> Void
+    var onMove: (UUID) -> Void
+    var onDelete: (UUID) -> Void
+    /// The photo whose menu is shown (nil once it has closed), so its cell can step aside for the preview.
+    var onMenuPhotoChange: (UUID?) -> Void
+    var onReorderBegin: (UUID) -> Void
+    /// The dragged photo is over this point (window coordinates).
+    var onReorderMove: (UUID, CGPoint) -> Void
+    var onReorderEnd: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator()
+    }
+
+    func makeUIView(context: Context) -> FinderView {
+        let view = FinderView()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        context.coordinator.parent = self
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: FinderView, context: Context) {
+        context.coordinator.parent = self
+        context.coordinator.updateEnabled()
+    }
+
+    static func dismantleUIView(_ view: FinderView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    /// Finds the nearest UIScrollView above it whenever it enters a window.
+    final class FinderView: UIView {
+        weak var coordinator: Coordinator?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil else {
+                coordinator?.detach()
+                return
+            }
+            var ancestor = superview
+            while let view = ancestor, !(view is UIScrollView) {
+                ancestor = view.superview
+            }
+            coordinator?.attach(to: ancestor as? UIScrollView)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIContextMenuInteractionDelegate, UIDragInteractionDelegate,
+                             UIDropInteractionDelegate {
+        var parent: ScrollViewPhotoInteractions?
+        private weak var scrollView: UIScrollView?
+        private lazy var menuInteraction = UIContextMenuInteraction(delegate: self)
+        private lazy var dragInteraction = UIDragInteraction(delegate: self)
+        private lazy var dropInteraction = UIDropInteraction(delegate: self)
+        private var menuAttached = false
+        private var menuHit: GridPhotoHit?
+        private var menuIsOpen = false
+        /// A menu choice waits until the menu has gone, so that a sheet or dialog can be presented.
+        private var pendingAction: (() -> Void)?
+        private var draggedHit: GridPhotoHit?
+        private var dropLocation: CGPoint?
+        private var displayLink: CADisplayLink?
+        private var lastTimestamp: CFTimeInterval = 0
+
+        private let edgeZone: CGFloat = 70
+        private let maxSpeed: CGFloat = 900
+
+        func attach(to scrollView: UIScrollView?) {
+            guard scrollView !== self.scrollView else { return }
+            detach()
+            guard let scrollView else { return }
+            scrollView.addInteraction(dragInteraction)
+            scrollView.addInteraction(dropInteraction)
+            self.scrollView = scrollView
+            updateEnabled()
+        }
+
+        func detach() {
+            stopAutoScroll()
+            if let scrollView {
+                if menuAttached { scrollView.removeInteraction(menuInteraction) }
+                scrollView.removeInteraction(dragInteraction)
+                scrollView.removeInteraction(dropInteraction)
+            }
+            menuAttached = false
+            scrollView = nil
+        }
+
+        func updateEnabled() {
+            guard let scrollView, let parent else { return }
+            if parent.menuEnabled != menuAttached {
+                if parent.menuEnabled {
+                    scrollView.addInteraction(menuInteraction)
+                } else {
+                    scrollView.removeInteraction(menuInteraction)
+                }
+                menuAttached = parent.menuEnabled
+            }
+            // Dragging is off by default on iPhone.
+            dragInteraction.isEnabled = parent.reorderEnabled
+        }
+
+        private func windowPoint(_ location: CGPoint) -> CGPoint? {
+            scrollView?.convert(location, to: nil)
+        }
+
+        /// A copy of the photo placed over its cell, for the menu and drag previews.
+        private func snapshot(of hit: GridPhotoHit) -> (view: UIView, path: UIBezierPath, center: CGPoint)? {
+            guard let scrollView else { return nil }
+            let frame = scrollView.convert(hit.frame, from: nil)
+            let imageView = UIImageView(image: hit.image)
+            imageView.backgroundColor = .secondarySystemFill
+            imageView.contentMode = .scaleAspectFill
+            imageView.clipsToBounds = true
+            imageView.frame = CGRect(origin: .zero, size: frame.size)
+            return (imageView, UIBezierPath(roundedRect: imageView.bounds, cornerRadius: 6),
+                    CGPoint(x: frame.midX, y: frame.midY))
+        }
+
+        // MARK: - Menu
+
+        func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                    configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+            guard let parent, parent.menuEnabled, let point = windowPoint(location),
+                  let hit = parent.photoAt(point) else { return nil }
+            menuHit = hit
+            let id = hit.id
+            return UIContextMenuConfiguration(identifier: id.uuidString as NSString, previewProvider: nil) { [weak self] _ in
+                UIMenu(children: [
+                    UIAction(title: "共有", image: UIImage(systemName: "square.and.arrow.up")) { _ in
+                        self?.runAfterMenu { $0.onShare(id) }
+                    },
+                    UIAction(title: "フォルダへ移動", image: UIImage(systemName: "folder")) { _ in
+                        self?.runAfterMenu { $0.onMove(id) }
+                    },
+                    UIAction(title: "削除", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
+                        self?.runAfterMenu { $0.onDelete(id) }
+                    },
+                ])
+            }
+        }
+
+        private func runAfterMenu(_ action: @escaping (ScrollViewPhotoInteractions) -> Void) {
+            let run = { [weak self] in
+                guard let parent = self?.parent else { return }
+                action(parent)
+            }
+            if menuIsOpen { pendingAction = run } else { run() }
+        }
+
+        private func menuPreview() -> UITargetedPreview? {
+            guard let scrollView, let hit = menuHit, let shot = snapshot(of: hit) else { return nil }
+            let parameters = UIPreviewParameters()
+            parameters.visiblePath = shot.path
+            return UITargetedPreview(view: shot.view, parameters: parameters,
+                                     target: UIPreviewTarget(container: scrollView, center: shot.center))
+        }
+
+        func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+                                    highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+            menuPreview()
+        }
+
+        func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration,
+                                    dismissalPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+            menuPreview()
+        }
+
+        func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                    willDisplayMenuFor configuration: UIContextMenuConfiguration,
+                                    animator: (any UIContextMenuInteractionAnimating)?) {
+            menuIsOpen = true
+            parent?.onMenuPhotoChange(menuHit?.id)
+        }
+
+        func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                    willEndFor configuration: UIContextMenuConfiguration,
+                                    animator: (any UIContextMenuInteractionAnimating)?) {
+            let finish = { [weak self] in
+                guard let self else { return }
+                menuIsOpen = false
+                parent?.onMenuPhotoChange(nil)
+                if draggedHit == nil { menuHit = nil }
+                let action = pendingAction
+                pendingAction = nil
+                action?()
+            }
+            if let animator {
+                animator.addCompletion(finish)
+            } else {
+                finish()
+            }
+        }
+
+        // MARK: - Drag
+
+        func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
+            guard let parent, parent.reorderEnabled, let scrollView else { return [] }
+            // From an open menu, the photo is the one the menu is for.
+            let opened = menuIsOpen ? menuHit : nil
+            guard let hit = opened ?? windowPoint(session.location(in: scrollView)).flatMap(parent.photoAt) else {
+                return []
+            }
+            draggedHit = hit
+            parent.onReorderBegin(hit.id)
+            let item = UIDragItem(itemProvider: NSItemProvider())
+            item.localObject = hit.id
+            return [item]
+        }
+
+        func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem,
+                             session: any UIDragSession) -> UITargetedDragPreview? {
+            guard let scrollView, let hit = draggedHit, let shot = snapshot(of: hit) else { return nil }
+            let parameters = UIDragPreviewParameters()
+            parameters.visiblePath = shot.path
+            return UITargetedDragPreview(view: shot.view, parameters: parameters,
+                                         target: UIDragPreviewTarget(container: scrollView, center: shot.center))
+        }
+
+        /// Rearranging stays inside Library.
+        func dragInteraction(_ interaction: UIDragInteraction,
+                             sessionIsRestrictedToDraggingApplication session: any UIDragSession) -> Bool {
+            true
+        }
+
+        /// A photo let go outside the grid still flies to its new place.
+        func dragInteraction(_ interaction: UIDragInteraction, previewForCancelling item: UIDragItem,
+                             withDefault defaultPreview: UITargetedDragPreview) -> UITargetedDragPreview? {
+            retargeted(defaultPreview)
+        }
+
+        func dragInteraction(_ interaction: UIDragInteraction, session: any UIDragSession,
+                             didEndWith operation: UIDropOperation) {
+            stopAutoScroll()
+            draggedHit = nil
+            menuHit = nil
+            dropLocation = nil
+            parent?.onReorderEnd()
+        }
+
+        private func retargeted(_ preview: UITargetedDragPreview) -> UITargetedDragPreview? {
+            guard let scrollView, let id = draggedHit?.id, let frame = parent?.frameOf(id) else { return nil }
+            let local = scrollView.convert(frame, from: nil)
+            return preview.retargetedPreview(with: UIDragPreviewTarget(container: scrollView,
+                                                                       center: CGPoint(x: local.midX, y: local.midY)))
+        }
+
+        // MARK: - Drop
+
+        func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
+            session.localDragSession != nil && draggedHit != nil
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
+            guard let scrollView, let id = draggedHit?.id, let point = windowPoint(session.location(in: scrollView)) else {
+                return UIDropProposal(operation: .cancel)
+            }
+            dropLocation = point
+            parent?.onReorderMove(id, point)
+            startAutoScroll()
+            return UIDropProposal(operation: .move)
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
+            // The order was already put in place while dragging; `didEndWith` saves it.
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, previewForDropping item: UIDragItem,
+                             withDefault defaultPreview: UITargetedDragPreview) -> UITargetedDragPreview? {
+            retargeted(defaultPreview)
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: any UIDropSession) {
+            stopAutoScroll()
+        }
+
+        func dropInteraction(_ interaction: UIDropInteraction, sessionDidEnd session: any UIDropSession) {
+            stopAutoScroll()
+        }
+
+        // MARK: - Scrolling near the top and bottom while dragging
+
+        private func startAutoScroll() {
+            guard displayLink == nil else { return }
+            lastTimestamp = 0
+            let link = CADisplayLink(target: self, selector: #selector(step(_:)))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        }
+
+        private func stopAutoScroll() {
+            displayLink?.invalidate()
+            displayLink = nil
+        }
+
+        @objc private func step(_ link: CADisplayLink) {
+            defer { lastTimestamp = link.timestamp }
+            guard let scrollView, let location = dropLocation, let id = draggedHit?.id, lastTimestamp > 0 else { return }
+            let elapsed = CGFloat(link.timestamp - lastTimestamp)
+            let point = scrollView.convert(location, from: nil)
+            let insets = scrollView.adjustedContentInset
+            let top = scrollView.bounds.minY + insets.top
+            let bottom = scrollView.bounds.maxY - insets.bottom
+            var speed: CGFloat = 0
+            if point.y < top + edgeZone {
+                speed = -min(1, (top + edgeZone - point.y) / edgeZone)
+            } else if point.y > bottom - edgeZone {
+                speed = min(1, (point.y - (bottom - edgeZone)) / edgeZone)
+            }
+            guard speed != 0 else { return }
+            let minY = -insets.top
+            let maxY = max(minY, scrollView.contentSize.height - scrollView.bounds.height + insets.bottom)
+            let target = min(max(scrollView.contentOffset.y + speed * maxSpeed * elapsed, minY), maxY)
+            guard abs(target - scrollView.contentOffset.y) > 0.1 else { return }
+            scrollView.contentOffset.y = target
+            parent?.onReorderMove(id, location)
+        }
+    }
+}

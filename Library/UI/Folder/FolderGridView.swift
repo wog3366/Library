@@ -1,9 +1,9 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// The photos of one folder as square thumbnails. Pinch to change between 1 and 10 columns.
 /// Long-press a photo for share / move / delete. In selection mode a sideways swipe selects a range.
-/// With the "カスタム" order, a photo is rearranged by long-pressing and dragging it.
+/// With the "カスタム" order, a photo is rearranged by long-pressing and dragging it
+/// (`ScrollViewPhotoInteractions`).
 struct FolderGridView: View {
     let folderID: UUID
     @Environment(LibraryStore.self) private var library
@@ -19,6 +19,8 @@ struct FolderGridView: View {
     @State private var selectionOrder: [UUID] = []
     @State private var dragSelect: DragSelectState?
     @State private var draggingID: UUID?
+    /// The photo whose long-press menu is open (its cell steps aside for the lifted copy).
+    @State private var menuPhotoID: UUID?
     @State private var pinchBaseColumns: Int?
     @State private var pinchEndedAt = Date.distantPast
     @State private var showingImporter = false
@@ -68,7 +70,6 @@ struct FolderGridView: View {
             .onChange(of: columns) { _, value in model.columns = value }
             .onChange(of: app.viewer?.currentID) { _, id in followViewer(id) }
             .onChange(of: app.pendingViewer) { openPendingViewer() }
-            .onChange(of: isCustomOrder) { draggingID = nil }
     }
 
     private var gridColumns: [GridItem] {
@@ -89,6 +90,19 @@ struct FolderGridView: View {
                 ScrollViewDragSelect(isEnabled: selecting, onBegin: dragSelectBegan,
                                      onChange: dragSelectChanged, onEnd: { dragSelect = nil })
             }
+            .background {
+                ScrollViewPhotoInteractions(menuEnabled: !selecting,
+                                            reorderEnabled: isCustomOrder && !selecting,
+                                            photoAt: photoHit(at:),
+                                            frameOf: { model.cellFrame(for: $0) },
+                                            onShare: share,
+                                            onMove: startMove,
+                                            onDelete: { menuDeleteID = $0 },
+                                            onMenuPhotoChange: { menuPhotoID = $0 },
+                                            onReorderBegin: { draggingID = $0 },
+                                            onReorderMove: reorderMoved,
+                                            onReorderEnd: finishReorder)
+            }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.gridFrame = $0 }
         }
         .accessibilityIdentifier("grid.scroll")
@@ -102,9 +116,6 @@ struct FolderGridView: View {
             .overlay {
                 if model.photos.isEmpty { emptyState }
             }
-            // A photo dropped between cells still ends the rearranging.
-            .onDrop(of: [.plainText], delegate: ReorderDropDelegate(targetID: nil, draggingID: $draggingID,
-                                                                    move: movePhoto, finish: finishReorder))
     }
 
     private var navigationTitle: String {
@@ -218,24 +229,15 @@ struct FolderGridView: View {
                         .padding(4)
                 }
             }
-            .opacity(isShownInViewer ? 0 : (draggingID == ref.id ? 0.35 : 1))
+            .opacity(isShownInViewer || menuPhotoID == ref.id ? 0 : (draggingID == ref.id ? 0.35 : 1))
             .contentShape(.rect)
             .onTapGesture { tap(ref) }
     }
 
-    /// Menu, rearranging, delete confirmation and accessibility of one cell.
+    /// Delete confirmation and accessibility of one cell (the menu and dragging live on the scroll view).
     private func cellActions(_ content: some View, for ref: PhotoRef) -> some View {
         let isSelected = selection.contains(ref.id)
         return content
-            .modifier(PhotoMenuModifier(enabled: !selecting,
-                                        onShare: { ExportService.share([ref]) },
-                                        onMove: {
-                                            movingIDs = [ref.id]
-                                            showingMoveSheet = true
-                                        },
-                                        onDelete: { menuDeleteID = ref.id }))
-            .modifier(ReorderModifier(enabled: isCustomOrder && !selecting, id: ref.id, draggingID: $draggingID,
-                                      move: movePhoto, finish: finishReorder))
             .confirmationDialog("この写真を削除しますか？", isPresented: menuDeleteBinding(for: ref.id),
                                 titleVisibility: .visible) {
                 Button("写真を削除", role: .destructive) { library.deletePhotos([ref.id]) }
@@ -254,6 +256,11 @@ struct FolderGridView: View {
             .accessibilityAction(named: "列を減らす") { applyColumns(max(columns - 1, 1), keeping: ref.id, at: 0.5) }
             .accessibilityAction(named: "列を増やす") { applyColumns(min(columns + 1, 10), keeping: ref.id, at: 0.5) }
             .accessibilityActions {
+                if !selecting {
+                    Button("共有") { share(ref.id) }
+                    Button("フォルダへ移動") { startMove(ref.id) }
+                    Button("削除") { menuDeleteID = ref.id }
+                }
                 if isCustomOrder && !selecting {
                     Button("前に移動") { shiftPhoto(ref.id, by: -1) }
                     Button("後ろに移動") { shiftPhoto(ref.id, by: 1) }
@@ -269,9 +276,9 @@ struct FolderGridView: View {
     }
 
     private func tap(_ ref: PhotoRef) {
-        draggingID = nil
-        // A finger lifted at the end of a pinch is not a tap.
-        guard pinchBaseColumns == nil, Date.now.timeIntervalSince(pinchEndedAt) > 0.35 else { return }
+        // A finger lifted at the end of a pinch, a long press that opened the menu or a drag is not a tap.
+        guard pinchBaseColumns == nil, menuPhotoID == nil, draggingID == nil,
+              Date.now.timeIntervalSince(pinchEndedAt) > 0.35 else { return }
         if selecting {
             toggleSelection(ref.id)
         } else {
@@ -279,9 +286,49 @@ struct FolderGridView: View {
         }
     }
 
+    // MARK: - Long-press menu
+
+    /// The photo under a point (window coordinates) for the long-press menu and dragging.
+    private func photoHit(at point: CGPoint) -> GridPhotoHit? {
+        guard pinchBaseColumns == nil, model.viewportFrame.contains(point),
+              let id = model.photoID(atGlobal: point), let ref = model.photo(id: id),
+              let frame = model.cellFrame(for: id) else { return nil }
+        let image = ImagePipeline.shared.cachedThumbnail(for: ref, pixelSide: pixelSide)
+            ?? ImagePipeline.shared.bestCachedImage(for: ref)
+        return GridPhotoHit(id: id, frame: frame, image: image)
+    }
+
+    private func share(_ id: UUID) {
+        guard let ref = model.photo(id: id) else { return }
+        ExportService.share([ref])
+    }
+
+    private func startMove(_ id: UUID) {
+        movingIDs = [id]
+        showingMoveSheet = true
+    }
+
     // MARK: - Custom order
 
-    /// Moves the dragged photo to the place of the photo under the finger, and keeps that order.
+    /// While dragging, the photo takes the place of the photo under the finger; it is saved when let go.
+    private func reorderMoved(_ id: UUID, to point: CGPoint) {
+        guard let from = model.index(of: id),
+              let to = model.metrics.nearestIndex(at: point, origin: model.gridFrame.origin, count: model.photos.count),
+              from != to else { return }
+        var order = model.photos.map(\.id)
+        order.remove(at: from)
+        order.insert(id, at: to)
+        withAnimation(.smooth(duration: 0.25)) { model.applyOrder(order) }
+    }
+
+    /// The photo was let go: keep the order shown.
+    private func finishReorder() {
+        guard draggingID != nil else { return }
+        draggingID = nil
+        library.setCustomOrder(model.photos.map(\.id), in: folderID)
+    }
+
+    /// Moves a photo to the place of another photo and keeps that order.
     private func movePhoto(_ id: UUID, onto targetID: UUID) {
         guard let from = model.index(of: id), let to = model.index(of: targetID), from != to else { return }
         var order = model.photos.map(\.id)
@@ -289,10 +336,6 @@ struct FolderGridView: View {
         order.insert(id, at: to)
         withAnimation(.smooth(duration: 0.25)) { model.applyOrder(order) }
         library.setCustomOrder(order, in: folderID)
-    }
-
-    private func finishReorder() {
-        draggingID = nil
     }
 
     /// VoiceOver: moves a photo one place earlier or later.
@@ -470,7 +513,6 @@ struct FolderGridView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("選択") {
                     setSelection([])
-                    draggingID = nil
                     selecting = true
                 }
                 .disabled(model.photos.isEmpty)
@@ -525,94 +567,6 @@ struct FolderGridView: View {
             }
             .buttonStyle(.glassProminent)
         }
-    }
-}
-
-/// Share / move / delete on a long press (not in selection mode).
-private struct PhotoMenuModifier: ViewModifier {
-    let enabled: Bool
-    let onShare: () -> Void
-    let onMove: () -> Void
-    let onDelete: () -> Void
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content.contextMenu {
-                Button(action: onShare) {
-                    Label("共有", systemImage: "square.and.arrow.up")
-                }
-                Button(action: onMove) {
-                    Label("フォルダへ移動", systemImage: "folder")
-                }
-                Button(role: .destructive, action: onDelete) {
-                    Label("削除", systemImage: "trash")
-                }
-            }
-        } else {
-            content
-        }
-    }
-}
-
-/// Long-press and drag to rearrange (the "カスタム" order only).
-private struct ReorderModifier: ViewModifier {
-    let enabled: Bool
-    let id: UUID
-    @Binding var draggingID: UUID?
-    let move: (UUID, UUID) -> Void
-    let finish: () -> Void
-
-    func body(content: Content) -> some View {
-        if enabled {
-            content
-                .onDrag {
-                    draggingID = id
-                    return PhotoDragItem.provider(for: id)
-                }
-                .onDrop(of: [.plainText], delegate: ReorderDropDelegate(targetID: id, draggingID: $draggingID,
-                                                                        move: move, finish: finish))
-        } else {
-            content
-        }
-    }
-}
-
-/// While a photo is dragged over another, it takes that photo's place; dropping ends the drag.
-private struct ReorderDropDelegate: DropDelegate {
-    let targetID: UUID?
-    @Binding var draggingID: UUID?
-    let move: (UUID, UUID) -> Void
-    let finish: () -> Void
-
-    func validateDrop(info: DropInfo) -> Bool {
-        draggingID != nil
-    }
-
-    func dropEntered(info: DropInfo) {
-        guard let draggingID, let targetID, draggingID != targetID else { return }
-        move(draggingID, targetID)
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        let handled = draggingID != nil
-        finish()
-        return handled
-    }
-}
-
-/// What a dragged photo carries while being rearranged: only its ID, and only inside Library.
-private enum PhotoDragItem {
-    static func provider(for id: UUID) -> NSItemProvider {
-        let provider = NSItemProvider()
-        provider.registerDataRepresentation(forTypeIdentifier: UTType.plainText.identifier, visibility: .ownProcess) { completion in
-            completion(Data(id.uuidString.utf8), nil)
-            return nil
-        }
-        return provider
     }
 }
 
