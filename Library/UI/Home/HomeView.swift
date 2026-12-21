@@ -56,7 +56,7 @@ struct HomeView: View {
 
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: columnSpacing), count: columns),
                           alignment: .leading, spacing: rowSpacing) {
-                    ForEach(displayedFolders) { folder in
+                    ForEach(Array(displayedFolders.enumerated()), id: \.element.id) { place, folder in
                         Button {
                             open(folder)
                         } label: {
@@ -68,6 +68,7 @@ struct HomeView: View {
                         .opacity(draggingFolderID == folder.id ? 0.35 : 1)
                         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
                             tileFrames.tiles[folder.id] = $0
+                            tileFrames.places[place] = (folder.id, $0)
                         }
                         .onDisappear { tileFrames.remove(folder.id) }
                         .confirmationDialog("「\(folder.name)」を削除しますか？",
@@ -191,13 +192,12 @@ struct HomeView: View {
         dragOrder = displayedFolders.map(\.id)
     }
 
-    /// While dragging, the folder takes the place of the folder under the finger.
+    /// While dragging, the folder takes the place under the finger.
     private func reorderMoved(_ id: UUID, to point: CGPoint) {
         guard var order = dragOrder, let from = order.firstIndex(of: id),
-              let target = tileFrames.tiles.first(where: { $0.key != id && $0.value.contains(point) })?.key,
-              let to = order.firstIndex(of: target) else { return }
+              let place = tileFrames.place(at: point), order.indices.contains(place), place != from else { return }
         order.remove(at: from)
-        order.insert(id, at: to)
+        order.insert(id, at: place)
         withAnimation(.smooth(duration: 0.25)) { dragOrder = order }
     }
 
@@ -349,20 +349,32 @@ struct FolderTile: View {
     }
 }
 
-/// Settings button followed by one glass button per custom slideshow. Tap plays a slideshow;
-/// slideshows are edited in Settings.
 /// Where the folder tiles are on screen (window coordinates). Not observed: the frames change
 /// while scrolling, and nothing has to be redrawn for that.
 final class FolderTileFrames {
     var tiles: [UUID: CGRect] = [:]
     var covers: [UUID: CGRect] = [:]
+    /// The places of the grid (0 is the first) and the folder last seen in each. A place stays where it
+    /// is while folders move through it, so a dragged folder is placed by these, not by where the
+    /// other folders were: their frames arrive a moment after they move, and the order would swing back.
+    var places: [Int: (id: UUID, frame: CGRect)] = [:]
 
     func remove(_ id: UUID) {
         tiles[id] = nil
         covers[id] = nil
+        for (place, entry) in places where entry.id == id {
+            places[place] = nil
+        }
+    }
+
+    /// The place under a point (window coordinates).
+    func place(at point: CGPoint) -> Int? {
+        places.first { $0.value.frame.contains(point) }?.key
     }
 }
 
+/// Settings button followed by one glass button per custom slideshow. Tap plays a slideshow;
+/// slideshows are edited in Settings.
 struct PresetBar: View {
     let presets: [PresetSummary]
     let onSettings: () -> Void
