@@ -28,6 +28,16 @@
       },
       "versions": [
         {
+          "version": "1.0.1",
+          "buildVersion": "2",
+          "date": "2026-12-21T01:49:06Z",
+          "localizedDescription": "詳細表示の上部にあった日時の表示をなくしました。ボタン・フォルダの表紙・パネルなどの角の丸みを控えめにしました。",
+          "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.0.1/Library.ipa",
+          "size": 3708656,
+          "sha256": "650473c751caa3b5445b2a0ff7e315402ef457f84a73d753e89a3bdfde0657de",
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "1.0.0",
           "buildVersion": "1",
           "date": "2026-12-21T01:27:36Z",
