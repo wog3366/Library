@@ -23,7 +23,7 @@ struct PhotoRef: Identifiable, Hashable, Sendable {
     var cacheKey: String { "\(id.uuidString)-r\(revision)" }
 
     var accessibilityDescription: String {
-        "写真、" + takenAt.formatted(date: .long, time: .shortened)
+        String(localized: "写真、\(takenAt.formatted(date: .long, time: .shortened))")
     }
 }
 

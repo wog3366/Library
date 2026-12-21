@@ -35,11 +35,12 @@ final class ShareViewController: UIViewController {
         ])
         host.didMove(toParent: self)
 
-        let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? [])
-            .flatMap { $0.attachments ?? [] }
-            .filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        let attachments = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
+        let images = attachments.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        // A page shared from Safari arrives as what SharePreprocessor.js found on it.
+        let page = attachments.first { $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) }
         model.onFinished = { [weak self] in self?.close() }
-        model.run(providers)
+        model.run(images, page: images.isEmpty ? page : nil)
     }
 
     private func close() {
@@ -64,9 +65,13 @@ final class ShareModel {
         return true
     }
 
-    func run(_ providers: [NSItemProvider]) {
+    func run(_ providers: [NSItemProvider], page: NSItemProvider?) {
+        if providers.isEmpty, let page {
+            runPage(page)
+            return
+        }
         guard !providers.isEmpty else {
-            phase = .failed("共有された項目に画像がありませんでした。")
+            phase = .failed(String(localized: "共有された項目に画像がありませんでした。", bundle: AppLanguage.bundle))
             return
         }
         phase = .saving(done: 0, total: providers.count)
@@ -85,20 +90,67 @@ final class ShareModel {
                 phase = .saving(done: saved + failed, total: providers.count)
             }
             guard saved > 0 else {
-                phase = .failed(lastError?.localizedDescription ?? "保存できませんでした。")
+                phase = .failed(lastError?.localizedDescription ?? String(localized: "保存できませんでした。", bundle: AppLanguage.bundle))
                 return
             }
-            phase = .finished(saved: saved, failed: failed)
-            if failed == 0 {
-                try? await Task.sleep(for: .milliseconds(900))
-                onFinished?()
+            finish(saved: saved, failed: failed)
+        }
+    }
+
+    /// A page shared from Safari: the picture it shows when it is a picture opened on its own.
+    private func runPage(_ page: NSItemProvider) {
+        phase = .saving(done: 0, total: 1)
+        Task {
+            do {
+                try await ShareSaver.savePicture(of: page)
+                finish(saved: 1, failed: 0)
+            } catch {
+                phase = .failed(error.localizedDescription)
             }
+        }
+    }
+
+    private func finish(saved: Int, failed: Int) {
+        phase = .finished(saved: saved, failed: failed)
+        guard failed == 0 else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            onFinished?()
         }
     }
 }
 
 /// Copies one shared item into the inbox, preferring the original file over a re-encoded image.
 enum ShareSaver {
+    enum PageError: LocalizedError {
+        case noPicture
+
+        var errorDescription: String? {
+            String(localized: "このページから保存できる画像が見つかりませんでした。画像を長押しして「共有」から保存してください。",
+                   bundle: AppLanguage.bundle)
+        }
+    }
+
+    /// Saves the picture SharePreprocessor.js read from the page Safari shared.
+    static func savePicture(of page: NSItemProvider) async throws {
+        let item: NSSecureCoding? = try await withCheckedThrowingContinuation { continuation in
+            page.loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) { item, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else {
+                    continuation.resume(returning: item)
+                }
+            }
+        }
+        let results = (item as? NSDictionary)?[NSExtensionJavaScriptPreprocessingResultsKey] as? NSDictionary
+        guard let dataURL = results?["picture"] as? String,
+              let comma = dataURL.firstIndex(of: ","),
+              let data = Data(base64Encoded: String(dataURL[dataURL.index(after: comma)...])) else {
+            throw PageError.noPicture
+        }
+        try SharedInbox.store(data: data)
+    }
+
     static func save(_ provider: NSItemProvider) async throws {
         let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }
             ?? UTType.image.identifier

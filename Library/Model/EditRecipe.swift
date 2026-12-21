@@ -15,9 +15,9 @@ enum CropAspect: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .original: return "オリジナル"
-        case .free: return "自由"
-        case .square: return "正方形"
+        case .original: return String(localized: "オリジナル")
+        case .free: return String(localized: "自由")
+        case .square: return String(localized: "正方形")
         case .ratio4x3: return "4:3"
         case .ratio3x4: return "3:4"
         case .ratio16x9: return "16:9"

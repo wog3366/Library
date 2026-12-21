@@ -245,11 +245,11 @@ final class SlideshowPagerView: UIView {
 
         isAccessibilityElement = true
         accessibilityIdentifier = "slideshow.view"
-        accessibilityHint = "左右にスワイプで写真を移動、下にスワイプで終了します"
+        accessibilityHint = String(localized: "左右にスワイプで写真を移動、下にスワイプで終了します")
         accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: "次の写真", target: self, selector: #selector(showNext)),
-            UIAccessibilityCustomAction(name: "前の写真", target: self, selector: #selector(showPrevious)),
-            UIAccessibilityCustomAction(name: "スライドショーを終了", target: self, selector: #selector(endSlideshow)),
+            UIAccessibilityCustomAction(name: String(localized: "次の写真"), target: self, selector: #selector(showNext)),
+            UIAccessibilityCustomAction(name: String(localized: "前の写真"), target: self, selector: #selector(showPrevious)),
+            UIAccessibilityCustomAction(name: String(localized: "スライドショーを終了"), target: self, selector: #selector(endSlideshow)),
         ]
         updateZoomState()
     }

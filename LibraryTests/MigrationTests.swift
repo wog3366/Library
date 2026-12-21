@@ -3,8 +3,8 @@ import XCTest
 @testable import Library
 
 /// A library saved by an earlier version must still open after the update: SwiftData adds the
-/// new `Photo` attributes (`sortIndex` in 1.0.2, `shuffleIndex` in 1.0.4) with their default
-/// values (lightweight migration).
+/// new attributes (`Photo.sortIndex` in 1.0.2, `Photo.shuffleIndex` in 1.0.4, `Folder.sortIndex`
+/// and `SlideshowPreset.sortIndex` in 1.0.5) with their default values (lightweight migration).
 final class MigrationTests: XCTestCase {
     /// `Photo` exactly as it was stored up to version 1.0.1.
     enum Legacy {
@@ -74,6 +74,77 @@ final class MigrationTests: XCTestCase {
                 self.sortIndex = sortIndex
             }
         }
+    }
+
+    /// `Folder` and `SlideshowPreset` exactly as they were stored up to version 1.0.4.
+    enum Legacy104 {
+        @Model
+        final class Folder {
+            @Attribute(.unique) var id: UUID
+            var name: String
+            var createdAt: Date
+            var lastAddedAt: Date?
+            var isSystemInbox: Bool
+            var photoSortRaw: String
+
+            init(name: String) {
+                self.id = UUID()
+                self.name = name
+                self.createdAt = .now
+                self.lastAddedAt = nil
+                self.isSystemInbox = false
+                self.photoSortRaw = PhotoSort.addedNewest.rawValue
+            }
+        }
+
+        @Model
+        final class SlideshowPreset {
+            @Attribute(.unique) var id: UUID
+            var name: String
+            var folderIDs: [UUID]
+            var shuffle: Bool
+            var createdAt: Date
+
+            init(name: String, folderIDs: [UUID]) {
+                self.id = UUID()
+                self.name = name
+                self.folderIDs = folderIDs
+                self.shuffle = true
+                self.createdAt = .now
+            }
+        }
+    }
+
+    func testFoldersAndSlideshowsFromBeforeTheirOrderOpen() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("migration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("Library.store")
+
+        let folderID: UUID
+        do {
+            let schema = Schema([Legacy104.Folder.self, Legacy104.SlideshowPreset.self])
+            let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+            let container = try ModelContainer(for: schema, configurations: [configuration])
+            let context = ModelContext(container)
+            let folder = Legacy104.Folder(name: "旅行")
+            folderID = folder.id
+            context.insert(folder)
+            context.insert(Legacy104.SlideshowPreset(name: "旅行の写真", folderIDs: [folder.id]))
+            try context.save()
+        }
+
+        let schema = Schema([Folder.self, Library.Photo.self, SlideshowPreset.self])
+        let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+        let context = ModelContext(try ModelContainer(for: schema, configurations: [configuration]))
+        let folders = try context.fetch(FetchDescriptor<Folder>())
+        XCTAssertEqual(folders.map(\.name), ["旅行"])
+        XCTAssertEqual(folders.first?.sortIndex, 0)
+        let presets = try context.fetch(FetchDescriptor<SlideshowPreset>())
+        XCTAssertEqual(presets.map(\.name), ["旅行の写真"])
+        XCTAssertEqual(presets.first?.folderIDs, [folderID])
+        XCTAssertEqual(presets.first?.sortIndex, 0)
     }
 
     /// Saves one photo with an old `Photo`, then opens the store with today's models.

@@ -12,7 +12,7 @@ struct PhotoEditorView: View {
         case crop
 
         var id: Self { self }
-        var title: String { self == .adjust ? "調整" : "切り取り" }
+        var title: String { self == .adjust ? String(localized: "調整") : String(localized: "切り取り") }
     }
 
     @State private var recipe = EditRecipe()
@@ -290,7 +290,7 @@ struct PhotoEditorView: View {
                 dismiss()
             } catch {
                 saving = false
-                errorMessage = "編集を保存できませんでした。空き容量を確認して、もう一度お試しください。（\(error.localizedDescription)）"
+                errorMessage = String(localized: "編集を保存できませんでした。空き容量を確認して、もう一度お試しください。（\(error.localizedDescription)）")
             }
         }
     }
@@ -321,9 +321,9 @@ enum Adjustment: CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .brightness: return "明るさ"
-        case .contrast: return "コントラスト"
-        case .saturation: return "彩度"
+        case .brightness: return String(localized: "明るさ")
+        case .contrast: return String(localized: "コントラスト")
+        case .saturation: return String(localized: "彩度")
         }
     }
 

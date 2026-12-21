@@ -39,11 +39,15 @@ struct ViewerOverlay: View {
                         onTap: {
                             withAnimation(.easeInOut(duration: 0.2)) { session.chromeVisible.toggle() }
                         },
+                        onTouchDown: finishOpeningEarly,
                         onDismissProgress: { session.dragProgress = $0 },
                         onDismiss: { frame, image in close(from: frame, image: image) }
                     )
-                    .opacity(session.pagerVisible ? 1 : 0)
-                    .allowsHitTesting(session.phase == .presented)
+                    // While opening, hidden under the moving photo but not quite transparent: UIKit
+                    // passes touches through a view below 1% opacity, and a finger on the photo then
+                    // ends the opening (`finishOpeningEarly`), so a swipe straight away works.
+                    .opacity(session.pagerVisible ? 1 : (session.phase == .opening ? 0.02 : 0))
+                    .allowsHitTesting(session.phase != .closing)
                     .accessibilityHidden(session.phase != .presented)
 
                     if let transition = session.transition {
@@ -138,6 +142,19 @@ struct ViewerOverlay: View {
         session.pagerVisible = false
         session.backgroundOpacity = 0
         withAnimation(.easeOut(duration: 0.2)) { session.chromeReveal = 0 }
+    }
+
+    /// A finger on the photo while it is still opening ends the opening at once, so that a swipe
+    /// straight after the tap (down to close, sideways to the next photo) acts on the photo shown.
+    private func finishOpeningEarly() {
+        guard session.phase == .opening else { return }
+        if let transition = session.transition, transition.purpose == .open {
+            finishTransition(transition.id)
+        } else {
+            session.pagerVisible = true
+            session.backgroundOpacity = 1
+            session.phase = .presented
+        }
     }
 
     private func finishTransition(_ id: UUID) {

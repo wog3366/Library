@@ -82,9 +82,11 @@ jobs:
             flows) for t in $FLOWS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
             rest) for t in $TOURS $FLOWS; do SELECT+=("-skip-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
           esac
+          # The tests check Japanese texts; the simulator itself is in English.
           xcodebuild test-without-building \
             -project Library.xcodeproj -scheme Library \
             -destination "id=$UDID" \
+            -testLanguage ja -testRegion JP \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/Tests.xcresult \
             "${SELECT[@]}" | xcbeautify

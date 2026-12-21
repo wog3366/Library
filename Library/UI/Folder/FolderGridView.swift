@@ -3,7 +3,7 @@ import SwiftUI
 /// The photos of one folder as square thumbnails. Pinch to change between 1 and 10 columns.
 /// Long-press a photo for share / move / delete. In selection mode a sideways swipe selects a range.
 /// With the "カスタム" order, a photo is rearranged by long-pressing and dragging it
-/// (`ScrollViewPhotoInteractions`).
+/// (`ScrollViewGridInteractions`).
 struct FolderGridView: View {
     let folderID: UUID
     @Environment(LibraryStore.self) private var library
@@ -56,7 +56,7 @@ struct FolderGridView: View {
     var body: some View {
         decoratedGrid
             .navigationTitle(navigationTitle)
-            .navigationSubtitle(selecting ? "" : "\(model.photos.count)枚")
+            .navigationSubtitle(selecting ? "" : String(localized: "\(model.photos.count)枚"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(selecting)
             .toolbar { toolbarContent }
@@ -92,17 +92,15 @@ struct FolderGridView: View {
                                      onChange: dragSelectChanged, onEnd: { dragSelect = nil })
             }
             .background {
-                ScrollViewPhotoInteractions(menuEnabled: !selecting,
-                                            reorderEnabled: isCustomOrder && !selecting,
-                                            photoAt: photoHit(at:),
-                                            frameOf: { model.cellFrame(for: $0) },
-                                            onShare: share,
-                                            onMove: startMove,
-                                            onDelete: { menuDeleteID = $0 },
-                                            onMenuPhotoChange: { menuPhotoID = $0 },
-                                            onReorderBegin: { draggingID = $0 },
-                                            onReorderMove: reorderMoved,
-                                            onReorderEnd: finishReorder)
+                ScrollViewGridInteractions(menuEnabled: !selecting,
+                                           reorderEnabled: isCustomOrder && !selecting,
+                                           itemAt: photoHit(at:),
+                                           frameOf: { model.cellFrame(for: $0) },
+                                           menuItems: photoMenu,
+                                           onMenuItemChange: { menuPhotoID = $0 },
+                                           onReorderBegin: { draggingID = $0 },
+                                           onReorderMove: reorderMoved,
+                                           onReorderEnd: finishReorder)
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.gridFrame = $0 }
         }
@@ -120,11 +118,11 @@ struct FolderGridView: View {
     }
 
     private var navigationTitle: String {
-        selecting ? "\(selection.count)枚を選択" : (folder?.name ?? "")
+        selecting ? String(localized: "\(selection.count)枚を選択") : (folder?.name ?? "")
     }
 
     private var deleteTitle: String {
-        "\(selection.count)枚の写真を削除しますか？"
+        String(localized: "\(selection.count)枚の写真を削除しますか？")
     }
 
     private func appeared() {
@@ -292,13 +290,22 @@ struct FolderGridView: View {
     // MARK: - Long-press menu
 
     /// The photo under a point (window coordinates) for the long-press menu and dragging.
-    private func photoHit(at point: CGPoint) -> GridPhotoHit? {
+    private func photoHit(at point: CGPoint) -> GridItemHit? {
         guard pinchBaseColumns == nil, model.viewportFrame.contains(point),
               let id = model.photoID(atGlobal: point), let ref = model.photo(id: id),
               let frame = model.cellFrame(for: id) else { return nil }
         let image = ImagePipeline.shared.cachedThumbnail(for: ref, pixelSide: pixelSide)
             ?? ImagePipeline.shared.bestCachedImage(for: ref)
-        return GridPhotoHit(id: id, frame: frame, image: image)
+        return GridItemHit(id: id, frame: frame, image: image)
+    }
+
+    /// The long-press menu of one photo.
+    private func photoMenu(_ id: UUID) -> [GridMenuItem] {
+        [
+            GridMenuItem(title: String(localized: "共有"), systemImage: "square.and.arrow.up") { share(id) },
+            GridMenuItem(title: String(localized: "フォルダへ移動"), systemImage: "folder") { startMove(id) },
+            GridMenuItem(title: String(localized: "削除"), systemImage: "trash", isDestructive: true) { menuDeleteID = id },
+        ]
     }
 
     private func share(_ id: UUID) {
@@ -447,7 +454,7 @@ struct FolderGridView: View {
     private var toolbarContent: some ToolbarContent {
         if selecting {
             ToolbarItem(placement: .topBarLeading) {
-                Button(allSelected ? "選択解除" : "すべて選択") {
+                Button(allSelected ? String(localized: "選択解除") : String(localized: "すべて選択")) {
                     setSelection(allSelected ? [] : model.photos.map(\.id))
                 }
             }

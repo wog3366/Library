@@ -10,6 +10,8 @@ final class Folder {
     var lastAddedAt: Date?
     var isSystemInbox: Bool
     var photoSortRaw: String
+    /// Place in the folder order "カスタム" (smaller comes first). Added in 1.0.5: 0 for older folders.
+    var sortIndex: Double = 0
 
     init(id: UUID = UUID(), name: String, createdAt: Date = .now, isSystemInbox: Bool = false) {
         self.id = id
@@ -75,6 +77,9 @@ final class SlideshowPreset {
     var folderIDs: [UUID]
     var shuffle: Bool
     var createdAt: Date
+    /// Place among the custom slideshows (smaller comes first). Added in 1.0.5: 0 for older ones,
+    /// which then stay in the order they were made.
+    var sortIndex: Double = 0
 
     init(id: UUID = UUID(), name: String, folderIDs: [UUID], shuffle: Bool, createdAt: Date = .now) {
         self.id = id

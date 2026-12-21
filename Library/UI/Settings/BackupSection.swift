@@ -28,7 +28,7 @@ struct BackupSection: View {
                     case .success(let url):
                         backup.restore(from: url, library: library)
                     case .failure(let error):
-                        backup.message = AppAlert(title: "ファイルを開けませんでした", message: error.localizedDescription)
+                        backup.message = AppAlert(title: String(localized: "ファイルを開けませんでした"), message: error.localizedDescription)
                     }
                 }
                 .alert(backup.message?.title ?? "", isPresented: messageShown, presenting: backup.message) { _ in
@@ -38,7 +38,7 @@ struct BackupSection: View {
                 }
             if let activity = backup.activity {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(activity == .creating ? "バックアップを作成しています…" : "バックアップから戻しています…")
+                    Text(activity == .creating ? String(localized: "バックアップを作成しています…") : String(localized: "バックアップから戻しています…"))
                     ProgressView(value: backup.progress)
                 }
                 .padding(.vertical, 4)
@@ -104,7 +104,7 @@ final class BackupController {
                 finish()
             } catch {
                 finish()
-                message = AppAlert(title: "バックアップを作成できませんでした", message: error.localizedDescription)
+                message = AppAlert(title: String(localized: "バックアップを作成できませんでした"), message: error.localizedDescription)
             }
         }
     }
@@ -123,12 +123,12 @@ final class BackupController {
                 if let summary = library.applyRestore(restored) {
                     message = Self.restoreMessage(summary, failed: restored.failed)
                 } else {
-                    message = AppAlert(title: "バックアップから戻せませんでした",
-                                       message: "写真をライブラリに記録できませんでした。")
+                    message = AppAlert(title: String(localized: "バックアップから戻せませんでした"),
+                                       message: String(localized: "写真をライブラリに記録できませんでした。"))
                 }
             } catch BackupError.cancelled {
             } catch {
-                message = AppAlert(title: "バックアップから戻せませんでした", message: error.localizedDescription)
+                message = AppAlert(title: String(localized: "バックアップから戻せませんでした"), message: error.localizedDescription)
             }
             finish()
         }
@@ -144,9 +144,9 @@ final class BackupController {
         discardReadyFile()
         switch result {
         case .success(let destination)?:
-            message = AppAlert(title: "バックアップを保存しました", message: destination.lastPathComponent)
+            message = AppAlert(title: String(localized: "バックアップを保存しました"), message: destination.lastPathComponent)
         case .failure(let error)?:
-            message = AppAlert(title: "バックアップを保存できませんでした", message: error.localizedDescription)
+            message = AppAlert(title: String(localized: "バックアップを保存できませんでした"), message: error.localizedDescription)
         case nil:
             break
         }
@@ -183,14 +183,14 @@ final class BackupController {
 
     private static func restoreMessage(_ summary: LibraryStore.RestoreSummary, failed: Int) -> AppAlert {
         var lines: [String] = []
-        if summary.photos > 0 { lines.append("写真 \(summary.photos) 枚を戻しました。") }
-        if summary.folders > 0 { lines.append("フォルダ \(summary.folders) 個を戻しました。") }
-        if summary.presets > 0 { lines.append("カスタムスライドショー \(summary.presets) 個を戻しました。") }
-        if failed > 0 { lines.append("\(failed) 枚は、ファイルが壊れていたため戻せませんでした。") }
+        if summary.photos > 0 { lines.append(String(localized: "写真 \(summary.photos) 枚を戻しました。")) }
+        if summary.folders > 0 { lines.append(String(localized: "フォルダ \(summary.folders) 個を戻しました。")) }
+        if summary.presets > 0 { lines.append(String(localized: "カスタムスライドショー \(summary.presets) 個を戻しました。")) }
+        if failed > 0 { lines.append(String(localized: "\(failed) 枚は、ファイルが壊れていたため戻せませんでした。")) }
         guard !lines.isEmpty else {
-            return AppAlert(title: "戻す写真はありませんでした", message: "バックアップの写真は、すべてライブラリにあります。")
+            return AppAlert(title: String(localized: "戻す写真はありませんでした"), message: String(localized: "バックアップの写真は、すべてライブラリにあります。"))
         }
-        return AppAlert(title: "バックアップから戻しました", message: lines.joined(separator: "\n"))
+        return AppAlert(title: String(localized: "バックアップから戻しました"), message: lines.joined(separator: "\n"))
     }
 }
 

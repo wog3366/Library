@@ -37,8 +37,8 @@ enum EditRenderer {
 
         var errorDescription: String? {
             switch self {
-            case .unreadable: return "元の写真を読み込めませんでした。"
-            case .emptyResult: return "編集結果が空になりました。"
+            case .unreadable: return String(localized: "元の写真を読み込めませんでした。")
+            case .emptyResult: return String(localized: "編集結果が空になりました。")
             }
         }
     }

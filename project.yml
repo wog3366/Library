@@ -10,6 +10,9 @@ options:
     icon:
       file: true
       buildPhase: resources
+    # The share extension's Safari script is a resource, not code to compile.
+    js:
+      buildPhase: resources
 settings:
   base:
     SWIFT_VERSION: "5.0"

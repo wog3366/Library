@@ -65,7 +65,7 @@ struct SlideshowOverlay: View {
     /// Only the interval slider and the current value, on one glass capsule.
     private var sliderPanel: some View {
         HStack(spacing: 14) {
-            StepSlider.interval(index: $session.intervalIndex, showsEndLabels: false) { editing in
+            StepSlider.interval(index: $session.intervalIndex) { editing in
                 session.sliderInteracting = editing
                 if !editing { session.scheduleSliderHide() }
             }

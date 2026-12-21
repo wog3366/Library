@@ -15,6 +15,8 @@ struct BackupManifest: Codable, Sendable {
         var lastAddedAt: Date?
         var isSystemInbox: Bool
         var photoSort: String
+        /// The folder order "カスタム" (1.0.5 and later).
+        var sortIndex: Double?
     }
 
     struct PhotoRecord: Codable, Sendable {
@@ -41,6 +43,8 @@ struct BackupManifest: Codable, Sendable {
         var folderIDs: [UUID]
         var shuffle: Bool
         var createdAt: Date
+        /// The order of the custom slideshows (1.0.5 and later).
+        var sortIndex: Double?
     }
 
     var format = BackupManifest.formatName
@@ -63,15 +67,15 @@ enum BackupError: LocalizedError, Equatable {
         switch self {
         case .notEnoughSpace(let missing):
             let amount = ByteCountFormatter.string(fromByteCount: missing, countStyle: .file)
-            return "iPhone の空き容量が足りません。あと \(amount) 空けてから、もう一度お試しください。"
+            return String(localized: "iPhone の空き容量が足りません。あと \(amount) 空けてから、もう一度お試しください。")
         case .notABackup:
-            return "Library のバックアップのファイルではありません。"
+            return String(localized: "Library のバックアップのファイルではありません。")
         case .newerVersion:
-            return "新しいバージョンの Library で作ったバックアップです。Library を更新してから戻してください。"
+            return String(localized: "新しいバージョンの Library で作ったバックアップです。Library を更新してから戻してください。")
         case .damaged:
-            return "バックアップのファイルが壊れているため、読み込めませんでした。"
+            return String(localized: "バックアップのファイルが壊れているため、読み込めませんでした。")
         case .cancelled:
-            return "キャンセルしました。"
+            return String(localized: "キャンセルしました。")
         }
     }
 }

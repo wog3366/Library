@@ -22,11 +22,11 @@ enum SharedInbox {
         var errorDescription: String? {
             switch self {
             case .unavailable:
-                return "保存先を開けませんでした。SideStore でアプリを入れ直してください。"
+                return String(localized: "保存先を開けませんでした。SideStore でアプリを入れ直してください。", bundle: AppLanguage.bundle)
             case .tooLarge:
-                return "画像が大きすぎます（1枚 200MB・1億5000万画素まで）。"
+                return String(localized: "画像が大きすぎます（1枚 200MB・1億5000万画素まで）。", bundle: AppLanguage.bundle)
             case .notAnImage:
-                return "画像として読み込めませんでした。"
+                return String(localized: "画像として読み込めませんでした。", bundle: AppLanguage.bundle)
             }
         }
     }

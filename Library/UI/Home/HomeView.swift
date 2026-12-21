@@ -1,7 +1,10 @@
 import SwiftUI
+import UIKit
 
 /// The start screen: custom slideshow buttons on top, then every folder as a square tile.
-/// Pinch to change between 2 and 6 columns.
+/// Pinch to change between 2 and 6 columns. A long press opens a folder's menu; moving the finger
+/// then (or after a short press) drags the folder to another place, and the folder order becomes
+/// "カスタム" (`ScrollViewGridInteractions`, as in the photo grid).
 struct HomeView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(AppModel.self) private var app
@@ -13,6 +16,12 @@ struct HomeView: View {
     @State private var deletingFolder: FolderSummary?
     @State private var pinchBaseColumns: Int?
     @State private var pinchEndedAt = Date.distantPast
+    @State private var menuFolderID: UUID?
+    @State private var draggingFolderID: UUID?
+    /// The order shown while a folder is dragged; saved when it is let go.
+    @State private var dragOrder: [UUID]?
+    @State private var tileFrames = FolderTileFrames()
+    @Environment(\.displayScale) private var displayScale
 
     private static let columnRange = 2...6
 
@@ -23,6 +32,15 @@ struct HomeView: View {
 
     private var sortedFolders: [FolderSummary] {
         (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders)
+    }
+
+    /// The folders in the order on screen: while one is dragged, the order it is being dragged into.
+    private var displayedFolders: [FolderSummary] {
+        let sorted = sortedFolders
+        guard let dragOrder else { return sorted }
+        let byID = Dictionary(uniqueKeysWithValues: sorted.map { ($0.id, $0) })
+        let shown = Set(dragOrder)
+        return dragOrder.compactMap { byID[$0] } + sorted.filter { !shown.contains($0.id) }
     }
 
     private var columns: Int { min(max(storedColumns, Self.columnRange.lowerBound), Self.columnRange.upperBound) }
@@ -38,18 +56,24 @@ struct HomeView: View {
 
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: columnSpacing), count: columns),
                           alignment: .leading, spacing: rowSpacing) {
-                    ForEach(sortedFolders) { folder in
+                    ForEach(displayedFolders) { folder in
                         Button {
                             open(folder)
                         } label: {
-                            FolderTile(folder: folder, columns: columns)
+                            FolderTile(folder: folder, columns: columns, coverHidden: menuFolderID == folder.id) {
+                                tileFrames.covers[folder.id] = $0
+                            }
                         }
                         .buttonStyle(.plain)
-                        .contextMenu { folderMenu(folder) }
+                        .opacity(draggingFolderID == folder.id ? 0.35 : 1)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                            tileFrames.tiles[folder.id] = $0
+                        }
+                        .onDisappear { tileFrames.remove(folder.id) }
                         .confirmationDialog("「\(folder.name)」を削除しますか？",
                                             isPresented: deleteBinding(for: folder),
                                             titleVisibility: .visible) {
-                            Button(folder.count > 0 ? "フォルダと\(folder.count)枚の写真を削除" : "フォルダを削除",
+                            Button(folder.count > 0 ? String(localized: "フォルダと\(folder.count)枚の写真を削除") : String(localized: "フォルダを削除"),
                                    role: .destructive) {
                                 library.deleteFolder(folder.id)
                             }
@@ -59,12 +83,31 @@ struct HomeView: View {
                         }
                         .accessibilityAction(named: "列を減らす") { setColumns(columns - 1) }
                         .accessibilityAction(named: "列を増やす") { setColumns(columns + 1) }
+                        .accessibilityActions {
+                            ForEach(folderMenuItems(folder.id), id: \.title) { item in
+                                Button(item.title, action: item.action)
+                            }
+                            Button("前に移動") { shiftFolder(folder.id, by: -1) }
+                            Button("後ろに移動") { shiftFolder(folder.id, by: 1) }
+                        }
                         .accessibilityIdentifier("folder.\(folder.name)")
                     }
                 }
                 .padding(.horizontal, 16)
                 .background {
                     ScrollViewPinch(onChange: pinchChanged, onEnd: pinchEnded)
+                }
+                .background {
+                    ScrollViewGridInteractions(menuEnabled: true,
+                                               reorderEnabled: true,
+                                               cornerRadius: FolderTile.cornerRadius(columns: columns),
+                                               itemAt: folderHit(at:),
+                                               frameOf: { tileFrames.covers[$0] },
+                                               menuItems: folderMenuItems,
+                                               onMenuItemChange: { menuFolderID = $0 },
+                                               onReorderBegin: reorderBegan,
+                                               onReorderMove: reorderMoved,
+                                               onReorderEnd: reorderEnded)
                 }
             }
             .padding(.bottom, 28)
@@ -87,31 +130,95 @@ struct HomeView: View {
         .sheet(isPresented: $showingSettings) {
             SettingsView()
         }
-        .alert(nameAlert == .create ? "新しいフォルダ" : "名前を変更",
+        .alert(nameAlert == .create ? String(localized: "新しいフォルダ") : String(localized: "名前を変更"),
                isPresented: Binding(get: { nameAlert != nil }, set: { if !$0 { nameAlert = nil } })) {
             TextField("名前", text: $nameText)
-            Button(nameAlert == .create ? "作成" : "変更") { commitName() }
+            Button(nameAlert == .create ? String(localized: "作成") : String(localized: "変更")) { commitName() }
             Button("キャンセル", role: .cancel) {}
         } message: {
             Text("フォルダの名前を入力してください。")
         }
     }
 
-    @ViewBuilder
-    private func folderMenu(_ folder: FolderSummary) -> some View {
-        if !folder.isInbox {
-            Button {
+    /// The long-press menu of a folder; "未分類" has none.
+    private func folderMenuItems(_ id: UUID) -> [GridMenuItem] {
+        guard let folder = library.folder(id: id), !folder.isInbox else { return [] }
+        return [
+            GridMenuItem(title: String(localized: "名前を変更"), systemImage: "pencil") {
                 nameText = folder.name
                 nameAlert = .rename(folder.id)
-            } label: {
-                Label("名前を変更", systemImage: "pencil")
-            }
-            Button(role: .destructive) {
+            },
+            GridMenuItem(title: String(localized: "フォルダを削除"), systemImage: "trash", isDestructive: true) {
                 deletingFolder = folder
-            } label: {
-                Label("フォルダを削除", systemImage: "trash")
+            },
+        ]
+    }
+
+    // MARK: - Rearranging
+
+    /// The folder under a point (window coordinates), with its cover as the picture that lifts.
+    private func folderHit(at point: CGPoint) -> GridItemHit? {
+        guard pinchBaseColumns == nil, nameAlert == nil,
+              let id = tileFrames.tiles.first(where: { $0.value.contains(point) })?.key,
+              let folder = library.folder(id: id), let cover = tileFrames.covers[id] else { return nil }
+        return GridItemHit(id: id, frame: cover, image: coverImage(for: folder, side: cover.width))
+    }
+
+    private func coverImage(for folder: FolderSummary, side: CGFloat) -> UIImage {
+        if let ref = folder.cover {
+            let pixelSide = Int(side * displayScale)
+            if let image = ImagePipeline.shared.cachedThumbnail(for: ref, pixelSide: pixelSide)
+                ?? ImagePipeline.shared.bestCachedImage(for: ref) {
+                return image
             }
         }
+        // An empty folder: its tinted square with the symbol, as on the tile.
+        let size = CGSize(width: max(side, 1), height: max(side, 1))
+        return UIGraphicsImageRenderer(size: size).image { context in
+            UIColor(Color.libraryAccent).withAlphaComponent(0.15).setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            let configuration = UIImage.SymbolConfiguration(pointSize: size.width * 0.25, weight: .light)
+            let name = folder.isInbox ? "tray" : "photo.on.rectangle.angled"
+            if let symbol = UIImage(systemName: name, withConfiguration: configuration)?
+                .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal) {
+                symbol.draw(at: CGPoint(x: (size.width - symbol.size.width) / 2, y: (size.height - symbol.size.height) / 2))
+            }
+        }
+    }
+
+    private func reorderBegan(_ id: UUID) {
+        draggingFolderID = id
+        dragOrder = displayedFolders.map(\.id)
+    }
+
+    /// While dragging, the folder takes the place of the folder under the finger.
+    private func reorderMoved(_ id: UUID, to point: CGPoint) {
+        guard var order = dragOrder, let from = order.firstIndex(of: id),
+              let target = tileFrames.tiles.first(where: { $0.key != id && $0.value.contains(point) })?.key,
+              let to = order.firstIndex(of: target) else { return }
+        order.remove(at: from)
+        order.insert(id, at: to)
+        withAnimation(.smooth(duration: 0.25)) { dragOrder = order }
+    }
+
+    /// The folder was let go: a changed order is kept as "カスタム".
+    private func reorderEnded() {
+        guard draggingFolderID != nil else { return }
+        draggingFolderID = nil
+        if let order = dragOrder, order != sortedFolders.map(\.id) {
+            library.setFolderOrder(order)
+            folderSortRaw = FolderSort.custom.rawValue
+        }
+        dragOrder = nil
+    }
+
+    /// VoiceOver: moves a folder one place earlier or later.
+    private func shiftFolder(_ id: UUID, by offset: Int) {
+        var order = sortedFolders.map(\.id)
+        guard let index = order.firstIndex(of: id), order.indices.contains(index + offset) else { return }
+        order.swapAt(index, index + offset)
+        library.setFolderOrder(order)
+        folderSortRaw = FolderSort.custom.rawValue
     }
 
     /// The delete confirmation points at the folder it was opened from.
@@ -134,16 +241,17 @@ struct HomeView: View {
     private func play(_ preset: PresetSummary) {
         let photos = library.photos(inFolders: preset.folderIDs)
         guard !photos.isEmpty else {
-            library.alert = AppAlert(title: "写真がありません",
-                                     message: "「\(preset.name)」のフォルダに写真がありません。")
+            library.alert = AppAlert(title: String(localized: "写真がありません"),
+                                     message: String(localized: "「\(preset.name)」のフォルダに写真がありません。"))
             return
         }
         app.startSlideshow(photos: photos, startID: nil, shuffle: preset.shuffle, origin: .preset)
     }
 
     private func open(_ folder: FolderSummary) {
-        // A finger lifted at the end of a pinch is not a tap.
-        guard pinchBaseColumns == nil, Date.now.timeIntervalSince(pinchEndedAt) > 0.35 else { return }
+        // A finger lifted at the end of a pinch, a long press that opened the menu or a drag is not a tap.
+        guard pinchBaseColumns == nil, menuFolderID == nil, draggingFolderID == nil,
+              Date.now.timeIntervalSince(pinchEndedAt) > 0.35 else { return }
         app.path.append(folder.id)
     }
 
@@ -173,10 +281,18 @@ struct HomeView: View {
 struct FolderTile: View {
     let folder: FolderSummary
     let columns: Int
+    /// While its menu is open, the cover steps aside for the menu's lifted copy.
+    var coverHidden = false
+    /// Where the cover is (window coordinates), for the long press and dragging on the home screen.
+    var onCoverFrame: ((CGRect) -> Void)?
     @Environment(\.displayScale) private var displayScale
 
     private var compact: Bool { columns >= 4 }
-    private var cornerRadius: CGFloat { [2: 22, 3: 18, 4: 16, 5: 14][columns] ?? 12 }
+    private var cornerRadius: CGFloat { Self.cornerRadius(columns: columns) }
+
+    static func cornerRadius(columns: Int) -> CGFloat {
+        [2: 22, 3: 18, 4: 16, 5: 14][columns] ?? 12
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: compact ? 5 : 8) {
@@ -195,6 +311,8 @@ struct FolderTile: View {
                             .padding(compact ? 5 : 8)
                     }
                 }
+                .opacity(coverHidden ? 0 : 1)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onCoverFrame?($0) }
             HStack(spacing: 4) {
                 if folder.isInbox {
                     Image(systemName: "tray.fill")
@@ -233,6 +351,18 @@ struct FolderTile: View {
 
 /// Settings button followed by one glass button per custom slideshow. Tap plays a slideshow;
 /// slideshows are edited in Settings.
+/// Where the folder tiles are on screen (window coordinates). Not observed: the frames change
+/// while scrolling, and nothing has to be redrawn for that.
+final class FolderTileFrames {
+    var tiles: [UUID: CGRect] = [:]
+    var covers: [UUID: CGRect] = [:]
+
+    func remove(_ id: UUID) {
+        tiles[id] = nil
+        covers[id] = nil
+    }
+}
+
 struct PresetBar: View {
     let presets: [PresetSummary]
     let onSettings: () -> Void

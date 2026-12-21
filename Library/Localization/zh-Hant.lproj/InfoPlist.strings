@@ -1,0 +1,4 @@
+/* zh-Hant: why Library asks for access to the photo library. */
+
+"NSPhotoLibraryAddUsageDescription" = "用於將輸出的照片儲存到「照片」App。";
+"NSPhotoLibraryUsageDescription" = "開啟「匯入後從『照片』App 中刪除」時，用於刪除已匯入的原始照片。";

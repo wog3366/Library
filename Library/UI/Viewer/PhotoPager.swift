@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// Horizontally paged, zoomable photos (UIKit, for Photos-app-like gestures):
 /// pinch and double-tap to zoom, tap to toggle the bars, drag down at normal size to close.
@@ -10,6 +11,8 @@ struct PhotoPager: UIViewRepresentable {
     let displayPixelSize: Int
     let onPageChange: (UUID) -> Void
     let onTap: () -> Void
+    /// A finger touched the photos, before any gesture is recognized.
+    let onTouchDown: () -> Void
     let onDismissProgress: (CGFloat) -> Void
     let onDismiss: (CGRect, UIImage?) -> Void
 
@@ -26,6 +29,7 @@ struct PhotoPager: UIViewRepresentable {
     private func apply(to view: PhotoPagerView) {
         view.onPageChange = onPageChange
         view.onTap = onTap
+        view.onTouchDown = onTouchDown
         view.onDismissProgress = onDismissProgress
         view.onDismiss = onDismiss
         view.displayPixelSize = displayPixelSize
@@ -39,6 +43,7 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
 
     var onPageChange: ((UUID) -> Void)?
     var onTap: (() -> Void)?
+    var onTouchDown: (() -> Void)?
     var onDismissProgress: ((CGFloat) -> Void)?
     var onDismiss: ((CGRect, UIImage?) -> Void)?
     var displayPixelSize = 2048
@@ -86,6 +91,9 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
         singleTap.require(toFail: doubleTap)
         collectionView.addGestureRecognizer(doubleTap)
         collectionView.addGestureRecognizer(singleTap)
+
+        let touchDown = TouchDownObserver { [weak self] in self?.onTouchDown?() }
+        collectionView.addGestureRecognizer(touchDown)
     }
 
     required init?(coder: NSCoder) {
@@ -411,5 +419,25 @@ final class PagerLayout: UICollectionViewFlowLayout {
         shrinking.alpha = 0
         shrinking.transform = CGAffineTransform(scaleX: 0.8, y: 0.8)
         return shrinking
+    }
+}
+
+/// Reports a finger touching down without taking part in any gesture: it fails at once, so every
+/// other recognizer goes on as if it were not there.
+final class TouchDownObserver: UIGestureRecognizer {
+    private let onTouchDown: () -> Void
+
+    init(onTouchDown: @escaping () -> Void) {
+        self.onTouchDown = onTouchDown
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        super.touchesBegan(touches, with: event)
+        onTouchDown()
+        state = .failed
     }
 }

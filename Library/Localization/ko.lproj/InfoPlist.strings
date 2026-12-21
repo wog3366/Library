@@ -1,0 +1,4 @@
+/* ko: why Library asks for access to the photo library. */
+
+"NSPhotoLibraryAddUsageDescription" = "내보낸 사진을 사진 앱에 저장할 때 사용합니다.";
+"NSPhotoLibraryUsageDescription" = "“가져온 후 사진 앱에서 삭제”를 켰을 때 가져온 원본 사진을 삭제하는 데 사용합니다.";

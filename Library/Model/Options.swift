@@ -19,6 +19,8 @@ enum SettingsKeys {
     static let slideshowAutoZoom = "slideshowAutoZoom"
     static let slideshowZoomPortrait = "slideshowZoomPortrait"
     static let slideshowZoomLandscape = "slideshowZoomLandscape"
+    /// The folder (its id) that images saved from other apps go into; empty or gone means "未分類".
+    static let shareDestination = "shareDestination"
 }
 
 /// Light or dark appearance chosen in Settings. `.system` follows the iPhone.
@@ -31,9 +33,9 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .system: return "iPhone と同じ"
-        case .light: return "ライト"
-        case .dark: return "ダーク"
+        case .system: return String(localized: "iPhone と同じ")
+        case .light: return String(localized: "ライト")
+        case .dark: return String(localized: "ダーク")
         }
     }
 
@@ -53,20 +55,26 @@ enum FolderSort: String, CaseIterable, Identifiable {
     case recentlyAdded
     case name
     case count
+    /// The order the folders were dragged into on the home screen ("未分類" too).
+    case custom
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .createdNewest: return "新しい追加順"
-        case .createdOldest: return "古い追加順"
-        case .recentlyAdded: return "写真を最近追加した順"
-        case .name: return "名前順"
-        case .count: return "枚数の多い順"
+        case .createdNewest: return String(localized: "新しい追加順")
+        case .createdOldest: return String(localized: "古い追加順")
+        case .recentlyAdded: return String(localized: "写真を最近追加した順")
+        case .name: return String(localized: "名前順")
+        case .count: return String(localized: "枚数の多い順")
+        case .custom: return String(localized: "カスタム")
         }
     }
 
     func sorted(_ folders: [FolderSummary]) -> [FolderSummary] {
+        if self == .custom {
+            return folders.sorted { $0.sortIndex != $1.sortIndex ? $0.sortIndex < $1.sortIndex : $0.createdAt < $1.createdAt }
+        }
         let inbox = folders.filter(\.isInbox)
         let others = folders.filter { !$0.isInbox }
         let ordered: [FolderSummary]
@@ -81,6 +89,8 @@ enum FolderSort: String, CaseIterable, Identifiable {
             ordered = others.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         case .count:
             ordered = others.sorted { $0.count != $1.count ? $0.count > $1.count : $0.createdAt > $1.createdAt }
+        case .custom:
+            ordered = others
         }
         return inbox + ordered
     }
@@ -102,12 +112,12 @@ enum PhotoSort: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .addedNewest: return "追加日が新しい順"
-        case .addedOldest: return "追加日が古い順"
-        case .takenNewest: return "撮影日が新しい順"
-        case .takenOldest: return "撮影日が古い順"
-        case .custom: return "カスタム"
-        case .random: return "ランダム"
+        case .addedNewest: return String(localized: "追加日が新しい順")
+        case .addedOldest: return String(localized: "追加日が古い順")
+        case .takenNewest: return String(localized: "撮影日が新しい順")
+        case .takenOldest: return String(localized: "撮影日が古い順")
+        case .custom: return String(localized: "カスタム")
+        case .random: return String(localized: "ランダム")
         }
     }
 
@@ -143,7 +153,7 @@ enum SlideshowInterval {
     }
 
     static func label(at index: Int) -> String {
-        options[clamped(index)].map { "\($0)秒" } ?? "自動遷移なし"
+        options[clamped(index)].map { String(localized: "\($0)秒") } ?? String(localized: "自動遷移なし")
     }
 }
 
@@ -163,9 +173,9 @@ enum SlideshowTransition {
 
     static func label(at index: Int) -> String {
         let value = seconds(at: index)
-        if value == 0 { return "すぐ" }
-        if value == value.rounded() { return "\(Int(value))秒" }
-        return String(format: "%.1f秒", value)
+        if value == 0 { return String(localized: "すぐ") }
+        if value == value.rounded() { return String(localized: "\(Int(value))秒") }
+        return String(localized: "\(value.formatted(.number.precision(.fractionLength(1))))秒")
     }
 }
 
@@ -180,8 +190,12 @@ enum SlideshowZoom {
         min(max(tenths, range.lowerBound), range.upperBound)
     }
 
+    /// "8割" in Japanese, "80%" (as the language writes it) in the others.
     static func label(_ tenths: Int) -> String {
-        "\(clamped(tenths))割"
+        let value = clamped(tenths)
+        let language = Bundle.main.preferredLocalizations.first ?? "ja"
+        guard !language.hasPrefix("ja") else { return "\(value)割" }
+        return (Double(value) / 10).formatted(.percent.locale(Locale(identifier: language)))
     }
 
     /// Extra scale to apply on top of aspect-fit. Fitting leaves empty bands along one axis;

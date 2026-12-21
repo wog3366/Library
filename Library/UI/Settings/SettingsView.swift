@@ -1,62 +1,25 @@
 import Photos
 import SwiftUI
 
-/// Slideshow settings (interval, custom slideshows) and library settings.
+/// Settings, in this order: 表示, ライブラリ, カスタムスライドショー, スライドショー (a page of its own,
+/// so that its sliders are not touched by mistake while scrolling), バックアップ, 情報.
 struct SettingsView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(SettingsKeys.slideshowInterval) private var intervalIndex = SlideshowInterval.defaultIndex
     @AppStorage(SettingsKeys.folderSort) private var folderSortRaw = FolderSort.createdNewest.rawValue
     @AppStorage(SettingsKeys.deleteAfterImport) private var deleteAfterImport = false
-    @AppStorage(SettingsKeys.slideshowTransition) private var transitionIndex = SlideshowTransition.defaultIndex
-    @AppStorage(SettingsKeys.slideshowShowsSlider) private var showsSlider = true
-    @AppStorage(SettingsKeys.slideshowAutoZoom) private var autoZoom = false
-    @AppStorage(SettingsKeys.slideshowZoomPortrait) private var zoomPortrait = SlideshowZoom.defaultTenths
-    @AppStorage(SettingsKeys.slideshowZoomLandscape) private var zoomLandscape = SlideshowZoom.defaultTenths
     @AppStorage(SettingsKeys.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
+    @AppStorage(SettingsKeys.shareDestination) private var shareDestinationRaw = ""
     @State private var creatingPreset = false
     @State private var permissionMessage: String?
     @State private var backup = BackupController()
+    @State private var editMode: EditMode = .inactive
+    @State private var language = AppLanguage.fromAppDefaults()
+    @State private var languageChanged = false
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("スライドショー") {
-                    sliderRow("切り替えの間隔", value: SlideshowInterval.label(at: intervalIndex)) {
-                        StepSlider.interval(index: $intervalIndex)
-                    }
-                    sliderRow("切り替え時間", value: SlideshowTransition.label(at: transitionIndex)) {
-                        StepSlider(index: $transitionIndex, count: SlideshowTransition.options.count,
-                                   label: "切り替え時間", valueText: SlideshowTransition.label(at:),
-                                   endLabels: ("すぐ", SlideshowTransition.label(at: SlideshowTransition.options.count - 1)),
-                                   identifier: "transition.slider")
-                    }
-                    Toggle("スライダーを表示する", isOn: $showsSlider)
-                        .accessibilityIdentifier("settings.showsSlider")
-                    Toggle("自動で写真を拡大する", isOn: $autoZoom.animation())
-                        .accessibilityIdentifier("settings.autoZoom")
-                    if autoZoom {
-                        zoomRow("縦向き", tenths: $zoomPortrait, identifier: "zoom.portrait")
-                        zoomRow("横向き", tenths: $zoomLandscape, identifier: "zoom.landscape")
-                    }
-                }
-
-                Section("カスタムスライドショー") {
-                    ForEach(library.presets) { preset in
-                        NavigationLink {
-                            PresetEditorView(preset: preset, isSheet: false)
-                        } label: {
-                            PresetRow(preset: preset, folderNames: folderNames(for: preset))
-                        }
-                    }
-                    Button {
-                        creatingPreset = true
-                    } label: {
-                        Label("新しいスライドショーを作成", systemImage: "plus.circle.fill")
-                    }
-                    .accessibilityIdentifier("settings.newPreset")
-                }
-
                 Section("表示") {
                     Picker("外観モード", selection: $appearanceRaw) {
                         ForEach(AppearanceMode.allCases) { mode in
@@ -64,19 +27,76 @@ struct SettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("settings.appearance")
+                    Picker("言語", selection: $language) {
+                        ForEach(AppLanguage.allCases) { language in
+                            Text(language.nativeName).tag(language)
+                        }
+                    }
+                    // Not while photos are being saved: "Library を終了" would cut that short.
+                    .disabled(backup.isBusy || library.importProgress != nil)
+                    .accessibilityIdentifier("settings.language")
+                    .onChange(of: language) { _, newValue in
+                        newValue.apply()
+                        languageChanged = true
+                    }
                 }
 
-                Section {
-                    Picker("フォルダの並び順", selection: $folderSortRaw) {
+                Section("ライブラリ") {
+                    Picker("フォルダの並び順", selection: folderSortBinding) {
                         ForEach(FolderSort.allCases) { sort in
                             Text(sort.title).tag(sort.rawValue)
                         }
                     }
+                    .accessibilityIdentifier("settings.folderSort")
+                    Picker("保存先フォルダ", selection: shareDestinationBinding) {
+                        ForEach(sortedFolders) { folder in
+                            Text(folder.name).tag(folder.isInbox ? "" : folder.id.uuidString)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.shareDestination")
                     Toggle("読み込み後に写真アプリから削除", isOn: deleteBinding)
+                }
+
+                Section {
+                    ForEach(library.presets) { preset in
+                        NavigationLink {
+                            PresetEditorView(preset: preset, isSheet: false)
+                        } label: {
+                            PresetRow(preset: preset, folderNames: folderNames(for: preset))
+                        }
+                        .accessibilityIdentifier("settings.preset.\(preset.name)")
+                    }
+                    .onMove { library.movePresets(fromOffsets: $0, toOffset: $1) }
+                    if !editMode.isEditing {
+                        Button {
+                            creatingPreset = true
+                        } label: {
+                            Label("新しいスライドショーを作成", systemImage: "plus.circle.fill")
+                        }
+                        .accessibilityIdentifier("settings.newPreset")
+                    }
                 } header: {
-                    Text("ライブラリ")
-                } footer: {
-                    Text("オンにすると、Library に読み込み終えた写真を写真アプリから削除します。削除の前に iOS の確認が表示され、削除した写真は写真アプリの「最近削除した項目」に一定期間残ります。")
+                    HStack {
+                        Text("カスタムスライドショー")
+                        Spacer()
+                        if library.presets.count > 1 || editMode.isEditing {
+                            Button(editMode.isEditing ? String(localized: "完了") : String(localized: "並べ替え")) {
+                                withAnimation { editMode = editMode.isEditing ? .inactive : .active }
+                            }
+                            .font(.subheadline)
+                            .textCase(nil)
+                            .accessibilityIdentifier("settings.reorderPresets")
+                        }
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        SlideshowSettingsView()
+                    } label: {
+                        Text("スライドショー")
+                    }
+                    .accessibilityIdentifier("settings.slideshow")
                 }
 
                 BackupSection(backup: backup)
@@ -85,6 +105,7 @@ struct SettingsView: View {
                     LabeledContent("バージョン", value: Self.versionString)
                 }
             }
+            .environment(\.editMode, $editMode)
             .interactiveDismissDisabled(backup.isBusy)
             .navigationTitle("設定")
             .navigationBarTitleDisplayMode(.inline)
@@ -100,6 +121,13 @@ struct SettingsView: View {
                     PresetEditorView(preset: nil, isSheet: true)
                 }
             }
+            .alert("言語を変更しました", isPresented: $languageChanged) {
+                // iOS reads the language when Library starts, as when it is changed in the Settings app.
+                Button("Library を終了") { exit(0) }
+                Button("あとで", role: .cancel) {}
+            } message: {
+                Text("Library を開き直すと、選んだ言語で表示されます。")
+            }
             .alert("写真へのアクセス",
                    isPresented: Binding(get: { permissionMessage != nil }, set: { if !$0 { permissionMessage = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -107,6 +135,27 @@ struct SettingsView: View {
                 Text(permissionMessage ?? "")
             }
         }
+    }
+
+    private var sortedFolders: [FolderSummary] {
+        (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders)
+    }
+
+    /// Choosing "カスタム" starts from the order shown until then.
+    private var folderSortBinding: Binding<String> {
+        Binding(get: { folderSortRaw }, set: { newValue in
+            if newValue == FolderSort.custom.rawValue, folderSortRaw != newValue {
+                library.setFolderOrder(sortedFolders.map(\.id))
+            }
+            folderSortRaw = newValue
+        })
+    }
+
+    /// "未分類" unless another folder that still exists was chosen.
+    private var shareDestinationBinding: Binding<String> {
+        Binding(get: {
+            library.folders.contains { !$0.isInbox && $0.id.uuidString == shareDestinationRaw } ? shareDestinationRaw : ""
+        }, set: { shareDestinationRaw = $0 })
     }
 
     /// Turning the option on asks for photo library access, which deleting requires.
@@ -122,46 +171,18 @@ struct SettingsView: View {
                     deleteAfterImport = true
                 case .limited:
                     deleteAfterImport = true
-                    permissionMessage = "写真へのアクセスが「選択した写真」に限られています。許可していない写真は削除できません。確実に削除するには、設定アプリ › Library › 写真 で「フルアクセス」を選んでください。"
+                    permissionMessage = String(localized: "写真へのアクセスが「選択した写真」に限られています。許可していない写真は削除できません。確実に削除するには、設定アプリ › Library › 写真 で「フルアクセス」を選んでください。")
                 default:
                     deleteAfterImport = false
-                    permissionMessage = "写真へのアクセスが許可されていないため、オンにできません。設定アプリ › Library › 写真 で許可してください。"
+                    permissionMessage = String(localized: "写真へのアクセスが許可されていないため、オンにできません。設定アプリ › Library › 写真 で許可してください。")
                 }
             }
         })
     }
 
-    private func sliderRow<Content: View>(_ title: String, value: String,
-                                         @ViewBuilder slider: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(title)
-                Spacer()
-                Text(value)
-                    .foregroundStyle(.secondary)
-                    .monospacedDigit()
-            }
-            slider()
-        }
-        .padding(.vertical, 6)
-    }
-
-    /// How far "自動で写真を拡大する" enlarges photos, in tenths of the screen (4割 to 10割).
-    private func zoomRow(_ title: String, tenths: Binding<Int>, identifier: String) -> some View {
-        let lower = SlideshowZoom.range.lowerBound
-        let index = Binding(get: { SlideshowZoom.clamped(tenths.wrappedValue) - lower },
-                            set: { tenths.wrappedValue = SlideshowZoom.clamped($0 + lower) })
-        return sliderRow(title, value: SlideshowZoom.label(tenths.wrappedValue)) {
-            StepSlider(index: index, count: SlideshowZoom.range.count, label: "\(title)の拡大",
-                       valueText: { SlideshowZoom.label($0 + lower) },
-                       endLabels: (SlideshowZoom.label(lower), SlideshowZoom.label(SlideshowZoom.range.upperBound)),
-                       identifier: identifier)
-        }
-    }
-
     private func folderNames(for preset: PresetSummary) -> String {
         let names = preset.folderIDs.compactMap { library.folder(id: $0)?.name }
-        return names.isEmpty ? "フォルダがありません" : names.joined(separator: "、")
+        return names.isEmpty ? String(localized: "フォルダがありません") : ListFormatter.localizedString(byJoining: names)
     }
 
     static var versionString: String {
@@ -169,6 +190,70 @@ struct SettingsView: View {
         let version = info?["CFBundleShortVersionString"] as? String ?? "?"
         let build = info?["CFBundleVersion"] as? String ?? "?"
         return "\(version)（\(build)）"
+    }
+}
+
+/// Settings › スライドショー: how a slideshow plays.
+struct SlideshowSettingsView: View {
+    @AppStorage(SettingsKeys.slideshowInterval) private var intervalIndex = SlideshowInterval.defaultIndex
+    @AppStorage(SettingsKeys.slideshowTransition) private var transitionIndex = SlideshowTransition.defaultIndex
+    @AppStorage(SettingsKeys.slideshowShowsSlider) private var showsSlider = true
+    @AppStorage(SettingsKeys.slideshowAutoZoom) private var autoZoom = false
+    @AppStorage(SettingsKeys.slideshowZoomPortrait) private var zoomPortrait = SlideshowZoom.defaultTenths
+    @AppStorage(SettingsKeys.slideshowZoomLandscape) private var zoomLandscape = SlideshowZoom.defaultTenths
+
+    var body: some View {
+        Form {
+            Section {
+                sliderRow(Text("切り替えの間隔"), value: SlideshowInterval.label(at: intervalIndex)) {
+                    StepSlider.interval(index: $intervalIndex)
+                }
+                sliderRow(Text("切り替え時間"), value: SlideshowTransition.label(at: transitionIndex)) {
+                    StepSlider(index: $transitionIndex, count: SlideshowTransition.options.count,
+                               label: String(localized: "切り替え時間"), valueText: SlideshowTransition.label(at:),
+                               identifier: "transition.slider")
+                }
+                Toggle("スライドショーごとに間隔を変更する", isOn: $showsSlider)
+                    .accessibilityIdentifier("settings.showsSlider")
+            }
+            Section {
+                Toggle("自動で写真を拡大する", isOn: $autoZoom.animation())
+                    .accessibilityIdentifier("settings.autoZoom")
+                if autoZoom {
+                    zoomRow(String(localized: "縦向き"), tenths: $zoomPortrait, identifier: "zoom.portrait")
+                    zoomRow(String(localized: "横向き"), tenths: $zoomLandscape, identifier: "zoom.landscape")
+                }
+            }
+        }
+        .navigationTitle("スライドショー")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func sliderRow<Content: View>(_ title: Text, value: String,
+                                         @ViewBuilder slider: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                title
+                Spacer()
+                Text(value)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+            slider()
+        }
+        .padding(.vertical, 2)
+    }
+
+    /// How far "自動で写真を拡大する" enlarges photos, in tenths of the screen (4割 to 10割).
+    private func zoomRow(_ title: String, tenths: Binding<Int>, identifier: String) -> some View {
+        let lower = SlideshowZoom.range.lowerBound
+        let index = Binding(get: { SlideshowZoom.clamped(tenths.wrappedValue) - lower },
+                            set: { tenths.wrappedValue = SlideshowZoom.clamped($0 + lower) })
+        return sliderRow(Text(title), value: SlideshowZoom.label(tenths.wrappedValue)) {
+            StepSlider(index: index, count: SlideshowZoom.range.count, label: String(localized: "\(title)の拡大"),
+                       valueText: { SlideshowZoom.label($0 + lower) },
+                       identifier: identifier)
+        }
     }
 }
 
@@ -252,10 +337,22 @@ struct PresetEditorView: View {
                     Button("このスライドショーを削除", role: .destructive) {
                         confirmingDelete = true
                     }
+                    .accessibilityIdentifier("preset.delete")
+                    // Attached to the button, so that the dialog points at it.
+                    .confirmationDialog("このスライドショーを削除しますか？", isPresented: $confirmingDelete,
+                                        titleVisibility: .visible) {
+                        Button("削除", role: .destructive) {
+                            if let preset { library.deletePreset(preset.id) }
+                            dismiss()
+                        }
+                        Button("キャンセル", role: .cancel) {}
+                    } message: {
+                        Text("フォルダと写真は削除されません。")
+                    }
                 }
             }
         }
-        .navigationTitle(preset == nil ? "新しいスライドショー" : "スライドショーを編集")
+        .navigationTitle(preset == nil ? String(localized: "新しいスライドショー") : String(localized: "スライドショーを編集"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if isSheet {
@@ -269,15 +366,6 @@ struct PresetEditorView: View {
                     .disabled(!canSave)
                     .accessibilityIdentifier("preset.save")
             }
-        }
-        .confirmationDialog("このスライドショーを削除しますか？", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("削除", role: .destructive) {
-                if let preset { library.deletePreset(preset.id) }
-                dismiss()
-            }
-            Button("キャンセル", role: .cancel) {}
-        } message: {
-            Text("フォルダと写真は削除されません。")
         }
     }
 

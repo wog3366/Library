@@ -1,0 +1,4 @@
+/* fr: why Library asks for access to the photo library. */
+
+"NSPhotoLibraryAddUsageDescription" = "Utilisé pour enregistrer les photos exportées dans l’app Photos.";
+"NSPhotoLibraryUsageDescription" = "Utilisé pour supprimer les photos d’origine importées lorsque « Supprimer de Photos après l’importation » est activé.";

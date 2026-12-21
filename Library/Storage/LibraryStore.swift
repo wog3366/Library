@@ -11,6 +11,8 @@ struct FolderSummary: Identifiable, Hashable {
     let count: Int
     let cover: PhotoRef?
     let photoSort: PhotoSort
+    /// Place in the folder order "カスタム".
+    let sortIndex: Double
 }
 
 struct PresetSummary: Identifiable, Hashable {
@@ -37,8 +39,8 @@ enum LibraryError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .unreadableImage: return "画像として読み込めませんでした。"
-        case .tooLarge: return "画像が大きすぎます（1億5000万画素まで）。"
+        case .unreadableImage: return String(localized: "画像として読み込めませんでした。")
+        case .tooLarge: return String(localized: "画像が大きすぎます（1億5000万画素まで）。")
         }
     }
 }
@@ -98,14 +100,17 @@ final class LibraryStore {
             var coverDescriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.folderID == id }, sortBy: sort.descriptors)
             coverDescriptor.fetchLimit = 1
             let cover = (try? context.fetch(coverDescriptor))?.first.map { PhotoRef($0) }
-            return FolderSummary(id: id, name: folder.name, createdAt: folder.createdAt,
+            // "未分類" is named in the language shown, whatever it was called when it was made.
+            let name = folder.isSystemInbox ? String(localized: "未分類") : folder.name
+            return FolderSummary(id: id, name: name, createdAt: folder.createdAt,
                                  lastAddedAt: folder.lastAddedAt, isInbox: folder.isSystemInbox,
-                                 count: count, cover: cover, photoSort: sort)
+                                 count: count, cover: cover, photoSort: sort, sortIndex: folder.sortIndex)
         }
     }
 
     private func reloadPresets() {
-        let all = (try? context.fetch(FetchDescriptor<SlideshowPreset>(sortBy: [SortDescriptor(\SlideshowPreset.createdAt)]))) ?? []
+        let order = [SortDescriptor(\SlideshowPreset.sortIndex), SortDescriptor(\SlideshowPreset.createdAt)]
+        let all = (try? context.fetch(FetchDescriptor<SlideshowPreset>(sortBy: order))) ?? []
         presets = all.map { PresetSummary(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle) }
     }
 
@@ -134,9 +139,25 @@ final class LibraryStore {
         let name = Self.cleanName(rawName)
         guard !name.isEmpty else { return nil }
         let folder = Folder(name: name)
+        // In the order "カスタム", a new folder comes first, like a new photo.
+        folder.sortIndex = (folders.map(\.sortIndex).min() ?? 1) - 1
         context.insert(folder)
         commit()
         return folder.id
+    }
+
+    /// Keeps this order of the folders for "カスタム". Folders not listed follow, as they were.
+    func setFolderOrder(_ ids: [UUID]) {
+        let models = (try? context.fetch(FetchDescriptor<Folder>(sortBy: [SortDescriptor(\Folder.sortIndex),
+                                                                         SortDescriptor(\Folder.createdAt)]))) ?? []
+        let rank = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
+        let ordered = models.enumerated().sorted { a, b in
+            (rank[a.element.id] ?? ids.count + a.offset) < (rank[b.element.id] ?? ids.count + b.offset)
+        }
+        for (index, entry) in ordered.enumerated() where entry.element.sortIndex != Double(index) {
+            entry.element.sortIndex = Double(index)
+        }
+        commit()
     }
 
     func renameFolder(_ id: UUID, to rawName: String) {
@@ -302,7 +323,26 @@ final class LibraryStore {
     func createPreset(name rawName: String, folderIDs: [UUID], shuffle: Bool) {
         let name = Self.cleanName(rawName)
         guard !name.isEmpty, !folderIDs.isEmpty else { return }
-        context.insert(SlideshowPreset(name: name, folderIDs: folderIDs, shuffle: shuffle))
+        let preset = SlideshowPreset(name: name, folderIDs: folderIDs, shuffle: shuffle)
+        // A new slideshow comes last.
+        let last = ((try? context.fetch(FetchDescriptor<SlideshowPreset>())) ?? []).map(\.sortIndex).max()
+        preset.sortIndex = last.map { $0 + 1 } ?? 0
+        context.insert(preset)
+        commit()
+    }
+
+    /// Moves custom slideshows in their list (Settings), as `onMove` reports it.
+    func movePresets(fromOffsets source: IndexSet, toOffset destination: Int) {
+        var ids = presets.map(\.id)
+        let moving = source.sorted().filter { ids.indices.contains($0) }.map { ids[$0] }
+        guard !moving.isEmpty else { return }
+        let insertAt = destination - source.filter { $0 < destination }.count
+        ids.removeAll { moving.contains($0) }
+        ids.insert(contentsOf: moving, at: min(max(insertAt, 0), ids.count))
+        let models = (try? context.fetch(FetchDescriptor<SlideshowPreset>())) ?? []
+        for model in models {
+            if let index = ids.firstIndex(of: model.id) { model.sortIndex = Double(index) }
+        }
         commit()
     }
 
@@ -339,7 +379,7 @@ final class LibraryStore {
             appVersion: appVersion,
             folders: folders.map {
                 BackupManifest.FolderRecord(id: $0.id, name: $0.name, createdAt: $0.createdAt, lastAddedAt: $0.lastAddedAt,
-                      isSystemInbox: $0.isSystemInbox, photoSort: $0.photoSortRaw)
+                      isSystemInbox: $0.isSystemInbox, photoSort: $0.photoSortRaw, sortIndex: $0.sortIndex)
             },
             photos: photos.map {
                 BackupManifest.PhotoRecord(id: $0.id, folderID: $0.folderID, fileName: $0.fileName, editedFileName: $0.editedFileName,
@@ -348,7 +388,8 @@ final class LibraryStore {
                       shuffleIndex: $0.shuffleIndex)
             },
             presets: presets.map {
-                BackupManifest.PresetRecord(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle, createdAt: $0.createdAt)
+                BackupManifest.PresetRecord(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle,
+                                            createdAt: $0.createdAt, sortIndex: $0.sortIndex)
             }
         )
     }
@@ -375,9 +416,10 @@ final class LibraryStore {
                 targets[record.id] = record.id
             } else {
                 let name = Self.cleanName(record.name)
-                let folder = Folder(id: record.id, name: name.isEmpty ? "フォルダ" : name, createdAt: record.createdAt)
+                let folder = Folder(id: record.id, name: name.isEmpty ? String(localized: "フォルダ") : name, createdAt: record.createdAt)
                 folder.lastAddedAt = record.lastAddedAt
                 folder.photoSortRaw = (PhotoSort(rawValue: record.photoSort) ?? .addedNewest).rawValue
+                if let sortIndex = record.sortIndex, sortIndex.isFinite { folder.sortIndex = sortIndex }
                 context.insert(folder)
                 targets[record.id] = record.id
                 newFolders += 1
@@ -413,8 +455,10 @@ final class LibraryStore {
             let folderIDs = record.folderIDs.compactMap { targets[$0] }.filter { seen.insert($0).inserted }
             let name = Self.cleanName(record.name)
             guard !folderIDs.isEmpty, !name.isEmpty else { continue }
-            context.insert(SlideshowPreset(id: record.id, name: name, folderIDs: folderIDs, shuffle: record.shuffle,
-                                           createdAt: record.createdAt))
+            let preset = SlideshowPreset(id: record.id, name: name, folderIDs: folderIDs, shuffle: record.shuffle,
+                                         createdAt: record.createdAt)
+            if let sortIndex = record.sortIndex, sortIndex.isFinite { preset.sortIndex = sortIndex }
+            context.insert(preset)
             newPresets += 1
         }
 
@@ -430,6 +474,13 @@ final class LibraryStore {
     }
 
     // MARK: - Shared inbox
+
+    /// The folder chosen in Settings for images saved from other apps, while it exists.
+    var shareDestination: UUID? {
+        let raw = UserDefaults.standard.string(forKey: SettingsKeys.shareDestination) ?? ""
+        guard let id = UUID(uuidString: raw), folders.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
 
     /// Moves images saved by the share extension into "未分類".
     func importSharedInbox() {
@@ -454,7 +505,7 @@ final class LibraryStore {
                     }
                 }
             }.value
-            if !adopted.isEmpty, let inbox = inboxFolderID, addPhotos(adopted.map(\.1), to: inbox) {
+            if !adopted.isEmpty, let inbox = inboxFolderID, addPhotos(adopted.map(\.1), to: shareDestination ?? inbox) {
                 let imported = adopted.map(\.0)
                 Task.detached(priority: .utility) {
                     for url in imported { try? FileManager.default.removeItem(at: url) }
@@ -557,7 +608,7 @@ final class LibraryStore {
             return true
         } catch {
             context.rollback()
-            alert = AppAlert(title: "保存できませんでした", message: error.localizedDescription)
+            alert = AppAlert(title: String(localized: "保存できませんでした"), message: error.localizedDescription)
             return false
         }
     }

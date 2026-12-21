@@ -1,34 +1,45 @@
 import SwiftUI
 import UIKit
 
-/// A photo under the finger: its ID, its cell (window coordinates) and the image shown in it.
-struct GridPhotoHit {
+/// An item under the finger (a photo, a folder): its ID, the frame of its picture (window
+/// coordinates) and the image shown there.
+struct GridItemHit {
     let id: UUID
     let frame: CGRect
     let image: UIImage?
 }
 
-/// The long-press menu (share / move / delete) and drag-to-rearrange of the photo grid.
+/// One choice of a grid's long-press menu.
+struct GridMenuItem {
+    let title: String
+    let systemImage: String
+    var isDestructive = false
+    let action: () -> Void
+}
+
+/// The long-press menu and drag-to-rearrange of a grid (the photos of a folder, the folders on the
+/// home screen).
 ///
 /// SwiftUI's `.contextMenu` and `.onDrag` on the same cell did not hand over from the menu to a drag
 /// (iOS 26), so both are UIKit interactions on the grid's UIScrollView, which UIKit coordinates as in
-/// the Photos app: a long press shows the menu, and moving the finger then lifts the photo and drags it.
-/// The order shown while dragging is kept when the photo is let go. When rearranging is on, moving the
+/// the Photos app: a long press shows the menu, and moving the finger then lifts the item and drags it.
+/// The order shown while dragging is kept when the item is let go. When rearranging is on, moving the
 /// finger after a short press (0.3 s) starts the drag at once, without waiting for the menu.
-struct ScrollViewPhotoInteractions: UIViewRepresentable {
+struct ScrollViewGridInteractions: UIViewRepresentable {
     var menuEnabled: Bool
     var reorderEnabled: Bool
-    /// The photo at a point in window coordinates.
-    var photoAt: (CGPoint) -> GridPhotoHit?
-    /// Where a photo's cell is now (window coordinates), for the drop animation.
+    /// Corner radius of the item's picture, for the lifted copies.
+    var cornerRadius: CGFloat = 6
+    /// The item at a point in window coordinates.
+    var itemAt: (CGPoint) -> GridItemHit?
+    /// Where an item's picture is now (window coordinates), for the drop animation.
     var frameOf: (UUID) -> CGRect?
-    var onShare: (UUID) -> Void
-    var onMove: (UUID) -> Void
-    var onDelete: (UUID) -> Void
-    /// The photo whose menu is shown (nil once it has closed), so its cell can step aside for the preview.
-    var onMenuPhotoChange: (UUID?) -> Void
+    /// The menu's choices for an item; with none, no menu opens.
+    var menuItems: (UUID) -> [GridMenuItem]
+    /// The item whose menu is shown (nil once it has closed), so its cell can step aside for the preview.
+    var onMenuItemChange: (UUID?) -> Void
     var onReorderBegin: (UUID) -> Void
-    /// The dragged photo is over this point (window coordinates).
+    /// The dragged item is over this point (window coordinates).
     var onReorderMove: (UUID, CGPoint) -> Void
     var onReorderEnd: () -> Void
 
@@ -75,7 +86,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, UIContextMenuInteractionDelegate, UIDragInteractionDelegate,
                              UIDropInteractionDelegate, UIGestureRecognizerDelegate {
-        var parent: ScrollViewPhotoInteractions?
+        var parent: ScrollViewGridInteractions?
         private weak var scrollView: UIScrollView?
         private lazy var menuInteraction = UIContextMenuInteraction(delegate: self)
         private lazy var dragInteraction = UIDragInteraction(delegate: self)
@@ -90,15 +101,15 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             return recognizer
         }()
         private var menuAttached = false
-        private var menuHit: GridPhotoHit?
+        private var menuHit: GridItemHit?
         private var menuIsOpen = false
         /// A menu choice waits until the menu has gone, so that a sheet or dialog can be presented.
         private var pendingAction: (() -> Void)?
-        private var draggedHit: GridPhotoHit?
-        private var pressHit: GridPhotoHit?
+        private var draggedHit: GridItemHit?
+        private var pressHit: GridItemHit?
         private var pressStart: CGPoint = .zero
-        /// The photo moved by the press above (not by a system drag), and the copy that follows the finger.
-        private var quickHit: GridPhotoHit?
+        /// The item moved by the press above (not by a system drag), and the copy that follows the finger.
+        private var quickHit: GridItemHit?
         private var liftedView: UIView?
         private var liftOffset: CGSize = .zero
         private var dropLocation: CGPoint?
@@ -156,8 +167,8 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             scrollView?.convert(location, to: nil)
         }
 
-        /// A copy of the photo placed over its cell, for the menu and drag previews.
-        private func snapshot(of hit: GridPhotoHit) -> (view: UIView, path: UIBezierPath, center: CGPoint)? {
+        /// A copy of the item's picture placed over it, for the menu and drag previews.
+        private func snapshot(of hit: GridItemHit) -> (view: UIView, path: UIBezierPath, center: CGPoint)? {
             guard let scrollView else { return nil }
             let frame = scrollView.convert(hit.frame, from: nil)
             let imageView = UIImageView(image: hit.image)
@@ -165,7 +176,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             imageView.contentMode = .scaleAspectFill
             imageView.clipsToBounds = true
             imageView.frame = CGRect(origin: .zero, size: frame.size)
-            return (imageView, UIBezierPath(roundedRect: imageView.bounds, cornerRadius: 6),
+            return (imageView, UIBezierPath(roundedRect: imageView.bounds, cornerRadius: parent?.cornerRadius ?? 6),
                     CGPoint(x: frame.midX, y: frame.midY))
         }
 
@@ -174,30 +185,22 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
         func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                     configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
             guard let parent, parent.menuEnabled, let point = windowPoint(location),
-                  let hit = parent.photoAt(point) else { return nil }
+                  let hit = parent.itemAt(point) else { return nil }
+            let items = parent.menuItems(hit.id)
+            guard !items.isEmpty else { return nil }
             menuHit = hit
-            let id = hit.id
-            return UIContextMenuConfiguration(identifier: id.uuidString as NSString, previewProvider: nil) { [weak self] _ in
-                UIMenu(children: [
-                    UIAction(title: "共有", image: UIImage(systemName: "square.and.arrow.up")) { _ in
-                        self?.runAfterMenu { $0.onShare(id) }
-                    },
-                    UIAction(title: "フォルダへ移動", image: UIImage(systemName: "folder")) { _ in
-                        self?.runAfterMenu { $0.onMove(id) }
-                    },
-                    UIAction(title: "削除", image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
-                        self?.runAfterMenu { $0.onDelete(id) }
-                    },
-                ])
+            return UIContextMenuConfiguration(identifier: hit.id.uuidString as NSString, previewProvider: nil) { [weak self] _ in
+                UIMenu(children: items.map { item in
+                    UIAction(title: item.title, image: UIImage(systemName: item.systemImage),
+                             attributes: item.isDestructive ? .destructive : []) { _ in
+                        self?.runAfterMenu(item.action)
+                    }
+                })
             }
         }
 
-        private func runAfterMenu(_ action: @escaping (ScrollViewPhotoInteractions) -> Void) {
-            let run = { [weak self] in
-                guard let parent = self?.parent else { return }
-                action(parent)
-            }
-            if menuIsOpen { pendingAction = run } else { run() }
+        private func runAfterMenu(_ action: @escaping () -> Void) {
+            if menuIsOpen { pendingAction = action } else { action() }
         }
 
         private func menuPreview() -> UITargetedPreview? {
@@ -222,7 +225,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
                                     willDisplayMenuFor configuration: UIContextMenuConfiguration,
                                     animator: (any UIContextMenuInteractionAnimating)?) {
             menuIsOpen = true
-            parent?.onMenuPhotoChange(menuHit?.id)
+            parent?.onMenuItemChange(menuHit?.id)
             // Held still long enough for the menu: from here a system drag takes over if the finger moves.
             if pressHit != nil, quickHit == nil {
                 pressRecognizer.isEnabled = false
@@ -236,7 +239,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             let finish = { [weak self] in
                 guard let self else { return }
                 menuIsOpen = false
-                parent?.onMenuPhotoChange(nil)
+                parent?.onMenuItemChange(nil)
                 if draggedHit == nil { menuHit = nil }
                 let action = pendingAction
                 pendingAction = nil
@@ -253,9 +256,9 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
 
         func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: any UIDragSession) -> [UIDragItem] {
             guard let parent, parent.reorderEnabled, let scrollView, quickHit == nil else { return [] }
-            // From an open menu, the photo is the one the menu is for.
+            // From an open menu, the item is the one the menu is for.
             let opened = menuIsOpen ? menuHit : nil
-            guard let hit = opened ?? windowPoint(session.location(in: scrollView)).flatMap(parent.photoAt) else {
+            guard let hit = opened ?? windowPoint(session.location(in: scrollView)).flatMap(parent.itemAt) else {
                 return []
             }
             draggedHit = hit
@@ -280,7 +283,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             true
         }
 
-        /// A photo let go outside the grid still flies to its new place.
+        /// An item let go outside the grid still flies to its new place.
         func dragInteraction(_ interaction: UIDragInteraction, previewForCancelling item: UIDragItem,
                              withDefault defaultPreview: UITargetedDragPreview) -> UITargetedDragPreview? {
             retargeted(defaultPreview)
@@ -340,8 +343,8 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard gestureRecognizer === pressRecognizer else { return true }
             guard let parent, parent.reorderEnabled, !menuIsOpen, draggedHit == nil, quickHit == nil else { return false }
-            // The photo under the finger when it touched down, in case it drifts onto the next one.
-            pressHit = parent.photoAt(touch.location(in: nil))
+            // The item under the finger when it touched down, in case it drifts onto the next one.
+            pressHit = parent.itemAt(touch.location(in: nil))
             return pressHit != nil
         }
 
@@ -353,7 +356,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             return other !== scrollView?.panGestureRecognizer && !(other is UIPinchGestureRecognizer)
         }
 
-        /// Scrolling waits while a press on a photo can still become a drag, so a slight drift of
+        /// Scrolling waits while a press on an item can still become a drag, so a slight drift of
         /// the finger does not turn it into a scroll.
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
@@ -378,9 +381,9 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             }
         }
 
-        private func beginQuickDrag(_ hit: GridPhotoHit, at point: CGPoint) {
+        private func beginQuickDrag(_ hit: GridItemHit, at point: CGPoint) {
             guard let scrollView, let window = scrollView.window, let parent else { return }
-            // The menu and the system drag wait for the finger to stay still; this photo is already
+            // The menu and the system drag wait for the finger to stay still; this item is already
             // moving, so stop them for this touch (taking an interaction off cancels it).
             if menuAttached {
                 scrollView.removeInteraction(menuInteraction)
@@ -400,7 +403,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             imageView.backgroundColor = .secondarySystemFill
             imageView.contentMode = .scaleAspectFill
             imageView.clipsToBounds = true
-            imageView.layer.cornerRadius = 6
+            imageView.layer.cornerRadius = parent.cornerRadius
             lifted.addSubview(imageView)
             window.addSubview(lifted)
 
@@ -422,7 +425,7 @@ struct ScrollViewPhotoInteractions: UIViewRepresentable {
             startAutoScroll()
         }
 
-        /// Puts the photo down in its new place; the order shown is then saved.
+        /// Puts the item down in its new place; the order shown is then saved.
         private func endQuickDrag(animated: Bool) {
             guard let hit = quickHit, let lifted = liftedView else { return }
             stopAutoScroll()

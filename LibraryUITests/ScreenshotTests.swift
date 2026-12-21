@@ -9,11 +9,13 @@ final class ScreenshotTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    /// Starts Library with the sample library, in Japanese whatever the simulator's language is.
     @MainActor
     private func launch(dark: Bool, arguments: [String] = []) {
         XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
-        app.launchArguments = ["-uiTestSeed"] + (dark ? ["-uiTestDark"] : []) + arguments
+        app.launchArguments = ["-uiTestSeed", "-AppleLanguages", "(ja)", "-AppleLocale", "ja_JP"]
+            + (dark ? ["-uiTestDark"] : []) + arguments
         app.launch()
     }
 
@@ -445,11 +447,14 @@ final class ScreenshotTests: XCTestCase {
         launch(dark: false)
         waitFor("home.settings", timeout: 20).tap()
         waitFor("settings.done")
+        // The slideshow's sliders are on a page of their own.
+        reveal("settings.slideshow", label: "スライドショー").tap()
         XCTAssertFalse(element("zoom.portrait").exists)
         flip("settings.showsSlider")
         flip("settings.autoZoom")
         XCTAssertTrue(waitFor("zoom.portrait").exists, "zoom settings appear when it is turned on")
         snap("light-24-settings-options")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
 
         reveal("settings.appearance", label: "外観モード").tap()
         app.buttons["ダーク"].firstMatch.tap()
@@ -473,6 +478,33 @@ final class ScreenshotTests: XCTestCase {
         snap("light-28-home-system")
     }
 
+    /// Settings › 表示 › 言語: after choosing Deutsch and quitting from the alert, Library opens in
+    /// German (the simulator itself is in English, so the German comes from the setting).
+    @MainActor
+    func testLanguageSetting() {
+        launch(dark: false)
+        waitFor("home.settings", timeout: 20).tap()
+        waitFor("settings.done")
+        reveal("settings.language", label: "言語").tap()
+        app.buttons["Deutsch"].firstMatch.tap()
+        let alert = app.alerts["言語を変更しました"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5), "the change is confirmed")
+        snap("light-38-language-changed")
+        alert.buttons["Library を終了"].tap()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 10), "Library quits")
+
+        // Started again without the tests' own language: Library is in the one it was given.
+        app.launchArguments = []
+        app.launch()
+        waitFor("folder.Unsortiert", timeout: 20)
+        snap("light-39-home-german")
+        waitFor("home.settings").tap()
+        waitFor("settings.done")
+        let picker = waitFor("settings.language")
+        XCTAssertTrue("\(picker.label) \(picker.value as? String ?? "")".contains("Deutsch"), "the setting shows the language")
+        snap("light-40-settings-german")
+    }
+
     /// Settings › バックアップ: the sample library is written to a backup without an error, and the
     /// screen for choosing where to save it comes up.
     @MainActor
@@ -488,6 +520,61 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.waitForExistence(timeout: 2),
                        "no error (\(app.alerts.firstMatch.label))")
         snap("light-31-backup-save", settle: 2)
+    }
+
+    /// Folders move with a long-press drag on the home screen: after a short press, and from the
+    /// menu that a longer press opens. The folder order then is "カスタム".
+    @MainActor
+    func testFolderDrag() {
+        launch(dark: false)
+        // "新しい追加順": 未分類, 旅行, 猫, 空, …
+        let places = ["旅行", "猫", "空"].map { waitFor("folder.\($0)", timeout: 20).frame }
+        waitFor("folder.旅行").press(forDuration: 0.4, thenDragTo: waitFor("folder.空"),
+                                     withVelocity: .slow, thenHoldForDuration: 1.0)
+        Thread.sleep(forTimeInterval: 1.5)
+        snap("light-35-folder-drag", settle: 0)
+        XCTAssertEqual(waitFor("folder.旅行").frame.midX, places[2].midX, accuracy: 2, "旅行 takes the place of 空")
+        XCTAssertEqual(waitFor("folder.猫").frame.midX, places[0].midX, accuracy: 2, "猫 moves up")
+
+        // A longer press opens the menu first; moving then drags the folder back.
+        waitFor("folder.旅行").press(forDuration: 2.0, thenDragTo: waitFor("folder.猫"),
+                                     withVelocity: .slow, thenHoldForDuration: 1.0)
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(waitFor("folder.旅行").frame.midX, places[0].midX, accuracy: 2,
+                       "旅行 goes back (menu still open: \(app.buttons["名前を変更"].exists))")
+
+        waitFor("home.settings").tap()
+        let sort = reveal("settings.folderSort", label: "フォルダの並び順")
+        XCTAssertTrue(sort.label.contains("カスタム") || (sort.value as? String ?? "").contains("カスタム"),
+                      "the folder order is now カスタム (\(sort.label), \(sort.value ?? ""))")
+    }
+
+    /// Settings › カスタムスライドショー: the handles change the order, and the delete confirmation
+    /// points at its button.
+    @MainActor
+    func testPresetOrderAndDelete() {
+        launch(dark: false)
+        waitFor("home.settings", timeout: 20).tap()
+        let first = waitFor("settings.preset.旅行と空")
+        let second = waitFor("settings.preset.ぜんぶ")
+        XCTAssertLessThan(first.frame.minY, second.frame.minY)
+        waitFor("settings.reorderPresets").tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        // The handle is at the right end of the row.
+        second.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5))
+            .press(forDuration: 0.3, thenDragTo: first.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.1)),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+        Thread.sleep(forTimeInterval: 0.8)
+        snap("light-36-preset-order", settle: 0)
+        XCTAssertLessThan(waitFor("settings.preset.ぜんぶ").frame.minY, waitFor("settings.preset.旅行と空").frame.minY,
+                          "the handle moves ぜんぶ above 旅行と空")
+        waitFor("settings.reorderPresets").tap()
+
+        waitFor("settings.preset.ぜんぶ").tap()
+        reveal("preset.delete", label: "このスライドショーを削除").tap()
+        snap("light-37-preset-delete", settle: 1)
+        app.buttons["キャンセル"].firstMatch.tap()
+        XCTAssertTrue(waitFor("preset.name").exists, "cancelling keeps the slideshow")
     }
 
     /// The folder tiles also change size with a pinch.

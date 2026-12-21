@@ -1,0 +1,4 @@
+/* zh-Hans: why Library asks for access to the photo library. */
+
+"NSPhotoLibraryAddUsageDescription" = "用于将导出的照片存储到“照片”App。";
+"NSPhotoLibraryUsageDescription" = "开启“导入后从‘照片’App 中删除”时，用于删除已导入的原始照片。";

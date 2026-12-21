@@ -1,0 +1,4 @@
+/* ja: why Library asks for access to the photo library. */
+
+"NSPhotoLibraryAddUsageDescription" = "書き出した写真を写真アプリに保存するときに使います。";
+"NSPhotoLibraryUsageDescription" = "「読み込み後に写真アプリから削除」をオンにしたとき、読み込んだ元の写真を削除するために使います。";

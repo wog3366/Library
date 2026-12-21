@@ -13,6 +13,8 @@ struct LibraryApp: App {
         #if DEBUG
         DebugSeeder.resetIfRequested()
         #endif
+        // The language may also have been chosen in the Settings app: tell the share extension.
+        AppLanguage.share(AppLanguage.fromAppDefaults())
         do {
             let store = try LibraryStore.open()
             #if DEBUG
