@@ -149,7 +149,7 @@ footer ul { padding-left: 1.2em; }
   <h2 id="vpn-title"><span class="num">1</span>WireGuard を入れる<span class="where">iPhone</span></h2>
   <a class="btn" href="https://apps.apple.com/app/wireguard/id1441195209">App Store で WireGuard を開く</a>
   <p>入れるだけで構いません。設定は 3. で行います。</p>
-  <p class="note">SideStore がアプリを入れたり更新したりする時に使う VPN です。つなぐ先は iPhone の中の SideStore だけで、通信を外のサーバーに送るものではありません。以前は LocalDevVPN を使っていましたが、2026 年 12 月に App Store から削除されたため、SideStore のコミュニティが案内している WireGuard を使います。</p>
+  <p class="note">SideStore がアプリを入れたり更新したりする時に使う VPN です。つなぐ先は iPhone の中の SideStore だけで、通信を外のサーバーに送るものではありません。SideStore の公式の手順にある LocalDevVPN は App Store から削除されたため、代わりに WireGuard を使います。</p>
 </section>
 
 <section id="pc" aria-labelledby="pc-title">
@@ -168,33 +168,44 @@ footer ul { padding-left: 1.2em; }
 
 <section id="setup" aria-labelledby="setup-title">
   <h2 id="setup-title"><span class="num">3</span>SideStore の初期設定<span class="where">iPhone</span></h2>
+  <p>最初の 1 回だけ行います。上から順に進めてください。</p>
+
+  <h3>SideStore を使えるようにする</h3>
   <ol>
-    <li>「設定」›「一般」›「VPN とデバイス管理」を開き、「デベロッパ App」の下にある自分の Apple ID を選びます。</li>
-    <li>「信頼」を押します。再起動を求められたら許可して、パスコードを入れます。</li>
-    <li>「設定」›「プライバシーとセキュリティ」のいちばん下にある「デベロッパモード」をオンにします。iPhone が再起動します。</li>
-    <li>SideStore を開きます。通知の許可を求められたら「許可」を押します（許可しないと、11 の「7 DAYS」が失敗します）。下のタブの「Settings」›「User Customizations」を開きます。</li>
-    <li id="anisette">サインインに使う設定（Anisette）を変えます。2026 年 11 月に Apple 側が変わったため、SideStore の最初の設定のままではサインインできません。
-      <ol type="a">
-        <li>「ANISETTE」の「On-Device Anisette」をオフにし、「Restart Now」を押します。SideStore が閉じるので、開き直します。</li>
-        <li>「Settings」の「ADVANCED SETTINGS」に「Anisette Servers」が出てくるので開き、一覧から「SideStore (New)」を選びます。いちばん下の「Enable Auto Rotation」をオフにします。</li>
-        <li>「Settings」›「User Customizations」›「Anisette Client Configuration」を開きます。下の方の「Remote Server Sync」の右にある小さな「Fetch」を押し、その下に出る「Save as Overrides」を押します（上にある大きな「Save Overrides」ではありません）。</li>
-        <li>「User Customizations」に戻って「Reset adi.pb」を押します。「Keep header customizations」に印が付いているのを確かめて、「Reset &amp; Sign Out」を押します。</li>
-      </ol>
-    </li>
-    <li>同じ「User Customizations」の「EMPROXY &amp; WIREGUARD」で「Export WireGuard Config」を押し、共有メニューで「WireGuard」を選びます。VPN 構成の追加を求められたら許可して、パスコードを入れます。</li>
-    <li>同じ所の「EMProxy (WireGuard) Server」をオンにします。SideStore の再起動を求められたら、従って開き直します。</li>
-    <li>「Settings」の画面を 3 本の指で上へ素早く 3 回スワイプすると、いちばん下に「DIAGNOSTICS」が出ます。「Developer Options」を開き、「Start EMProxy」を押します。</li>
+    <li>「設定」›「一般」›「VPN とデバイス管理」で、「デベロッパ App」の下にある自分の Apple ID を選び、「信頼」を押します。再起動を求められたら許可して、パスコードを入れます。</li>
+    <li>「設定」›「プライバシーとセキュリティ」のいちばん下にある「デベロッパモード」をオンにします。iPhone が再起動したら、出てくる確認で「オンにする」を押します。</li>
+    <li>SideStore を開きます。通知の許可を求められたら「許可」を押します。SideStore は更新のたびに期限切れ前のお知らせを予約するため、通知を許可していないと更新が失敗します。</li>
+  </ol>
+
+  <h3 id="anisette">サインインの準備（Anisette）</h3>
+  <p>SideStore の最初の設定のままでは、Apple ID にサインインできません（2026 年 11 月の Apple 側の変更による）。サインインに使う設定を、次の順に変えます。</p>
+  <ol>
+    <li>下のタブの「Settings」›「User Customizations」で「On-Device Anisette」をオフにし、「Restart Now」を押します。SideStore が閉じるので、開き直します。</li>
+    <li>「Settings」の「ADVANCED SETTINGS」に出てくる「Anisette Servers」を開き、「SideStore (New)」を選びます。いちばん下の「Enable Auto Rotation」はオフにします。</li>
+    <li>「Settings」›「User Customizations」›「Anisette Client Configuration」を開きます。下の方の「Remote Server Sync」の右にある小さな「Fetch」を押し、その下に出る「Save as Overrides」を押します（上にある大きな「Save Overrides」ではありません）。</li>
+    <li>「User Customizations」に戻って「Reset adi.pb」を押し、「Keep header customizations」に印が付いたまま「Reset &amp; Sign Out」を押します。</li>
+  </ol>
+
+  <h3>WireGuard とつなぐ</h3>
+  <ol>
+    <li>「User Customizations」の「EMPROXY &amp; WIREGUARD」で「Export WireGuard Config」を押し、共有メニューで「WireGuard」を選びます。VPN 構成の追加を求められたら許可して、パスコードを入れます。</li>
+    <li>同じ所の「EMProxy (WireGuard) Server」をオンにします。再起動を求められたら従い、SideStore を開き直します。これで、SideStore を開くたびに WireGuard の接続先（EMProxy）が自動で動きます。</li>
     <li>WireGuard を開き、「SideStore」をオンにします。</li>
-    <li>SideStore に戻り、iloader と同じ Apple ID でサインインします（求められない時は「Settings」のいちばん上から）。確認コードを求められたら、iPhone などに届く 6 桁のコードを入れます。</li>
-    <li>下のタブの「My Apps」を開き、SideStore の右にある「7 DAYS」を押します。証明書について聞かれたら「Yes」か「Refresh Now」を押します。</li>
-    <li>いったんホーム画面に戻り、通知が出れば完了です。数秒たつと SideStore をまた開けます。失敗と出た時は「<a href="#trouble">うまくいかない時</a>」を見て、「<a href="#routine">SideStore を使う時の手順</a>」からやり直します。</li>
+  </ol>
+
+  <h3>サインインして SideStore を更新する</h3>
+  <ol>
+    <li>SideStore を上にスワイプしていったん閉じてから、開き直します。</li>
+    <li>iloader と同じ Apple ID でサインインします（求められない時は「Settings」のいちばん上から）。確認コードを求められたら、iPhone などに届く 6 桁のコードを入れます。</li>
+    <li>下のタブの「My Apps」で、SideStore の右にある「7 DAYS」を押します。証明書について聞かれたら「Yes」か「Refresh Now」を押します。</li>
+    <li>いったんホーム画面に戻り、通知が出れば初期設定は完了です。数秒たつと SideStore をまた開けます。</li>
   </ol>
   <p class="note">サインインすると、Apple ID のデバイスの一覧に Mac が増えることがあります。Anisette のサーバーが作る架空の Mac で、個人の情報がサーバーに送られることはありません（SideStore の公式 FAQ より）。</p>
 </section>
 
 <section id="add" aria-labelledby="add-title">
   <h2 id="add-title"><span class="num">4</span>Library を入れる<span class="where">iPhone</span></h2>
-  <p>Wi-Fi につなぎ、WireGuard の「SideStore」をオンにして、SideStore を一度開いてから、iPhone の Safari でこのボタンを押してください。</p>
+  <p>Wi-Fi につなぎ、WireGuard の「SideStore」をオンにして SideStore を開いてから、iPhone の Safari でこのボタンを押します。</p>
   <a class="btn primary" href="sidestore://source?url=https%3A%2F%2Fraw.githubusercontent.com%2Fwog3366%2FLibrary%2Fmain%2Fsource.json">SideStore に Library を追加</a>
   <p class="note">ボタンで何も起きない時は、このアドレスをコピーし、SideStore の「Sources」タブの右上の「+」から貼り付けます。</p>
   <div class="copy">
@@ -214,18 +225,18 @@ footer ul { padding-left: 1.2em; }
 <section id="keep" aria-labelledby="keep-title">
   <h2 id="keep-title">使い続けるには</h2>
   <h3 id="routine">SideStore を使う時の手順</h3>
-  <p>アプリを入れる・更新する・再署名する時は、毎回この順に行います。iPhone を再起動したあとや、失敗してやり直す時も、ここから始めます。3. の Anisette の設定・WireGuard への取り込み・サインインは、やり直さなくて構いません。</p>
+  <p>アプリの追加・更新・再署名は、いつもこの順に行います。iPhone を再起動したあとや、失敗してやり直す時も同じです。初期設定をやり直す必要はありません。</p>
   <ol>
     <li>Wi-Fi につなぎます。</li>
     <li>WireGuard を開き、「SideStore」をオンにします。</li>
-    <li>SideStore が開いていたら、上にスワイプしていったん閉じます。それから SideStore を開きます（WireGuard をオンにしてから開くのが大事です）。</li>
-    <li>「Settings」の「TECHY THINGS」›「Health Check」を開き、「Core Requirements」の項目（Network Connectivity・VPN Tunnel・Device Reachability・Pairing file）がすべて満たされているのを確かめます。その下の「Developer Disk Image (DDI)」は JIT という別の機能のためのもので、Library には要りません。DDI が「Not Mounted」だと、いちばん上は「Action Required」と出ますが、そのまま進めて構いません。</li>
-    <li>「My Apps」で、アプリの右の「◯ DAYS」を押します。</li>
+    <li>SideStore を開きます。開いていた時は、上にスワイプしていったん閉じてから開き直します（WireGuard をオンにしてから開くのが大事です）。</li>
+    <li>「My Apps」で、アプリの右の「◯ DAYS」または「Update」を押します。</li>
   </ol>
   <ul>
-    <li><b>7 日ごとの再署名：</b>無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限の前に、上の手順でアプリの右の「◯ DAYS」を押してください。SideStore をよく開くほど、自動で再署名される機会も増えます。</li>
+    <li><b>7 日ごとの再署名：</b>無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限の前に、上の手順で「◯ DAYS」を押してください。SideStore をよく開くほど、自動で再署名される機会も増えます。</li>
     <li><b>期限が切れたら：</b>写真は消えません。同じように再署名すれば、また開けます。</li>
-    <li><b>アプリの更新：</b>新しい版が出ると「My Apps」に「Update」が出ます。押すだけで更新され、写真やフォルダはそのまま残ります。</li>
+    <li><b>アプリの更新：</b>新しい版が出ると「My Apps」に「Update」が出ます。上の手順で押せば更新され、写真やフォルダはそのまま残ります。</li>
+    <li><b>SideStore の通知：</b>オフにしないでください。通知を許可していないと、SideStore 自身の再署名が失敗します。</li>
     <li><b>無料の Apple ID の制限：</b>同時に入れておけるアプリは 3 つまでで、SideStore と Library で 2 つ使います。1 週間に作れる App ID は 10 個までで、Library は本体と共有拡張で 2 個使います。</li>
   </ul>
 </section>
@@ -233,10 +244,11 @@ footer ul { padding-left: 1.2em; }
 <section id="trouble" aria-labelledby="trouble-title">
   <h2 id="trouble-title">うまくいかない時</h2>
   <ul>
-    <li><b>サインインできない：</b><a href="#anisette">3. の 5 の設定</a>をもう一度行い、b で選ぶサーバーを「Lill q」「jkcoxson」「SideStore (Windows ADI)」などに変えて試します。表示されたエラーの番号（-45063、503 など）を控えておくと、原因を絞れます。何度も失敗して Apple ID がロックされた時は、<a href="https://iforgot.apple.com/">iforgot.apple.com</a> で解除します。</li>
-    <li><b>「7 DAYS」を押すと数秒後に失敗し、通知（notification）のことが書かれている：</b>SideStore は更新の最後に「期限切れ前のお知らせ」を予約します。SideStore に通知の許可がないと、ここで失敗して「更新に失敗」と表示されます。iPhone の「設定」›「通知」›「SideStore」で「通知を許可」をオンにしてから、<a href="#routine">SideStore を使う時の手順</a>でやり直します。</li>
-    <li><b>入れる・更新する途中で失敗する：</b>Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、SideStore の「Developer Options」で「Start EMProxy」を押してからやり直します。WireGuard をいったんオフにしてオンに戻すと直ることもあります。</li>
-    <li><b>iPhone を更新・リセットしたあとに動かない：</b>ペアリングファイルが無効になっていることがあります。PC の iloader で作り直してください（<a href="https://docs.sidestore.io/docs/advanced/pairing-file">公式の手順・英語</a>）。</li>
+    <li><b>サインインできない：</b>「<a href="#anisette">サインインの準備</a>」をもう一度行い、2 で選ぶサーバーを「Lill q」「jkcoxson」「SideStore (Windows ADI)」などに変えて試します。表示されたエラーの番号（-45063、503 など）を控えておくと、原因を絞れます。何度も失敗して Apple ID がロックされた時は、<a href="https://iforgot.apple.com/">iforgot.apple.com</a> で解除します。</li>
+    <li><b>更新すると数秒後に失敗し、通知（notification）のことが書かれている：</b>SideStore に通知の許可がありません。iPhone の「設定」›「通知」›「SideStore」で「通知を許可」をオンにしてから、もう一度押します。</li>
+    <li><b>入れる・更新する途中で失敗する：</b>Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、SideStore を開き直してから試します。直らない時は、SideStore の「Settings」›「TECHY THINGS」›「Health Check」で、「Core Requirements」の項目（Network Connectivity・VPN Tunnel・Device Reachability・Pairing file）が満たされているかを確かめます。その下の「Developer Disk Image (DDI)」は JIT という別の機能のためのもので、Library には要りません。そのため、いちばん上が「Action Required」と出ていても構いません。</li>
+    <li><b>「Device Reachability」が満たされない：</b>WireGuard をいったんオフにして、オンに戻します。直らない時は、「Settings」の画面を 3 本の指で上へ素早く 3 回スワイプすると出る「Developer Options」で「Start EMProxy」を押すか、iPhone を再起動します。</li>
+    <li><b>「Pairing file」が満たされない、または iPhone を更新・リセットしたあとに動かない：</b>ペアリングファイルが無効になっていることがあります。PC の iloader で作り直してください（<a href="https://docs.sidestore.io/docs/advanced/pairing-file">公式の手順・英語</a>）。</li>
   </ul>
   <p class="note">詳しくは <a href="https://docs.sidestore.io/docs/installation/prerequisites">SideStore の公式ドキュメント（英語）</a>と<a href="https://docs.sidestore.io/docs/troubleshooting">トラブルシューティング</a>をご覧ください。</p>
 </section>

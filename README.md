@@ -24,33 +24,46 @@
 
 **スマホで開く導入ページ：<https://wog3366.github.io/Library/>**（各ダウンロード先へのリンクと、ボタン 1 つで SideStore に Library を追加するリンクがあります）
 
-PC が要るのは SideStore を入れる最初の 1 回だけです。以下は 2026 年 12 月時点の [SideStore の公式ドキュメント](https://docs.sidestore.io/docs/installation/prerequisites) に沿った手順です。ただし公式ドキュメントが使う LocalDevVPN は 2026 年 12 月に App Store から削除されたため、SideStore のコミュニティが案内している WireGuard を代わりに使います（設定の項目名は SideStore 0.6.4・0.7.0 のソースコードで確認）。
+PC が要るのは SideStore を入れる最初の 1 回だけです。手順は 2026 年 12 月時点の [SideStore の公式ドキュメント](https://docs.sidestore.io/docs/installation/prerequisites) に沿っています。ただし、公式の手順にある LocalDevVPN は App Store から削除されたため、代わりに WireGuard と SideStore の EMProxy を使います。設定の項目名は、iloader の「Install SideStore (Stable)」が入れる SideStore 0.7.0-alpha のソースコードで確かめています。
 
 ### 用意するもの
-1. iPhone に **WireGuard**（[App Store](https://apps.apple.com/app/wireguard/id1441195209)）。入れるだけでよく、設定は下の手順で行う。
-2. PC（Windows の 64 ビット版）に **iTunes**（Microsoft Store 版より [Apple から直接ダウンロードする版](https://www.apple.com/itunes/download/win64) が推奨）
-3. PC に **iloader**（[Windows 用 MSI](https://github.com/nab138/iloader/releases/latest/download/iloader-windows-x64.msi)。公式の配布先は GitHub と iloader.app だけ）
-4. Apple ID（無料のもので可。普段使いと別の ID でも構いません）と Wi-Fi（モバイル通信では入れられません）
+- iPhone（iOS 26 以降、パスコードを設定済み）と Wi-Fi（モバイル通信では入れたり更新したりできません）
+- Windows の PC（64 ビット版）と USB ケーブル（最初の 1 回だけ）
+- Apple ID（無料のもので可。普段使いと別の ID でも構いません）
 
-### SideStore を入れる
-1. iPhone を USB で PC につなぎ、iPhone に出る「このコンピュータを信頼しますか？」で「信頼」。
-2. PC で iloader を開き、Apple ID でサインインし、iPhone を選んで **Install SideStore (Stable)** を実行。
-3. iPhone の **設定 › 一般 › VPN とデバイス管理** で、「デベロッパ App」の自分の Apple ID を開いて「信頼」。再起動を求められたら許可してパスコードを入れる。
-4. **設定 › プライバシーとセキュリティ › デベロッパモード** をオンにして再起動（初回のみ）。
-5. サインインに使う設定（Anisette）を変える。2026 年 11 月に Apple 側が変わり、SideStore の最初の設定（On-Device Anisette がオン）のままではサインインできない（公式のトラブル対処「Login Errors」と同じ手順。項目名は SideStore 0.7.0-alpha のコードで確認）。
-   1. SideStore を開く（通知の許可を求められたら **許可**。許可しないと 11 の 7 DAYS が失敗する）。**Settings › User Customizations** で **On-Device Anisette** をオフにし、**Restart Now**。SideStore を開き直す。
-   2. **Settings** の ADVANCED SETTINGS に出てくる **Anisette Servers** で「SideStore (New)」を選び、いちばん下の **Enable Auto Rotation** をオフ。
-   3. **User Customizations › Anisette Client Configuration** の下の方の **Remote Server Sync** で小さな **Fetch** を押し、その下の **Save as Overrides** を押す（上の大きな Save Overrides ではない）。
-   4. **User Customizations › Reset adi.pb** を押し、**Keep header customizations** に印が付いたまま **Reset & Sign Out**。
-6. 同じ **User Customizations** の「EMPROXY & WIREGUARD」で **Export WireGuard Config** を押し、共有メニューで WireGuard を選んで取り込む（VPN 構成の追加を許可）。
-7. 同じ所の **EMProxy (WireGuard) Server** をオンにし、求められたら SideStore を開き直す。
-8. **Settings** の画面を 3 本指で上へ素早く 3 回スワイプすると、いちばん下に「DIAGNOSTICS」が出る。**Developer Options › Start EMProxy** を押す。
-9. WireGuard で「SideStore」をオンにする。
-10. SideStore で iloader と同じ Apple ID でサインイン（確認コードを求められたら、iPhone などに届く 6 桁のコードを入れる）。サインインすると Apple ID のデバイス一覧に Mac が増えることがあるが、Anisette のサーバーが作る架空の Mac（公式 FAQ）。
-11. **My Apps** で SideStore の右の **7 DAYS** を押して更新（証明書について聞かれたら Yes か Refresh Now）。ホーム画面に戻って通知が出れば完了。
+### 1. WireGuard を入れる（iPhone）
+[App Store](https://apps.apple.com/app/wireguard/id1441195209) から入れるだけでよく、設定は 3. で行います。SideStore がアプリを入れる時に使う VPN で、つなぐ先は iPhone の中の SideStore だけです。
 
-### Library を入れる
-1. 導入ページの **「SideStore に Library を追加」** を iPhone の Safari で押すか、SideStore の **Sources** タブの右上の「+」で次の URL を追加します。
+### 2. SideStore を入れる（PC）
+1. PC に **iTunes**（Microsoft Store 版より [Apple から直接ダウンロードする版](https://www.apple.com/itunes/download/win64) が推奨）と **iloader**（[Windows 用 MSI](https://github.com/nab138/iloader/releases/latest/download/iloader-windows-x64.msi)。公式の配布先は GitHub と iloader.app だけ）を入れる。
+2. iPhone を USB で PC につなぎ、iPhone に出る「このコンピュータを信頼しますか？」で「信頼」。
+3. iloader で Apple ID にサインインし、iPhone を選んで **Install SideStore (Stable)** を実行。
+
+### 3. SideStore の初期設定（iPhone、最初の 1 回だけ）
+
+**SideStore を使えるようにする**
+1. **設定 › 一般 › VPN とデバイス管理** で、「デベロッパ App」の自分の Apple ID を開いて「信頼」（再起動を求められたら許可してパスコードを入れる）。
+2. **設定 › プライバシーとセキュリティ › デベロッパモード** をオン。再起動後の確認で「オンにする」。
+3. SideStore を開き、通知の許可を求められたら **許可**。SideStore は更新のたびに期限切れ前のお知らせを予約するため、通知が許可されていないと更新が失敗する（0.7.0-alpha の `PipelineRunner` で確認）。
+
+**サインインの準備（Anisette）**：最初の設定（On-Device Anisette がオン）のままではサインインできない（2026 年 11 月の Apple 側の変更による）。公式のトラブル対処「Login Errors」と同じ手順で変える。
+1. **Settings › User Customizations** で **On-Device Anisette** をオフにし、**Restart Now**。SideStore を開き直す。
+2. **Settings** の ADVANCED SETTINGS に出てくる **Anisette Servers** で「SideStore (New)」を選び、いちばん下の **Enable Auto Rotation** をオフ。
+3. **User Customizations › Anisette Client Configuration** の下の方の **Remote Server Sync** で小さな **Fetch** を押し、その下の **Save as Overrides** を押す（上の大きな Save Overrides ではない）。
+4. **User Customizations › Reset adi.pb** を押し、**Keep header customizations** に印が付いたまま **Reset & Sign Out**。
+
+**WireGuard とつなぐ**
+1. **User Customizations** の「EMPROXY & WIREGUARD」で **Export WireGuard Config** を押し、共有メニューで WireGuard を選んで取り込む（VPN 構成の追加を許可）。
+2. 同じ所の **EMProxy (WireGuard) Server** をオンにし、求められたら SideStore を開き直す。以後、EMProxy は SideStore を開くたびに自動で始まる。
+3. WireGuard で「SideStore」をオンにする。
+
+**サインインして SideStore を更新する**
+1. SideStore を上にスワイプして閉じ、開き直す。
+2. iloader と同じ Apple ID でサインイン（確認コードを求められたら、iPhone などに届く 6 桁のコードを入れる）。Apple ID のデバイス一覧に Mac が増えることがあるが、Anisette のサーバーが作る架空の Mac（公式 FAQ）。
+3. **My Apps** で SideStore の右の **7 DAYS** を押す（証明書について聞かれたら Yes か Refresh Now）。ホーム画面に戻って通知が出れば完了。
+
+### 4. Library を入れる（iPhone）
+1. Wi-Fi につなぎ、WireGuard の「SideStore」をオンにして SideStore を開いてから、導入ページの **「SideStore に Library を追加」** を iPhone の Safari で押す。または SideStore の **Sources** タブの右上の「+」で次の URL を追加する。
 
    ```
    https://raw.githubusercontent.com/wog3366/Library/main/source.json
@@ -60,28 +73,26 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。以下は
 3. 権限（App Group と写真ライブラリ）の確認が出たら内容を確かめて続行。
 4. **App Contains Extensions** と出たら **Keep App Extensions (Register App ID for Each Extension)** を選ぶ。Remove を選ぶと、Safari や X の共有から保存する機能が使えなくなります。
 
-### うまくいかない時
-- サインインできない：上の 5 の設定をもう一度行い、5-2 で選ぶサーバーを「Lill q」「jkcoxson」「SideStore (Windows ADI)」などに変えて再試行（公式のトラブル対処による）。何度も失敗して Apple ID がロックされたら <https://iforgot.apple.com/> で解除する。
-- 7 DAYS を押すと数秒後に失敗し、通知（notification）のことが書かれている：SideStore は更新の最後に期限切れ前のお知らせを予約し、通知が許可されていないとそこで失敗する（0.7.0-alpha の `PipelineRunner` で確認）。**設定 › 通知 › SideStore** で「通知を許可」をオンにして、下の「SideStore を使う時の手順」でやり直す。
-- 入れる・更新する途中で失敗する：Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、**Developer Options › Start EMProxy** を押してからやり直す。
-- iPhone を更新・リセットしたあとに動かない：iloader でペアリングファイルを作り直す（[公式の手順](https://docs.sidestore.io/docs/advanced/pairing-file)）。
-
-## 更新と 7 日ごとの再署名
+## 使い続けるには
 
 ### SideStore を使う時の手順
-入れる・更新する・再署名する時は、毎回この順に行います。iPhone を再起動したあとや、失敗してやり直す時もここから始めます（Anisette の設定・WireGuard への取り込み・サインインはやり直さなくて構いません）。
+アプリの追加・更新・再署名は、いつもこの順に行います。iPhone を再起動したあとや、失敗してやり直す時も同じで、初期設定をやり直す必要はありません。
 1. Wi-Fi につなぐ。
 2. WireGuard で「SideStore」をオンにする。
-3. SideStore が開いていたら上にスワイプして閉じ、開き直す（WireGuard をオンにしてから開く）。
-4. **Settings › TECHY THINGS › Health Check** で、「Core Requirements」の項目（Network Connectivity・VPN Tunnel・Device Reachability・Pairing file）がすべて満たされているのを確かめる。下の「Developer Disk Image (DDI)」は JIT 用で Library には不要。DDI が「Not Mounted」だと上は「Action Required」になるが、そのまま進めてよい（7 DAYS の判定は DDI を見ない。0.7.0-alpha のコードで確認）。
-5. **My Apps** で、アプリの右の「◯ DAYS」を押す。
+3. SideStore を開く（開いていたら上にスワイプして閉じてから開き直す。WireGuard をオンにしてから開くのが大事）。
+4. **My Apps** で、アプリの右の「◯ DAYS」または「Update」を押す。
 
-- **アプリの更新**：新しい版を公開すると、SideStore の **My Apps** に「Update」が出ます。押すだけで更新され、写真やフォルダはそのまま残ります。
-- **7 日ごとの再署名**：無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限前に、上の手順でアプリの右の「7 DAYS」などの表示を押して更新（Refresh）してください。期限が切れてもデータは消えず、再署名すればまた開けます。
+- **7 日ごとの再署名**：無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限前に上の手順で「◯ DAYS」を押してください。期限が切れてもデータは消えず、再署名すればまた開けます。
+- **アプリの更新**：新しい版を公開すると、SideStore の **My Apps** に「Update」が出ます。上の手順で押すだけで更新され、写真やフォルダはそのまま残ります。
+- **SideStore の通知**：オフにしないでください。通知が許可されていないと、SideStore 自身の再署名が失敗します。
+- **無料 Apple ID の制限**：同時に入れておけるアプリは 3 つまで（SideStore 自身を含む。SideStore と Library で 2 つ使います）。1 週間に作れる App ID は 10 個まで（Library は本体と共有拡張で 2 個使います）。
 
-### 無料 Apple ID の制限
-- 同時に入れておけるアプリは 3 つまで（SideStore 自身を含む。SideStore と Library で 2 つ使います）。
-- 1 週間に作れる App ID は 10 個まで。Library は本体と共有拡張で 2 個使います。
+### うまくいかない時
+- サインインできない：「サインインの準備」をもう一度行い、2 で選ぶサーバーを「Lill q」「jkcoxson」「SideStore (Windows ADI)」などに変えて再試行（公式のトラブル対処による）。何度も失敗して Apple ID がロックされたら <https://iforgot.apple.com/> で解除する。
+- 更新すると数秒後に失敗し、通知（notification）のことが書かれている：SideStore に通知の許可がない。**設定 › 通知 › SideStore** で「通知を許可」をオンにして、もう一度押す。
+- 入れる・更新する途中で失敗する：Wi-Fi と WireGuard の「SideStore」がどちらもオンか確かめ、SideStore を開き直して再試行。直らなければ **Settings › TECHY THINGS › Health Check** で「Core Requirements」の項目（Network Connectivity・VPN Tunnel・Device Reachability・Pairing file）を確かめる。下の「Developer Disk Image (DDI)」は JIT 用で Library には不要なので、上が「Action Required」でも構わない（Health Check の判定は DDI を含むが、7 DAYS の判定は含まない。0.7.0-alpha のコードで確認）。
+- Device Reachability が満たされない：WireGuard をいったんオフにしてオンに戻す。直らなければ **Settings** の画面を 3 本指で上へ素早く 3 回スワイプして出る **Developer Options › Start EMProxy** を押すか、iPhone を再起動する。
+- Pairing file が満たされない、または iPhone を更新・リセットしたあとに動かない：iloader でペアリングファイルを作り直す（[公式の手順](https://docs.sidestore.io/docs/advanced/pairing-file)）。
 
 ## データについての注意
 
