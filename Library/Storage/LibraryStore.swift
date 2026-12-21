@@ -33,10 +33,12 @@ struct AppAlert: Identifiable, Equatable {
 
 enum LibraryError: LocalizedError {
     case unreadableImage
+    case tooLarge
 
     var errorDescription: String? {
         switch self {
         case .unreadableImage: return "画像として読み込めませんでした。"
+        case .tooLarge: return "画像が大きすぎます（1億5000万画素まで）。"
         }
     }
 }
@@ -48,6 +50,8 @@ enum LibraryError: LocalizedError {
 final class LibraryStore {
     static let inboxName = "未分類"
     nonisolated static let maxNameLength = 60
+    /// The highest edit number kept from a backup: removing a photo walks through its revisions.
+    nonisolated static let maxRevision = 1000
 
     let container: ModelContainer
     private(set) var version = 0
@@ -391,12 +395,11 @@ final class LibraryStore {
             let edited = item.editedFileName != nil
             let photo = Photo(id: record.id, folderID: folderID, fileName: item.fileName, addedAt: record.addedAt,
                               takenAt: record.takenAt,
-                              pixelWidth: max(1, edited ? record.pixelWidth : item.originalPixelWidth),
-                              pixelHeight: max(1, edited ? record.pixelHeight : item.originalPixelHeight),
+                              pixelWidth: max(1, item.pixelWidth), pixelHeight: max(1, item.pixelHeight),
                               fileSize: max(0, record.fileSize))
             photo.editedFileName = item.editedFileName
             photo.editRecipe = edited ? record.editRecipe : nil
-            photo.revision = max(0, record.revision)
+            photo.revision = min(max(0, record.revision), Self.maxRevision)
             if record.sortIndex.isFinite { photo.sortIndex = record.sortIndex }
             if let shuffleIndex = record.shuffleIndex, shuffleIndex.isFinite { photo.shuffleIndex = shuffleIndex }
             context.insert(photo)
@@ -443,7 +446,7 @@ final class LibraryStore {
                         var item = try PhotoFiles.adopt(url, move: false)
                         item.addedAt = created == .distantPast ? nil : created
                         return (url, item)
-                    } catch LibraryError.unreadableImage {
+                    } catch LibraryError.unreadableImage, LibraryError.tooLarge {
                         try? FileManager.default.removeItem(at: url)
                         return nil
                     } catch {
@@ -531,9 +534,13 @@ final class LibraryStore {
     }
 
     private func photoModels(_ ids: Set<UUID>) -> [Photo] {
+        // In slices, as a query can hold only so many values (all photos may be selected).
         let list = Array(ids)
-        let descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { list.contains($0.id) })
-        return (try? context.fetch(descriptor)) ?? []
+        return stride(from: 0, to: list.count, by: 500).flatMap { start -> [Photo] in
+            let slice = Array(list[start..<min(start + 500, list.count)])
+            let descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { slice.contains($0.id) })
+            return (try? context.fetch(descriptor)) ?? []
+        }
     }
 
     private func presetModel(_ id: UUID) -> SlideshowPreset? {

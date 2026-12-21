@@ -47,6 +47,8 @@
 ## バックアップ・読み込み・動き（2026-12-21、v1.0.3 で追加）
 - バックアップは無圧縮の ZIP（`Storage/ZipArchive.swift` の自前の ZipWriter／ZipReader。外部の依存なし）：`Originals/<fileName>`・`Edited/<editedFileName>`・最後に `manifest.json`（`BackupManifest`。format・version・フォルダ・写真・カスタムスライドショー）。4GB を超える所だけ ZIP64。ファイル App やパソコンでそのまま開ける形にしている（CI の rest で unzip・Python・ditto が単体テストの ZIP を確かめる）。設定（UserDefaults）は含めない。
 - 戻す時は今のライブラリにない ID の写真だけを足す（今のデータは変えない）。ファイルは新しい名前で取り出し、`LibraryStore.applyRestore` で記録する。記録に失敗したらファイルを消す。manifest の format が違えば「バックアップではない」、version が新しければ断る。
+- 画像の上限（1.0.4 の全体検査）：取り込み・共有・復元では 1億5000万画素を超える画像を断る（`ImageFile.maxPixelCount`。形式によっては小さなサムネイルでも全体を展開し、表紙になると起動のたびに落ちるため）。復元では写真の大きさを manifest ではなくファイルから読み、編集番号は `LibraryStore.maxRevision`（1000）までにする（削除の時に編集番号の数だけサムネイルを消すため）。
+- 写真が多い時の時間は `LibraryScaleTests`（1 フォルダ 4 万枚、ディスク上の DB）で測り、CI の rest の「Check the ZIP files written by the unit tests」の最後に出している。
 - 写真の読み込み（PHPicker）は `selection = .ordered` にすると、なぞって複数選ぶ操作が効かなくなる（Apple の資料）。既定のままにする。
 - 一覧から詳細を開く・閉じる動きは `HeroTransitionView`（UIViewPropertyAnimator。Core Animation が主スレッドの外で描く）。SwiftUI の withAnimation で frame を動かすと、開く時の重い処理（ページャーやバーの作成）でコマが落ちた。
 - 削除：一覧は「消えただけ」の時（`FolderPhotosModel.removedIndexes`）だけ withAnimation で更新し、セルの transition で縮んで消える。詳細のページャーは performBatchUpdates の deleteItems（`PagerLayout` が縮めて消す）。

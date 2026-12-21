@@ -212,6 +212,42 @@ final class BackupTests: XCTestCase {
         XCTAssertEqual(target.applyRestore(restored)?.photos, 1)
     }
 
+    /// A manifest claiming a size and an edit number no photo has (a damaged or made-up backup):
+    /// the size is read from the file, and the edit number is kept within bounds.
+    @MainActor
+    func testRestoreGoesByTheFilesNotTheManifest() async throws {
+        let directory = try makeDirectory()
+        let source = try makeStore()
+        let target = try makeStore()
+        defer {
+            removeFiles(of: source)
+            removeFiles(of: target)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let folder = try XCTUnwrap(source.createFolder(named: "旅行"))
+        XCTAssertTrue(source.addPhotos([try storeImage(1, in: directory)], to: folder))
+        var manifest = source.backupManifest(appVersion: "test")
+        manifest.photos[0].pixelWidth = 1_000_000_000_000_000_000
+        manifest.photos[0].pixelHeight = 1
+        manifest.photos[0].revision = .max
+        let backup = directory.appendingPathComponent("made-up.zip")
+        try BackupService.write(manifest, to: backup) { _ in }
+
+        let restored = try BackupService.read(at: backup, skipping: []) { _ in }
+        XCTAssertEqual(target.applyRestore(restored)?.photos, 1)
+        let photo = try XCTUnwrap(target.photos(in: folder).first)
+        XCTAssertEqual(photo.pixelWidth, 40, "the file is 40×30")
+        XCTAssertEqual(photo.pixelHeight, 30)
+        XCTAssertEqual(photo.revision, LibraryStore.maxRevision)
+
+        // Even a recorded size that large only gives a thumbnail (it used to overflow and end the app).
+        let huge = PhotoRef(id: UUID(), folderID: folder, fileURL: photo.fileURL, originalURL: photo.originalURL,
+                            revision: 0, pixelWidth: 1_000_000_000_000_000_000, pixelHeight: 1,
+                            addedAt: .now, takenAt: .now, hasEdit: false)
+        let thumbnail = await ImagePipeline.shared.thumbnail(for: huge, pixelSide: 1000)
+        XCTAssertNotNil(thumbnail)
+    }
+
     // MARK: - Removing photos from the grid
 
     func testRemovedIndexes() {

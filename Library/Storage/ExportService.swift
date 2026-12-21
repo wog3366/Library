@@ -48,6 +48,7 @@ enum ExportService {
                 try FileManager.default.linkItem(at: ref.fileURL, to: target)
             } catch {
                 do { try FileManager.default.copyItem(at: ref.fileURL, to: target) } catch { return nil }
+                PhotoFiles.protect(target)
             }
             return target
         }

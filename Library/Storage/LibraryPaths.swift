@@ -43,6 +43,7 @@ enum PhotoFiles {
     /// The name is generated here, so nothing from the source can choose where the file goes.
     static func adopt(_ source: URL, move: Bool) throws -> Stored {
         guard let info = ImageFile.inspect(source) else { throw LibraryError.unreadableImage }
+        guard !info.isTooLarge else { throw LibraryError.tooLarge }
         let name = UUID().uuidString + "." + info.preferredExtension
         let destination = originalURL(name)
         if move {

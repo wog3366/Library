@@ -113,6 +113,9 @@ jobs:
             rm -rf "$out"
           done
           unzip -p build/screenshots/backup-sample.zip manifest.json | head -c 1500
+          echo
+          echo "== Times with many photos (LibraryScaleTests)"
+          cat build/screenshots/scale-timings.txt || echo "scale-timings.txt is missing"
 
       - name: Upload screenshots
         if: always()

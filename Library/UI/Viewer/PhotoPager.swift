@@ -172,6 +172,12 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
         }
     }
 
+    func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
+        for indexPath in indexPaths where indexPath.item < photos.count {
+            ImagePipeline.shared.cancelPrefetch(for: photos[indexPath.item], maxPixel: displayPixelSize)
+        }
+    }
+
     // MARK: - Paging
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {

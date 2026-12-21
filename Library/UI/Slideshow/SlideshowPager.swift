@@ -99,9 +99,10 @@ enum SlidePaging {
         return steps
     }
 
-    /// Swiping down far enough, or fast enough, ends the slideshow.
+    /// Swiping down far enough, or fast enough, ends the slideshow. The speed counts for where a
+    /// flick would come to rest, as a scroll view (and SwiftUI's predicted end) works it out.
     static func endsSlideshow(distance: CGFloat, velocity: CGFloat) -> Bool {
-        distance > 140 || distance + velocity * 0.25 > 320
+        distance > 140 || distance + velocity * 0.5 > 320
     }
 
     /// 0...1 as the photo is pulled down half the screen.
@@ -477,8 +478,13 @@ final class SlideshowPagerView: UIView {
             case .pullingDown: .vertical
             case .paging, .panning: .horizontal
             }
-            // Counted from here, so the photo does not jump by the distance it took to start.
-            recognizer.setTranslation(.zero, in: self)
+            if drag == .pullingDown {
+                // The photo comes under the finger, and the whole distance counts towards ending.
+                pullDown(translation.y)
+            } else {
+                // Counted from here, so the photo does not jump by the distance it took to start.
+                recognizer.setTranslation(.zero, in: self)
+            }
             panStartOffset = offset
             panStartPage = 0
         case .changed:

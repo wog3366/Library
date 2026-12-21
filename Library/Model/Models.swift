@@ -25,7 +25,7 @@ final class Folder {
 /// an edit is rendered to a separate file and can be reverted.
 @Model
 final class Photo {
-    #Index<Photo>([\.folderID, \.addedAt], [\.folderID, \.takenAt])
+    #Index<Photo>([\.folderID, \.addedAt], [\.folderID, \.takenAt], [\.folderID, \.sortIndex], [\.folderID, \.shuffleIndex])
 
     @Attribute(.unique) var id: UUID
     var folderID: UUID

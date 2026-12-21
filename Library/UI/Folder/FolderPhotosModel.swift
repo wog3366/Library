@@ -11,6 +11,9 @@ final class FolderPhotosModel {
     private(set) var photos: [PhotoRef] = []
     private(set) var version = 0
     @ObservationIgnored private var indexByID: [UUID: Int] = [:]
+    /// The library version the photos were fetched at: the viewer and the grid both reload after a
+    /// change, and the folder is fetched only once for it.
+    @ObservationIgnored private var loadedVersion: Int?
     /// Global frame of the grid content and of the scroll view; updated while scrolling, so
     /// they are not observed (reading them never re-renders a view).
     @ObservationIgnored var gridFrame: CGRect = .zero
@@ -24,6 +27,8 @@ final class FolderPhotosModel {
     /// Reloads the photos. When photos were only taken away (deleted or moved out), the change runs
     /// in `removal`, so the grid lets them fade and closes the gap instead of jumping.
     func reload(from library: LibraryStore, removal: Animation? = nil) {
+        guard loadedVersion != library.version else { return }
+        loadedVersion = library.version
         let fresh = library.photos(in: folderID)
         guard fresh != photos else { return }
         if let removal, Self.removedIndexes(from: photos, to: fresh) != nil {
@@ -80,6 +85,8 @@ final class FolderPhotosModel {
     func applyOrder(_ orderedIDs: [UUID]) {
         let reordered = orderedIDs.compactMap { photo(id: $0) }
         guard reordered.count == photos.count, reordered != photos else { return }
+        // No longer what the library has: the next reload fetches again.
+        loadedVersion = nil
         photos = reordered
         indexByID = Dictionary(reordered.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         version &+= 1

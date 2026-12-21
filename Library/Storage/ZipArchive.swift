@@ -109,7 +109,9 @@ final class ZipWriter {
     private var isClosed = false
 
     init(url: URL, forceZip64: Bool = false) throws {
-        guard FileManager.default.createFile(atPath: url.path, contents: nil) else {
+        // The archive holds copies of the photos, so it gets the same protection as they have.
+        guard FileManager.default.createFile(atPath: url.path, contents: nil,
+                                             attributes: [.protectionKey: FileProtectionType.complete]) else {
             throw CocoaError(.fileWriteUnknown)
         }
         handle = try FileHandle(forWritingTo: url)

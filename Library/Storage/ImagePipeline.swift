@@ -17,6 +17,8 @@ final class ImagePipeline: @unchecked Sendable {
     private let largeQueue = OperationQueue()
     /// Largest full-screen size decoded per photo revision, to find the best cached image quickly.
     private let largestDecoded = OSAllocatedUnfairLock(initialState: [String: Int]())
+    /// Prefetches still waiting or decoding, by image key, so the pager can drop the ones it passed.
+    private let prefetches = OSAllocatedUnfairLock(initialState: [String: (token: UUID, task: Task<Void, Never>)]())
 
     private init() {
         thumbnails.totalCostLimit = 80 * 1024 * 1024
@@ -73,11 +75,12 @@ final class ImagePipeline: @unchecked Sendable {
         }
     }
 
-    /// A full-screen image whose long side is at most `maxPixel`.
-    func displayImage(for ref: PhotoRef, maxPixel: Int) async -> UIImage? {
+    /// A full-screen image whose long side is at most `maxPixel`. A prefetch waits behind the
+    /// images asked for on screen.
+    func displayImage(for ref: PhotoRef, maxPixel: Int, prefetch: Bool = false) async -> UIImage? {
         let key = Self.largeKey(ref, maxPixel)
         if let image = large.object(forKey: key as NSString) { return image }
-        return await run(on: largeQueue) { [self] in
+        return await run(on: largeQueue, priority: prefetch ? .low : .normal) { [self] in
             if let image = large.object(forKey: key as NSString) { return image }
             guard let cgImage = Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
             let image = UIImage(cgImage: cgImage)
@@ -90,23 +93,43 @@ final class ImagePipeline: @unchecked Sendable {
     }
 
     func prefetchDisplayImage(for ref: PhotoRef, maxPixel: Int) {
-        Task.detached(priority: .utility) { [self] in
-            _ = await displayImage(for: ref, maxPixel: maxPixel)
+        let key = Self.largeKey(ref, maxPixel)
+        guard large.object(forKey: key as NSString) == nil else { return }
+        let token = UUID()
+        let task = Task.detached(priority: .utility) { [self] in
+            _ = await displayImage(for: ref, maxPixel: maxPixel, prefetch: true)
+            prefetches.withLock { table in
+                if table[key]?.token == token { table[key] = nil }
+            }
         }
+        let replaced = prefetches.withLock { table in
+            defer { table[key] = (token, task) }
+            return table[key]?.task
+        }
+        replaced?.cancel()
+    }
+
+    /// Drops a prefetch that has not been decoded yet (the pager moved past the photo).
+    func cancelPrefetch(for ref: PhotoRef, maxPixel: Int) {
+        let key = Self.largeKey(ref, maxPixel)
+        prefetches.withLock { $0.removeValue(forKey: key) }?.task.cancel()
     }
 
     /// Runs `work` on `queue`; if the calling task is cancelled before it starts, it is skipped.
-    private func run(on queue: OperationQueue, _ work: @escaping @Sendable () -> UIImage?) async -> UIImage? {
+    private func run(on queue: OperationQueue, priority: Operation.QueuePriority = .normal,
+                     _ work: @escaping @Sendable () -> UIImage?) async -> UIImage? {
         let cancelled = OSAllocatedUnfairLock(initialState: false)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<UIImage?, Never>) in
-                queue.addOperation {
+                let operation = BlockOperation {
                     if cancelled.withLock({ $0 }) {
                         continuation.resume(returning: nil)
                     } else {
                         continuation.resume(returning: work())
                     }
                 }
+                operation.queuePriority = priority
+                queue.addOperation(operation)
             }
         } onCancel: {
             cancelled.withLock { $0 = true }
@@ -120,9 +143,11 @@ final class ImagePipeline: @unchecked Sendable {
         if let diskURL, let data = try? Data(contentsOf: diskURL), let image = UIImage(data: data)?.preparingForDisplay() {
             return image
         }
-        let shortSide = max(1, min(ref.pixelWidth, ref.pixelHeight))
-        let longSide = max(1, ref.pixelWidth, ref.pixelHeight)
-        let maxPixel = min(Int((Double(bucket) * Double(longSide) / Double(shortSide)).rounded(.up)), bucket * 3)
+        // Long panoramas get a longer side so their short side still fills the cell, up to 3 times.
+        // Worked out in Double, so no recorded size can overflow the conversion back to Int.
+        let shortSide = Double(max(1, min(ref.pixelWidth, ref.pixelHeight)))
+        let longSide = Double(max(1, ref.pixelWidth, ref.pixelHeight))
+        let maxPixel = Int(min((Double(bucket) * longSide / shortSide).rounded(.up), Double(bucket * 3)))
         guard let cgImage = Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
         if let diskURL { write(cgImage, to: diskURL) }
         return UIImage(cgImage: cgImage)

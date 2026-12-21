@@ -85,9 +85,10 @@ enum BackupService {
         var record: BackupManifest.PhotoRecord
         var fileName: String
         var editedFileName: String?
-        /// The size of the original, used when its edit could not be restored.
-        var originalPixelWidth: Int
-        var originalPixelHeight: Int
+        /// The size of the photo as shown, read from its file (the edit when it was restored,
+        /// otherwise the original) rather than taken from the manifest.
+        var pixelWidth: Int
+        var pixelHeight: Int
     }
 
     struct Restored: Sendable {
@@ -242,13 +243,13 @@ enum BackupService {
                     failed += 1
                     continue
                 }
-                guard let info = ImageFile.inspect(original) else {
+                guard let info = ImageFile.inspect(original), !info.isTooLarge else {
                     try? FileManager.default.removeItem(at: original)
                     failed += 1
                     continue
                 }
                 var photo = RestoredPhoto(record: record, fileName: fileName, editedFileName: nil,
-                                          originalPixelWidth: info.pixelWidth, originalPixelHeight: info.pixelHeight)
+                                          pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight)
                 // From here on the photo is kept, so its files are removed if a later one is cancelled.
                 restored.append(photo)
                 if let editedEntry = item.edited {
@@ -256,10 +257,17 @@ enum BackupService {
                     let ext = safeExtension(of: record.editedFileName ?? "", fallback: "heic")
                     let editedName = "\(record.id.uuidString)-r\(max(0, record.revision))-\(suffix).\(ext)"
                     do {
-                        try reader.extract(editedEntry, to: PhotoFiles.editedURL(editedName), protection: .complete,
-                                           didCopy: advance)
-                        photo.editedFileName = editedName
-                        restored[restored.count - 1] = photo
+                        let editedURL = PhotoFiles.editedURL(editedName)
+                        try reader.extract(editedEntry, to: editedURL, protection: .complete, didCopy: advance)
+                        if let editedInfo = ImageFile.inspect(editedURL), !editedInfo.isTooLarge {
+                            photo.editedFileName = editedName
+                            photo.pixelWidth = editedInfo.pixelWidth
+                            photo.pixelHeight = editedInfo.pixelHeight
+                            restored[restored.count - 1] = photo
+                        } else {
+                            // Not an image Library can keep: the photo comes back without its edit.
+                            try? FileManager.default.removeItem(at: editedURL)
+                        }
                     } catch BackupError.cancelled {
                         throw BackupError.cancelled
                     } catch {

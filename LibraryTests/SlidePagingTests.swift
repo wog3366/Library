@@ -93,6 +93,8 @@ final class SlidePagingTests: XCTestCase {
         XCTAssertFalse(SlidePaging.endsSlideshow(distance: 100, velocity: 0))
         XCTAssertTrue(SlidePaging.endsSlideshow(distance: 100, velocity: 1000), "a fast short swipe")
         XCTAssertFalse(SlidePaging.endsSlideshow(distance: 60, velocity: 300))
+        XCTAssertTrue(SlidePaging.endsSlideshow(distance: 40, velocity: 600), "a quick flick")
+        XCTAssertFalse(SlidePaging.endsSlideshow(distance: 120, velocity: -800), "pulled down, then flicked back up")
         XCTAssertEqual(SlidePaging.dismissProgress(distance: 200, height: 800), 0.5)
         XCTAssertEqual(SlidePaging.dismissProgress(distance: -50, height: 800), 0)
         XCTAssertEqual(SlidePaging.dismissProgress(distance: 900, height: 800), 1)

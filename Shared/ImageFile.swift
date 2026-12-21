@@ -11,9 +11,17 @@ struct ImageFileInfo: Sendable, Equatable {
     let captureDate: Date?
 
     var preferredExtension: String { ImageFile.fileExtension(for: typeIdentifier) }
+
+    /// Whether the image is too large to keep (see `ImageFile.maxPixelCount`).
+    var isTooLarge: Bool { Double(pixelWidth) * Double(pixelHeight) > Double(ImageFile.maxPixelCount) }
 }
 
 enum ImageFile {
+    /// Images with more pixels are refused when they come in (picked, shared or restored): some
+    /// formats are decoded whole even for a small thumbnail, and a photo whose thumbnail runs out of
+    /// memory would end the app every time its folder is shown.
+    static let maxPixelCount = 150_000_000
+
     /// Returns nil when the file is not an image ImageIO can read.
     static func inspect(_ url: URL) -> ImageFileInfo? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary

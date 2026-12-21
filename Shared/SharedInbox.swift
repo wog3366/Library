@@ -24,7 +24,7 @@ enum SharedInbox {
             case .unavailable:
                 return "保存先を開けませんでした。SideStore でアプリを入れ直してください。"
             case .tooLarge:
-                return "画像が大きすぎます（1枚 200MB まで）。"
+                return "画像が大きすぎます（1枚 200MB・1億5000万画素まで）。"
             case .notAnImage:
                 return "画像として読み込めませんでした。"
             }
@@ -37,6 +37,7 @@ enum SharedInbox {
         let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         guard size <= maxFileSize else { throw StoreError.tooLarge }
         guard let info = ImageFile.inspect(source) else { throw StoreError.notAnImage }
+        guard !info.isTooLarge else { throw StoreError.tooLarge }
         let directory = try prepareDirectory()
         let name = UUID().uuidString + "." + info.preferredExtension
         let temporary = directory.appendingPathComponent(temporaryPrefix + name)
@@ -52,6 +53,7 @@ enum SharedInbox {
               let info = ImageFile.inspect(source) else {
             throw StoreError.notAnImage
         }
+        guard !info.isTooLarge else { throw StoreError.tooLarge }
         let directory = try prepareDirectory()
         let name = UUID().uuidString + "." + info.preferredExtension
         let temporary = directory.appendingPathComponent(temporaryPrefix + name)
