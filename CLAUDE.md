@@ -19,6 +19,12 @@
 - スクリーンショットは CI の artifact `screenshots`、アイコンは `icon`。`gh run download <id> -n screenshots -D F:\Claude\.cache\tmp\...` で落として確認する。
 - gh は `F:\Claude\tools\gh\bin\gh.exe`、設定は `GH_CONFIG_DIR=F:\Claude\tools\gh\config`。
 
+## iOS 26 / Xcode 26 で分かった事（CI で確認済み）
+- アクセント色：アセット（AccentColor）と Info.plist の NSAccentColorName がそろっていても、部品は既定の青になった。`Shared/Palette.swift` の `Color.libraryAccent` を本体・共有拡張のルートの `.tint()` と `UIWindow.appearance().tintColor` に付ける。`Color.accentColor` は使わない（アセットとの一致は `AppearanceTests` で確認）。
+- グリッドのピンチ：ScrollView に付けた SwiftUI のジェスチャー（MagnifyGesture・UIGestureRecognizerRepresentable）は効かなかった。`ScrollViewPinch` で UIScrollView に UIPinchGestureRecognizer を直接付け、同時認識はスクロールの pan だけに限る（写真のタップと同時に認識すると、ピンチで写真が開く）。
+- XCUITest の `pinch`：縮める方向（scale < 1）を画面全体の要素に対して行うと指がバーに乗って効かない。写真のセル（例 `photo.4`）に対して行う。
+- XCUITest は操作のたびに待つので、「開始から 2 秒」のような短い表示は、タップの直後にすぐ確かめる。
+
 ## リリース
 - `git tag v1.2.3 && git push origin v1.2.3`（または Actions の Release を手動実行）。release.yml が IPA を作り GitHub Release に置き、`source.json` の versions 先頭に追加して main に push する。
 - バンドル ID：本体 `io.github.wog3366.library`、拡張 `.share`、App Group `group.io.github.wog3366.library`（SideStore が実機でチーム ID を付けて書き換える。`AppGroup.swift` が実際の ID を探す）。

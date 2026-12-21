@@ -11,6 +11,7 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     private func launch(dark: Bool, arguments: [String] = []) {
+        XCUIDevice.shared.orientation = .portrait
         app = XCUIApplication()
         app.launchArguments = ["-uiTestSeed"] + (dark ? ["-uiTestDark"] : []) + arguments
         app.launch()
@@ -167,5 +168,33 @@ final class ScreenshotTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         XCTAssertFalse(element("viewer.close").exists, "pinching does not open a photo")
         XCTAssertLessThan(waitFor("photo.0").frame.width, larger * 0.8, "pinching in shows more columns")
+    }
+
+    /// The viewer, the slideshow and the grid also work in landscape.
+    @MainActor
+    func testLandscape() {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        launch(dark: false)
+        waitFor("folder.旅行", timeout: 20).tap()
+        waitFor("photo.0").tap()
+        waitFor("viewer.close")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        snap("light-12-viewer-landscape", settle: 1.5)
+        app.swipeLeft()
+        waitFor("viewer.close")
+        snap("light-13-viewer-landscape-next")
+
+        waitFor("viewer.play").tap()
+        let slideshow = waitFor("slideshow.view")
+        snap("light-14-slideshow-landscape", settle: 0.3)
+        slideshow.swipeDown(velocity: .fast)
+        waitFor("viewer.close").tap()
+        waitFor("photo.0")
+        snap("light-15-grid-landscape")
+
+        XCUIDevice.shared.orientation = .portrait
+        waitFor("photo.0")
+        snap("light-16-grid-portrait-again")
     }
 }
