@@ -26,7 +26,18 @@
           "NSPhotoLibraryUsageDescription": "「読み込み後に写真アプリから削除」をオンにしたとき、読み込んだ元の写真を削除するために使います。"
         }
       },
-      "versions": []
+      "versions": [
+        {
+          "version": "1.0.0",
+          "buildVersion": "1",
+          "date": "2026-12-21T01:27:36Z",
+          "localizedDescription": "最初の版です。フォルダ一覧・ピンチで列を変えるグリッド・詳細表示・スライドショー（順番／シャッフル／カスタム）・編集（切り取り・回転・反転・明るさなど）・写真アプリからの読み込み・Safari や X の共有からの保存に対応しています。",
+          "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.0.0/Library.ipa",
+          "size": 3709860,
+          "sha256": "08e241e39459e0864b87a48acc620ce40254d0c26abf3ca4b2ae32509f78d17e",
+          "minOSVersion": "26.0"
+        }
+      ]
     }
   ],
   "news": []
