@@ -214,6 +214,20 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// Scrolls the settings list until the row is created (rows below the screen do not exist yet).
+    @MainActor
+    @discardableResult
+    private func reveal(_ identifier: String) -> XCUIElement {
+        let target = element(identifier)
+        var attempts = 0
+        while !target.waitForExistence(timeout: 1), attempts < 4 {
+            app.collectionViews.firstMatch.swipeUp()
+            attempts += 1
+        }
+        XCTAssertTrue(target.exists, "\(identifier) did not appear")
+        return target
+    }
+
     /// Taps the switch of a settings toggle (tapping the middle of the row would hit the label).
     @MainActor
     private func flip(_ identifier: String) {
@@ -291,7 +305,9 @@ final class ScreenshotTests: XCTestCase {
         snap("light-22-custom-order", settle: 0)
 
         let moving = waitFor("photo.0").value as? String
-        waitFor("photo.0").press(forDuration: 1.2, thenDragTo: waitFor("photo.2"))
+        // Hold until the photo lifts, move slowly and rest on the target so the drop lands there.
+        waitFor("photo.0").press(forDuration: 1.0, thenDragTo: waitFor("photo.2"),
+                                 withVelocity: .slow, thenHoldForDuration: 1.0)
         Thread.sleep(forTimeInterval: 1.5)
         snap("light-23-custom-drag", settle: 0)
         XCTAssertEqual(waitFor("photo.2").value as? String, moving, "a long-press drag moves the photo")
@@ -309,7 +325,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(waitFor("zoom.portrait").exists, "zoom settings appear when it is turned on")
         snap("light-24-settings-options")
 
-        waitFor("settings.appearance").tap()
+        reveal("settings.appearance").tap()
         app.buttons["ダーク"].firstMatch.tap()
         snap("light-25-settings-dark")
         waitFor("settings.done").tap()
@@ -323,7 +339,7 @@ final class ScreenshotTests: XCTestCase {
         waitFor("viewer.close").tap()
 
         waitFor("home.settings").tap()
-        waitFor("settings.appearance").tap()
+        reveal("settings.appearance").tap()
         app.buttons["iPhone と同じ"].firstMatch.tap()
         waitFor("settings.done").tap()
         snap("light-28-home-system")
