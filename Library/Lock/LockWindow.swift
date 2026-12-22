@@ -62,13 +62,19 @@ final class LockWindow: UIWindow {
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = .dark
         window.tintColor = .white
+        // First only a color, on the screen at once. To draw the lock screen takes longer, the first time up to 7 seconds in a
+        // simulator (CI, 2026-12-22), and for so long the app switcher would show what is under it.
+        window.backgroundColor = UIColor(red: 0.17, green: 0.13, blue: 0.40, alpha: 1)
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        CATransaction.flush()
         let screen = UIHostingController(rootView: LockScreen(lock: lock))
-        screen.view.backgroundColor = .black
+        screen.view.backgroundColor = .clear
         // For VoiceOver there is nothing behind it.
         screen.view.accessibilityViewIsModal = true
         window.rootViewController = screen
-        window.isHidden = false
         window.layoutIfNeeded()
+        CATransaction.flush()
         return window
     }
 }

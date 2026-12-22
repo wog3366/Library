@@ -84,6 +84,7 @@ final class AppLock {
     /// Face ID, which is also something else.
     func cover() {
         guard record != nil, !isLocked, !isCovered, !isAskingBiometrics else { return }
+        asksPasscode = false
         isCovered = true
         onChange()
     }

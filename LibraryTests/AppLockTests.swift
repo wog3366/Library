@@ -93,6 +93,9 @@ final class AppLockTests: XCTestCase {
         XCTAssertFalse(lock.isLocked)
         XCTAssertEqual(changes, 2)
         XCTAssertEqual(faceID.asked, 0, "Face ID was not turned on")
+        lock.cover()
+        XCTAssertTrue(lock.isCovered)
+        XCTAssertFalse(lock.asksPasscode, "no keys while it is only covered")
 
         let next = open()
         XCTAssertTrue(next.isOn)

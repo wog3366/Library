@@ -25,7 +25,7 @@
 ## iOS 26 / Xcode 26 で分かった事（CI で確認済み）
 - アクセント色：アセット（AccentColor）と Info.plist の NSAccentColorName がそろっていても、部品は既定の青になった。`Shared/Palette.swift` の `Color.libraryAccent` を本体・共有拡張のルートの `.tint()` と `UIWindow.appearance().tintColor` に付ける。`Color.accentColor` は使わない（アセットとの一致は `AppearanceTests` で確認）。
 - グリッドのピンチ：ScrollView に付けた SwiftUI のジェスチャー（MagnifyGesture・UIGestureRecognizerRepresentable）は効かなかった。`ScrollViewPinch` で UIScrollView に UIPinchGestureRecognizer を直接付け、同時認識はスクロールの pan だけに限る（写真のタップと同時に認識すると、ピンチで写真が開く）。
-- XCUITest の `pinch`：縮める方向（scale < 1）を画面全体の要素に対して行うと指がバーに乗って効かない。写真のセル（例 `photo.4`）に対して行う。
+- XCUITest の `pinch`：縮める方向（scale < 1）を画面全体の要素に対して行うと指がバーに乗って効かない。写真のセル（例 `photo.4`）に対して行う。CI のシミュレーターでは 1 回のピンチのうち 3〜7 回分の動きしか届かず、まったく効かなかった回もあった（1.2.0 の CI で 1 回。診断では 84 回中 84 回効いた）。
 - XCUITest は操作のたびに待つので、「開始から 2 秒」のような短い表示は、タップの直後にすぐ確かめる。
 - 確認ダイアログ（confirmationDialog）は iOS 26 で吹き出しになり、修飾子を付けたビューを指す。画面全体に付けると尾の位置がおかしくなる（利用者が指摘）。押したボタン・メニューを開いたセルに付ける。吹き出しには「キャンセル」がなく、外側を押すと閉じる（XCUITest では `PopoverDismissRegion` を押す）。
 - XCUITest：シートの子ページで `navigationBars.buttons.element(boundBy: 0)` を押すと、シートの後ろのホームのバーのボタンに当たる。戻るは `buttons["BackButton"]`。
@@ -118,8 +118,8 @@
 - 写真アプリのフォルダ（`Library/Device`）：写真は DB に入れず、PhotoKit から直接読む（`OnlineSource.device(album:)`）。だから並び順「カスタム」はなく、バックアップにも入らない。フルアクセスの時だけ出し（「選択した写真のみ」ではアルバムを読めない）、起動時に許可を求めない。許可がまだの時に PhotoKit に触ると、iOS が許可のダイアログを出してしまう。
 - 写真アプリの変化（`DeviceChanges`）：`photoLibraryDidChange` は毎回届いても、`changeDetails(for:)` がどの変化にも nil を返す起動がある（CI の記録で、ある起動では 24 回とも nil、別の起動では毎回返った。足した写真が時々フォルダに映らない原因だった）。だから知らせは合図としてだけ使い、フォルダを読む前に覚えた `currentChangeToken` の後に履歴（`fetchPersistentChanges`）があるかで、読み直すフォルダを決める。前面に来た時にも見る。
 - CI で写真アプリを読む単体テスト：`simctl privacy grant photos` だけでは `.authorized` にならない。TCC.db の `auth_version` を 2 にすると読める（ci.yml の「Let Library read the Photos app」）。
-- ロック（`Library/Lock`）：別の UIWindow（`LockWindow`）で全部を覆い、アプリが裏に回った時にロックする。覆うのは、その前の操作を受けなくなる時（`willDeactivate`）から：裏に回ってから覆うと、App スイッチャーに写真が映った（画面写真で見つけた）。設定の値と Keychain の両方がある時だけ有効（入れ直しや別の iPhone への復元で開けなくならないように）。Keychain には塩と PBKDF2 の値・間違えた回数・待つ時刻だけを置く。iOS は iPhone のロック中にアプリを裏で起動することがあり、その間は Keychain も DB も読めないので、読めない間はロックのままにし、`LibraryApp` は開いた時にもう一度だけ DB を開く。iPhone に顔が足されたら（`domainState` が変わったら）、パスコードを 1 回求める。
+- ロック（`Library/Lock`）：別の UIWindow（`LockWindow`）で全部を覆い、アプリが裏に回った時にロックする。覆うのは、その前の操作を受けなくなる時（`willDeactivate`）から：裏に回ってから覆うと、App スイッチャーに写真が映った（画面写真で見つけた）。覆いは、まず無地の色だけを出してすぐ画面へ送り（`CATransaction.flush()`。CI で 0.1〜0.4 秒）、そのあと錠前の画面を描く：初めて描く時は Metal と記号の画像の読み込みで遅く（CI で 0.4〜2 秒、背景の MeshGradient だけで 7 秒の回もあった）、その間は中身が映っていた。設定の値と Keychain の両方がある時だけ有効（入れ直しや別の iPhone への復元で開けなくならないように）。Keychain には塩と PBKDF2 の値・間違えた回数・待つ時刻だけを置く。iOS は iPhone のロック中にアプリを裏で起動することがあり、その間は Keychain も DB も読めないので、読めない間はロックのままにし、`LibraryApp` は開いた時にもう一度だけ DB を開く。iPhone に顔が足されたら（`domainState` が変わったら）、パスコードを 1 回求める。
 - Face ID の UI テスト：シミュレーターの顔の登録と、合う・合わないは Darwin の通知で起こす（`SimulatedFaceID`）。
-- XCUITest：App スイッチャーを開いて `press(.home)` すると、ホームではなく Library に戻ることがある（裏に回らないので、ロックもされない）。裏に回すテストは、`app.state` が前面でなくなるまで押す。
+- XCUITest：App スイッチャーを開いて `press(.home)` すると、ホームではなく Library に戻ることがある（裏に回らないので、ロックもされない）。裏に回すテストは、`app.state` が前面でなくなるまで押す。シミュレーターが最初のスワイプを遅れて処理し、アプリへの知らせも数秒遅れることがあるので、覆いは時間を決めずに待って確かめる（`isCoveredInAppSwitcher`）。
 - 無料版と Pro（`Library/Pro`・`UI/Pro`）：`project.yml` の `LIBRARY_EDITION` が `personal`（利用者の版。いつも Pro で、App Store に触れない）か `store`（公開用）。枚数の上限は `LibraryStore.photoLimit`・`room` で、読み込み・共有・連携フォルダからの移動・復元の 4 か所で効く。Pro でなくなっても写真は消さず、足せなくなるだけ。広告の SDK は入れていない（契約と新しい依存が要る）。公開の時に残っている事は README の「App Store で公開する時に残っていること」。
 - 購入のテストは `SKTestSession` と `LibraryTests/Pro.storekit`（単体テスト）、画面は `-uiTestFree` と `FakeShop`（UI テスト。見本の 38 枚でちょうど一杯）。iOS 26.4 以降のシミュレーターを `xcodebuild` から使うと `Pro.storekit` が届かず、商品が空になる（Apple の不具合 FB22237318。同じテストが 26.2 では通り、26.5 では商品なし）。そのため CI の rest で、26.3 以下のシミュレーターでもう一度走らせる。購入した直後の一覧（`currentEntitlements`）には載っていないことがあるので、購入と返金は知らせの中身で決める（`Pro.learn`）。

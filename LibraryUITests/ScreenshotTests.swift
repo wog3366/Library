@@ -792,9 +792,12 @@ final class ScreenshotTests: XCTestCase {
         waitFor("reader.sort")
 
         // Zooming takes all the photos along.
-        // On one photo, so that both fingers start on the photos and not on the bar.
-        waitFor(try middleReaderPhoto().identifier).pinch(withScale: 0.5, velocity: -1.5)
-        Thread.sleep(forTimeInterval: 1)
+        // On one photo, so that both fingers start on the photos and not on the bar. Once more if nothing came of it: only
+        // 3 to 7 steps of a pinch arrive in the simulator of the CI, and once it was none (2026-12-22; 84 others worked).
+        for _ in 0..<2 where readerPhotos()[0].frame.width > app.frame.width * 0.95 {
+            waitFor(try middleReaderPhoto().identifier).pinch(withScale: 0.5, velocity: -1.5)
+            Thread.sleep(forTimeInterval: 1)
+        }
         photos = readerPhotos()
         let widths = photos.map(\.frame.width)
         XCTAssertLessThan(widths[0], app.frame.width * 0.8)
@@ -962,7 +965,7 @@ final class ScreenshotTests: XCTestCase {
         let pin = app.buttons["サムネイルに設定"].firstMatch
         XCTAssertTrue(pin.waitForExistence(timeout: 3),
                       "the photo menu offers サムネイルに設定 (events: \(lastPressEvents().joined(separator: " ")))")
-        pin.tap()
+        tapInMenu("サムネイルに設定")
         Thread.sleep(forTimeInterval: 1)
         app.buttons["BackButton"].firstMatch.tap()
         // Back on the home screen, a long press right away finds the folder (its frame is kept).
@@ -972,14 +975,14 @@ final class ScreenshotTests: XCTestCase {
         let release = app.buttons["使用中のサムネイルを解除"].firstMatch
         XCTAssertTrue(release.waitForExistence(timeout: 3), "a pinned thumbnail can be released")
         snap("light-49-folder-thumbnail-menu", settle: 0.5)
-        release.tap()
+        tapInMenu("使用中のサムネイルを解除")
         Thread.sleep(forTimeInterval: 1)
 
         waitFor("folder.旅行").press(forDuration: 1.2)
         let choose = app.buttons["サムネイル設定"].firstMatch
         XCTAssertTrue(choose.waitForExistence(timeout: 3), "the folder menu offers サムネイル設定")
         XCTAssertFalse(app.buttons["使用中のサムネイルを解除"].exists, "nothing is pinned after releasing")
-        choose.tap()
+        tapInMenu("サムネイル設定")
         waitFor("cover.5").tap()
         Thread.sleep(forTimeInterval: 1)
         snap("light-50-folder-thumbnail-chosen", settle: 0.5)
@@ -1380,14 +1383,9 @@ final class ScreenshotTests: XCTestCase {
         snap("light-98-lock-on")
 
         // In the app switcher only the lock is seen, straight from Library and later; back again, it is over the settings.
-        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for start in ["Library", "the home screen"] {
-            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
-                .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)),
-                       withVelocity: .slow, thenHoldForDuration: 1.2)
-            snap(start == "Library" ? "light-99-app-switcher" : "light-99b-app-switcher-later", settle: 1.5)
-            // The settings page is white there.
-            XCTAssertLessThan(try brightness(of: CGRect(x: 0.35, y: 0.5, width: 0.3, height: 0.2)), 0.5, "from \(start)")
+            XCTAssertTrue(try isCoveredInAppSwitcher(), "from \(start)")
+            snap(start == "Library" ? "light-99-app-switcher" : "light-99b-app-switcher-later")
             // From the app switcher this may lead back to Library, which was only covered and goes on.
             for _ in 0..<3 where app.state == .runningForeground {
                 XCUIDevice.shared.press(.home)
@@ -1409,6 +1407,8 @@ final class ScreenshotTests: XCTestCase {
         typePasscode("123456")
         XCTAssertTrue(element("lock.screen").waitForNonExistence(timeout: 5), "it is unlocked")
         XCTAssertTrue(change.isHittable)
+        XCTAssertTrue(try isCoveredInAppSwitcher(), "after the passcode")
+        snap("light-100b-app-switcher-after-passcode")
 
         // Opened anew, without the start that sets everything back.
         app.terminate()
@@ -1423,6 +1423,21 @@ final class ScreenshotTests: XCTestCase {
         waitForLabel("1分後にやり直してください", of: element("passcode.message"))
         XCTAssertFalse(element("passcode.key.1").exists)
         snap("light-102-lock-waits", settle: 0.5)
+    }
+
+    /// Opens the app switcher from the settings and waits for their white page to be covered. The simulator takes up to
+    /// 2 seconds for its first swipe (CI, 2026-12-22), and shows Library as it was until then.
+    @MainActor
+    private func isCoveredInAppSwitcher() throws -> Bool {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
+            .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)),
+                   withVelocity: .slow, thenHoldForDuration: 1.2)
+        for _ in 0..<12 {
+            if try brightness(of: CGRect(x: 0.35, y: 0.5, width: 0.3, height: 0.2)) < 0.5 { return true }
+            Thread.sleep(forTimeInterval: 0.4)
+        }
+        return false
     }
 
     /// Face ID in the simulator: the system in it takes these as the menu Features › Face ID of the Simulator app.
