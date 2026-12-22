@@ -1474,8 +1474,15 @@ final class ScreenshotTests: XCTestCase {
         waitForLabel("新しいパスコードを確認", of: element("passcode.title"))
         typePasscode("2580")
 
+        // On from the tap, while Face ID is still being asked. Once in some 60 runs it stayed off (CI, 2026-12-22), as if
+        // the simulator had lost the tap: it is then tapped once more, unless Library says why.
         let toggle = waitFor("lock.biometrics")
+        let turnsOn = NSPredicate(format: "value == '1'")
         toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        if XCTWaiter().wait(for: [expectation(for: turnsOn, evaluatedWith: toggle)], timeout: 5) != .completed {
+            XCTAssertFalse(app.alerts.firstMatch.exists, "Face ID can be used")
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        }
         let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow' OR label == 'OK'")).firstMatch
         if allow.waitForExistence(timeout: 10) {
             snap("dark-104-face-id-access", settle: 0.3)
@@ -1483,7 +1490,7 @@ final class ScreenshotTests: XCTestCase {
         }
         Thread.sleep(forTimeInterval: 1.5)
         SimulatedFaceID.show(true)
-        let isOn = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: toggle)
+        let isOn = expectation(for: turnsOn, evaluatedWith: toggle)
         XCTAssertEqual(XCTWaiter().wait(for: [isOn], timeout: 10), .completed, "Face ID is on")
         snap("dark-105-lock-with-face-id", settle: 0.5)
 

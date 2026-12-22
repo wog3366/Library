@@ -153,10 +153,13 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screenshots-${{ matrix.shard }}
-          # The UI hierarchy text is attached by XCTest when a UI test fails.
+          # When a UI test fails, XCTest attaches a recording of it, what the screen was, and what it looked for.
           path: |
             build/screenshots/*.png
+            build/screenshots/*.mp4
             build/screenshots/App_UI_hierarchy*
+            build/screenshots/UI_Snapshot*
+            build/screenshots/Debug_description*
             build/screenshots/events-*
           if-no-files-found: warn
           retention-days: 14
