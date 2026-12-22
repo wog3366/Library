@@ -48,6 +48,28 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// Holds a photo, moves it slowly to another place and rests there, so that the drop lands there. The simulator
+    /// sometimes does not start a drag, however long the finger moves: once more then. Gives back what the grid did
+    /// in the last one ("sys" or "quick": the photo was dragged).
+    @MainActor
+    private func dragPhoto(from: Int, to: Int, hold: TimeInterval, record: String) -> [String] {
+        var events: [String] = []
+        for _ in 0..<2 where !Self.isDragged(events) {
+            waitFor("photo.\(from)").press(forDuration: hold, thenDragTo: waitFor("photo.\(to)"),
+                                           withVelocity: .slow, thenHoldForDuration: 1.0)
+            Thread.sleep(forTimeInterval: 1.5)
+            attachGridEvents(record)
+            events = lastPressEvents()
+            if app.buttons["共有"].exists {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+                Thread.sleep(forTimeInterval: 1)
+            }
+        }
+        return events
+    }
+
+    private static func isDragged(_ events: [String]) -> Bool { events.contains("sys") || events.contains("quick") }
+
     @MainActor
     @discardableResult
     private func waitFor(_ identifier: String, timeout: TimeInterval = 20,
@@ -112,6 +134,21 @@ final class ScreenshotTests: XCTestCase {
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// How bright a part of the screen is, from 0 to 1. `part` is in parts of the screen.
+    private func brightness(of part: CGRect) throws -> CGFloat {
+        let screen = try XCTUnwrap(XCUIScreen.main.screenshot().image.cgImage)
+        let (width, height) = (CGFloat(screen.width), CGFloat(screen.height))
+        let piece = try XCTUnwrap(screen.cropping(to: CGRect(x: part.minX * width, y: part.minY * height,
+                                                             width: part.width * width, height: part.height * height)))
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.interpolationQuality = .high
+        context.draw(piece, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return (0.3 * CGFloat(pixel[0]) + 0.59 * CGFloat(pixel[1]) + 0.11 * CGFloat(pixel[2])) / 255
     }
 
     @MainActor
@@ -341,24 +378,25 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    /// Scrolls the settings list until the row is on screen (rows below the screen do not exist yet).
+    /// Scrolls the settings list until the row is on screen (rows below or above the screen do not exist).
     /// `swipeUp()` on the list did not scroll it (iOS 26), so this drags along the left margin, where
     /// there is no slider or switch. The row is looked up by identifier, or by its label as a button.
     @MainActor
     @discardableResult
-    private func reveal(_ identifier: String, label: String) -> XCUIElement {
+    private func reveal(_ identifier: String, label: String, isAbove: Bool = false) -> XCUIElement {
         let byIdentifier = element(identifier)
         let byLabel = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
         let list = app.collectionViews.firstMatch
         func found() -> XCUIElement? {
             [byIdentifier, byLabel].first { $0.exists && $0.isHittable }
         }
+        let (start, end) = isAbove ? (0.3, 0.85) : (0.85, 0.3)
         var attempts = 0
         while found() == nil, attempts < 5 {
             _ = byIdentifier.waitForExistence(timeout: 1)
             if found() != nil { break }
-            list.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.85))
-                .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.3)))
+            list.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: start))
+                .press(forDuration: 0.1, thenDragTo: list.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: end)))
             attempts += 1
         }
         let target = found()
@@ -443,20 +481,15 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(waitFor("photo.1").value as? String, second, "then the second selected photo")
         snap("light-22-custom-order", settle: 0)
 
-        // Like a person: hold, move slowly and rest on the target so the drop lands there. The first
-        // drag waits until the menu is fully shown; the second moves after a short press, before the
-        // menu (the press that does not wait for it); the third waits for the menu again, which has to
-        // work after a short-press drag too. The photo goes there and back, so each has to work.
+        // The first drag waits until the menu is fully shown; the second moves after a short press,
+        // before the menu (the press that does not wait for it); the third waits for the menu again, which
+        // has to work after a short-press drag too. The photo goes there and back, so each has to work.
         let moving = waitFor("photo.0").value as? String
         for (from, to, hold) in [(0, 2, 2.0), (2, 0, 0.4), (0, 2, 2.0)] {
-            waitFor("photo.\(from)").press(forDuration: hold, thenDragTo: waitFor("photo.\(to)"),
-                                           withVelocity: .slow, thenHoldForDuration: 1.0)
-            Thread.sleep(forTimeInterval: 1.5)
+            let events = dragPhoto(from: from, to: to, hold: hold, record: "events-photo-drag-\(from)-\(to)-\(hold)")
             if to == 2 { snap("light-23-custom-drag", settle: 0) }
-            attachGridEvents("events-photo-drag-\(from)-\(to)-\(hold)")
             XCTAssertEqual(waitFor("photo.\(to)").value as? String, moving,
-                           "a long-press drag moves the photo from \(from) to \(to) "
-                               + "(menu still open: \(app.buttons["共有"].exists); events: \(element("debug.grid").label))")
+                           "a long-press drag moves the photo from \(from) to \(to) (events: \(events.joined(separator: " ")))")
         }
     }
 
@@ -529,7 +562,7 @@ final class ScreenshotTests: XCTestCase {
         // The sheet's own back button (the home screen's bar behind the sheet has buttons too).
         app.navigationBars.buttons["BackButton"].firstMatch.tap()
 
-        reveal("settings.appearance", label: "外観モード").tap()
+        reveal("settings.appearance", label: "外観モード", isAbove: true).tap()
         app.buttons["ダーク"].firstMatch.tap()
         snap("light-25-settings-dark")
         waitFor("settings.done").tap()
@@ -686,10 +719,42 @@ final class ScreenshotTests: XCTestCase {
         snap("light-29-home-pinched", settle: 0)
     }
 
-    /// "写真だけを表示" hides the bars (the slideshow buttons are in the middle of the bottom bar);
-    /// tapping the folder's name, or opening a photo, brings them back.
+    /// A photo of the vertical scroll.
+    private struct ReaderPhoto {
+        let identifier: String
+        let frame: CGRect
+        /// The one it has in the grid, too.
+        let value: String
+    }
+
+    /// The photos of the vertical scroll that are there now, from the top.
     @MainActor
-    func testGridHidesBars() {
+    private func readerPhotos() -> [ReaderPhoto] {
+        let photos = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'reader.photo.'"))
+        return photos.allElementsBoundByIndex.compactMap { photo in
+            guard let found = try? photo.snapshot() else { return nil }
+            return ReaderPhoto(identifier: found.identifier, frame: found.frame, value: found.value as? String ?? "")
+        }.sorted { $0.frame.minY < $1.frame.minY }
+    }
+
+    /// The one in the middle of the screen.
+    @MainActor
+    private func middleReaderPhoto(file: StaticString = #filePath, line: UInt = #line) throws -> ReaderPhoto {
+        let middle = CGPoint(x: app.frame.midX, y: app.frame.midY)
+        return try XCTUnwrap(readerPhotos().first { $0.frame.insetBy(dx: 0, dy: -5).contains(middle) }, file: file, line: line)
+    }
+
+    /// The first photos of the vertical scroll, by the value they have in the grid.
+    @MainActor
+    private func readerOrder(_ count: Int) -> [String] {
+        (0..<count).map { waitFor("reader.photo.\($0)").value as? String ?? "" }
+    }
+
+    /// "縦スクロール": the photos of a folder in one column, whole and a little apart. A tap hides the buttons
+    /// and brings them back, zooming takes all the photos along, and the order chosen there is only its own.
+    @MainActor
+    func testVerticalScroll() throws {
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         launch(dark: false)
         waitFor("folder.旅行", timeout: 20).tap()
         waitFor("photo.0")
@@ -698,49 +763,146 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual((play.frame.minX + shuffle.frame.maxX) / 2, app.frame.midX, accuracy: 12,
                        "the slideshow buttons are in the middle")
         snap("light-47-grid-bars", settle: 0.5)
-        waitFor("grid.hideChrome").tap()
-        XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3), "the bars are hidden")
-        XCTAssertFalse(element("grid.play").exists, "the bottom bar too")
-        XCTAssertTrue(waitFor("grid.header").exists, "the folder's name stays")
-        snap("light-48-grid-photos-only", settle: 0.5)
-        waitFor("grid.header").tap()
-        XCTAssertTrue(waitFor("grid.select").exists, "tapping the name brings the bars back")
+        let order = photoOrder(count: 12)
 
-        waitFor("grid.hideChrome").tap()
-        XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3))
-        waitFor("photo.0").tap()
-        waitFor("viewer.close").tap()
-        XCTAssertTrue(waitFor("grid.select").exists, "the bars are back after a photo was opened")
+        waitFor("grid.reader").tap()
+        waitFor("reader.photo.0")
+        Thread.sleep(forTimeInterval: 1)
+        var photos = readerPhotos()
+        XCTAssertGreaterThan(photos.count, 2)
+        XCTAssertEqual(photos.map(\.value), Array(order.prefix(photos.count)), "in the order of the grid")
+        // 1200 × 900, then 960 × 1280 (the order of the sample library).
+        for (photo, shape) in zip(photos, [4.0 / 3, 3.0 / 4]) {
+            XCTAssertEqual(photo.frame.width, app.frame.width, accuracy: 1, "as wide as the screen")
+            XCTAssertEqual(photo.frame.width / photo.frame.height, shape, accuracy: 0.01, "whole")
+        }
+        XCTAssertEqual(photos[1].frame.minY - photos[0].frame.maxY, 8, accuracy: 1, "a little apart")
+        snap("light-77-reader", settle: 0.5)
 
-        // With the bars hidden, scrolling stays scrolling and a swipe to the right goes back: across the
-        // photos and from the edge.
-        waitFor("grid.hideChrome").tap()
-        XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3))
+        // A tap hides the buttons, another brings them back.
+        let scroll = waitFor("reader.scroll")
         app.swipeUp()
-        app.swipeDown()
-        XCTAssertFalse(element("home.newFolder").exists, "scrolling does not go back")
-        XCTAssertTrue(goesBack { app.swipeRight() }, "swiping across the photos goes back")
+        app.swipeUp()
+        snap("light-78-reader-scrolled")
+        scroll.tap()
+        XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3), "the buttons are hidden")
+        XCTAssertFalse(app.buttons["BackButton"].exists)
+        snap("light-79-reader-photos-only", settle: 0.7)
+        scroll.tap()
+        waitFor("reader.sort")
 
-        waitFor("folder.旅行").tap()
-        waitFor("grid.hideChrome").tap()
-        XCTAssertTrue(element("grid.select").waitForNonExistence(timeout: 3))
-        XCTAssertTrue(goesBack {
+        // Zooming takes all the photos along.
+        // On one photo, so that both fingers start on the photos and not on the bar.
+        waitFor(try middleReaderPhoto().identifier).pinch(withScale: 0.5, velocity: -1.5)
+        Thread.sleep(forTimeInterval: 1)
+        photos = readerPhotos()
+        let widths = photos.map(\.frame.width)
+        XCTAssertLessThan(widths[0], app.frame.width * 0.8)
+        XCTAssertEqual(widths.min()!, widths.max()!, accuracy: 1, "all the photos are zoomed")
+        XCTAssertEqual(photos[0].frame.midX, app.frame.midX, accuracy: 2, "in the middle while they are narrower")
+        snap("light-80-reader-small", settle: 0.3)
+        scroll.pinch(withScale: 5, velocity: 4)
+        Thread.sleep(forTimeInterval: 1)
+        photos = readerPhotos()
+        XCTAssertGreaterThan(photos[0].frame.width, app.frame.width * 1.3)
+        XCTAssertEqual(photos.map(\.frame.width).min()!, photos.map(\.frame.width).max()!, accuracy: 1)
+        snap("light-81-reader-large", settle: 0.3)
+        // While there is more to see on the left, a swipe to the right goes there.
+        app.swipeRight(velocity: .slow)
+        XCTAssertFalse(element("grid.reader").waitForExistence(timeout: 1), "still in the vertical scroll")
+        scroll.doubleTap()
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(readerPhotos()[0].frame.width, app.frame.width, accuracy: 1, "a double tap brings the normal size back")
+        XCTAssertTrue(element("reader.sort").exists, "a double tap does not hide the buttons")
+
+        // Turned, it stays at the photo it was at.
+        let before = try middleReaderPhoto().value
+        XCUIDevice.shared.orientation = .landscapeLeft
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(try middleReaderPhoto().value, before)
+        snap("light-82-reader-landscape", settle: 0)
+        XCUIDevice.shared.orientation = .portrait
+        Thread.sleep(forTimeInterval: 1.5)
+
+        // Another order begins at its first photo. The folder keeps its own.
+        waitFor("reader.sort").tap()
+        XCTAssertTrue(app.buttons["カスタム"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["ランダム"].exists, "there is a button for that")
+        snap("light-83-reader-sort", settle: 0.5)
+        tapInMenu("追加日が古い順")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(readerOrder(2), Array(order.reversed().prefix(2)))
+        // One order in 132 begins with the same two photos.
+        var shuffled = readerOrder(2)
+        for _ in 0..<3 where shuffled == Array(order.reversed().prefix(2)) {
+            waitFor("reader.shuffle").tap()
+            Thread.sleep(forTimeInterval: 1)
+            shuffled = readerOrder(2)
+        }
+        XCTAssertNotEqual(shuffled, Array(order.reversed().prefix(2)), "the photos were shuffled")
+        XCTAssertTrue(goesBack(to: "grid.reader") { app.swipeRight() }, "swiping across the photos goes back")
+        XCTAssertEqual(photoOrder(count: 12), order, "the folder keeps its order")
+    }
+
+    /// Back in the grid, the photo last seen in the vertical scroll is in view; the swipe back also works
+    /// from the edge and while the buttons are hidden, as the scroll does.
+    @MainActor
+    func testVerticalScrollGoesBack() {
+        launch(dark: true)
+        waitFor("folder.旅行", timeout: 20).tap()
+        // So few columns that the last photos are below the screen.
+        for _ in 0..<3 where element("photo.11").exists && element("photo.11").isHittable {
+            waitFor("photo.4").pinch(withScale: 2.5, velocity: 2)
+            Thread.sleep(forTimeInterval: 1)
+        }
+        XCTAssertFalse(element("photo.11").exists && element("photo.11").isHittable, "the last photo is below the screen")
+        waitFor("grid.reader").tap()
+        let scroll = waitFor("reader.scroll")
+        for _ in 0..<12 where !(element("reader.photo.11").exists && element("reader.photo.11").frame.midY < app.frame.maxY) {
+            app.swipeUp(velocity: .fast)
+        }
+        snap("dark-84-reader-end")
+        scroll.tap()
+        XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3))
+        snap("dark-85-reader-photos-only", settle: 0.7)
+        app.swipeDown(velocity: .slow)
+        app.swipeUp(velocity: .slow)
+        XCTAssertFalse(element("grid.reader").exists, "scrolling does not go back")
+        XCTAssertTrue(goesBack(to: "grid.reader") { app.swipeRight() }, "also while the buttons are hidden")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertTrue(waitFor("photo.11").isHittable, "the grid is where the vertical scroll was")
+        snap("dark-86-grid-after-reader", settle: 0)
+
+        // It begins at the first photo that shows in the grid.
+        waitFor("grid.reader").tap()
+        waitFor("reader.sort")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertFalse(element("reader.photo.0").exists)
+        waitFor("reader.scroll").tap()
+        XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3))
+        XCTAssertTrue(goesBack(to: "grid.reader") {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
                 .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)),
                        withVelocity: .slow, thenHoldForDuration: 0)
         }, "swiping from the edge goes back")
+        XCTAssertTrue(waitFor("grid.select").exists)
+        XCTAssertTrue(goesBack(to: "home.newFolder") { app.swipeRight() }, "in the grid the swipe is as before")
+
+        // The button does too.
         waitFor("folder.旅行").tap()
-        XCTAssertTrue(waitFor("grid.select").exists, "the bars show when the folder is opened again")
-        XCTAssertTrue(goesBack { app.swipeRight() }, "with the bars, the swipe is as before")
+        waitFor("grid.reader").tap()
+        waitFor("reader.sort")
+        app.buttons["BackButton"].firstMatch.tap()
+        waitFor("grid.reader")
     }
 
-    /// Whether the swipe leads to the home screen. Tried twice: the simulator now and then drops most of
-    /// a swipe's movement, and UIKit then slides the screen back (also with the bars showing).
+    /// Whether the swipe leads back to the screen with the element `identifier`. Tried twice: the simulator
+    /// now and then drops most of a swipe's movement, and UIKit then slides the screen back.
     @MainActor
-    private func goesBack(_ swipe: () -> Void) -> Bool {
+    private func goesBack(to identifier: String, _ swipe: () -> Void) -> Bool {
         for _ in 0..<2 {
             swipe()
-            if element("home.newFolder").waitForExistence(timeout: 3) { return true }
+            if element(identifier).waitForExistence(timeout: 3) { return true }
         }
         return false
     }
@@ -773,23 +935,11 @@ final class ScreenshotTests: XCTestCase {
         let before = (0..<4).map { waitFor("photo.\($0)").value as? String }
         // Moving soon after the press (before the menu), then from the open menu.
         for hold in [0.5, 2.0] {
-            var events: [String] = []
-            var isLifted: Bool { events.contains("sys") || events.contains("quick") }
-            // The simulator sometimes does not start a drag, however long the finger moves: once more then.
-            for _ in 0..<2 where !isLifted {
-                waitFor("photo.0").press(forDuration: hold, thenDragTo: waitFor("photo.2"),
-                                         withVelocity: .slow, thenHoldForDuration: 1.0)
-                Thread.sleep(forTimeInterval: 1.5)
-                attachGridEvents("events-drag-without-custom-order-\(hold)")
-                events = lastPressEvents()
-                let after = (0..<4).map { waitFor("photo.\($0)").value as? String }
-                XCTAssertEqual(after, before, "the photo goes back and the order stays")
-                if app.buttons["共有"].exists {
-                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
-                    Thread.sleep(forTimeInterval: 1)
-                }
-            }
-            XCTAssertTrue(isLifted, "holding \(hold) s and moving lifts the photo (events: \(events.joined(separator: " ")))")
+            let events = dragPhoto(from: 0, to: 2, hold: hold, record: "events-drag-without-custom-order-\(hold)")
+            XCTAssertTrue(Self.isDragged(events),
+                          "holding \(hold) s and moving lifts the photo (events: \(events.joined(separator: " ")))")
+            let after = (0..<4).map { waitFor("photo.\($0)").value as? String }
+            XCTAssertEqual(after, before, "the photo goes back and the order stays")
         }
     }
 
@@ -807,9 +957,11 @@ final class ScreenshotTests: XCTestCase {
     func testFolderThumbnail() {
         launch(dark: false)
         waitFor("folder.旅行", timeout: 20).tap()
+        warmUpDragging()
         waitFor("photo.3").press(forDuration: 1.2)
         let pin = app.buttons["サムネイルに設定"].firstMatch
-        XCTAssertTrue(pin.waitForExistence(timeout: 3), "the photo menu offers サムネイルに設定")
+        XCTAssertTrue(pin.waitForExistence(timeout: 3),
+                      "the photo menu offers サムネイルに設定 (events: \(lastPressEvents().joined(separator: " ")))")
         pin.tap()
         Thread.sleep(forTimeInterval: 1)
         app.buttons["BackButton"].firstMatch.tap()
@@ -1064,6 +1216,369 @@ final class ScreenshotTests: XCTestCase {
         waitFor("settings.done").tap()
     }
 
+    @MainActor
+    private func waitForLabel(_ label: String, of target: XCUIElement, timeout: TimeInterval = 20,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let changed = expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: target)
+        let result = XCTWaiter().wait(for: [changed], timeout: timeout)
+        XCTAssertEqual(result, .completed, "it is “\(target.label)”, not “\(label)”", file: file, line: line)
+    }
+
+    /// The Photos app: once Library may read all of it, everything in it is a folder, and so are the favourites
+    /// and the albums that are turned on. They follow the Photos app, and nothing is changed there.
+    @MainActor
+    func testPhotosApp() {
+        XCUIApplication().resetAuthorizationStatus(for: .photos)
+        launch(dark: false, arguments: ["-uiTestDevicePhotos"])
+        waitFor("home.settings", timeout: 20)
+        XCTAssertFalse(element("folder.写真アプリ").exists, "not before Library is allowed to")
+        waitFor("home.settings").tap()
+        waitFor("settings.done")
+        reveal("settings.device", label: "写真アプリ").tap()
+        let access = waitFor("device.allow")
+        snap("light-87-device-access", settle: 0.5)
+        access.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons
+            .matching(NSPredicate(format: "label BEGINSWITH 'Allow'")).firstMatch
+        XCTAssertTrue(allow.waitForExistence(timeout: 60), "iOS asks for access")
+        allow.tap()
+        // While the question still moves in, it takes no answer.
+        if !allow.waitForNonExistence(timeout: 5) { allow.tap() }
+        XCTAssertEqual(waitFor("device.all", timeout: 60).value as? String, "1", "everything is shown from the start")
+        waitFor("device.album.旅のアルバム", timeout: 60)
+        flip("device.favorites")
+        flip("device.album.旅のアルバム")
+        snap("light-88-device-folders", settle: 0.5)
+        leaveSettings()
+
+        waitForLabel("旅のアルバム、6枚", of: waitFor("folder.旅のアルバム"))
+        waitForLabel("お気に入り、1枚", of: waitFor("folder.お気に入り"))
+        // The six that were just added are among everything; the simulator came with six of its own.
+        let everything = waitFor("folder.写真アプリ")
+        var all = 0
+        for _ in 0..<60 {
+            all = Int(everything.label.filter(\.isNumber)) ?? 0
+            if all >= 12 { break }
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTAssertGreaterThanOrEqual(all, 12, everything.label)
+        snap("light-89-home-device", settle: 0.5)
+        waitFor("folder.旅のアルバム").tap()
+        waitFor("photo.5")
+        XCTAssertFalse(element("grid.import").exists, "nothing is brought in here")
+        snap("light-90-device-album", settle: 1)
+
+        // The video, the GIF, and the last picture, which is then hidden.
+        XCTAssertTrue(waitFor("photo.0").label.hasPrefix("動画"), "photo.0 is \(element("photo.0").label)")
+        waitFor("photo.0").tap()
+        waitForChange(of: waitFor("video.time"), from: "0:00", timeout: 20)
+        XCTAssertFalse(element("viewer.delete").exists)
+        XCTAssertFalse(element("viewer.edit").exists, "it is not stored here")
+        snap("light-91-device-video", settle: 0)
+        app.swipeLeft()
+        if !element("video.time").waitForNonExistence(timeout: 5) { app.swipeLeft() }
+        XCTAssertTrue(element("video.time").waitForNonExistence(timeout: 5), "the GIF is next")
+        Thread.sleep(forTimeInterval: 1.5)
+        let frame = XCUIScreen.main.screenshot().pngRepresentation
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertNotEqual(XCUIScreen.main.screenshot().pngRepresentation, frame, "it moves")
+        app.swipeLeft()
+        snap("light-92-device-picture", settle: 1.5)
+        waitFor("viewer.hide").tap()
+        Thread.sleep(forTimeInterval: 1)
+        waitFor("viewer.close").tap()
+        XCTAssertTrue(element("photo.5").waitForNonExistence(timeout: 5), "one of the six is hidden")
+        waitFor("grid.update").tap()
+        waitFor("photo.5", timeout: 20)
+
+        // Moved into a folder of Library, it is stored there and shown only there.
+        waitFor("grid.select").tap()
+        waitFor("photo.3").tap()
+        app.buttons["フォルダへ移動"].firstMatch.tap()
+        let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '猫、'")).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '写真アプリ、'")).firstMatch.exists)
+        target.tap()
+        XCTAssertTrue(element("photo.5").waitForNonExistence(timeout: 20), "it is stored in Library")
+        app.buttons["BackButton"].firstMatch.tap()
+        waitForLabel("写真アプリ、\(all - 1)枚", of: waitFor("folder.写真アプリ"))
+
+        // Deleted there, it is shown here again: it never left the Photos app.
+        openFolder("猫")
+        waitFor("photo.9")
+        warmUpDragging()
+        waitFor("photo.0").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["削除"].firstMatch.waitForExistence(timeout: 5))
+        tapInMenu("削除")
+        let delete = app.buttons["写真を削除"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        XCTAssertTrue(element("photo.9").waitForNonExistence(timeout: 5))
+        app.buttons["BackButton"].firstMatch.tap()
+        waitForLabel("旅のアルバム、6枚", of: waitFor("folder.旅のアルバム"))
+
+        // The next start shows everything by itself. Turned off, it is gone.
+        launch(dark: true, arguments: ["-uiTestDevicePhotos"])
+        openFolder("写真アプリ")
+        waitFor("photo.5", timeout: 30)
+        snap("dark-93-device-everything", settle: 1.5)
+        waitFor("grid.reader").tap()
+        waitFor("reader.photo.0")
+        snap("dark-94-device-reader", settle: 1.5)
+        app.buttons["BackButton"].firstMatch.tap()
+        waitFor("photo.0")
+        app.buttons["BackButton"].firstMatch.tap()
+        waitFor("home.settings").tap()
+        waitFor("settings.done")
+        reveal("settings.device", label: "写真アプリ").tap()
+        flip("device.all")
+        leaveSettings()
+        XCTAssertTrue(element("folder.写真アプリ").waitForNonExistence(timeout: 5))
+    }
+
+    // MARK: - Passcode lock (1.2.0)
+
+    @MainActor
+    private func typePasscode(_ code: String) {
+        for digit in code { waitFor("passcode.key.\(digit)", timeout: 5).tap() }
+    }
+
+    /// Library goes out of sight and comes back.
+    @MainActor
+    private func leaveAndReturn() {
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 1.5)
+        app.activate()
+    }
+
+    /// The passcode: set in Settings, asked for over everything when Library comes back and when it is opened, and
+    /// after five wrong ones not taken for a while.
+    @MainActor
+    func testPasscodeLock() throws {
+        launch(dark: false)
+        waitFor("home.settings", timeout: 20).tap()
+        waitFor("settings.done")
+        reveal("settings.lock", label: "パスコードロック").tap()
+        waitFor("lock.turnOn")
+        snap("light-95-lock-off", settle: 0.5)
+        element("lock.turnOn").tap()
+        waitForLabel("新しいパスコードを入力", of: waitFor("passcode.title"))
+        snap("light-96-passcode-new")
+        typePasscode("123456")
+        waitForLabel("新しいパスコードを確認", of: element("passcode.title"))
+        typePasscode("123450")
+        waitForLabel("新しいパスコードを入力", of: element("passcode.title"))
+        waitForLabel("パスコードが一致しませんでした。もう一度お試しください。", of: element("passcode.message"))
+        typePasscode("12")
+        waitFor("passcode.delete").tap()
+        XCTAssertEqual(element("passcode.dots").value as? String, "1 / 6")
+        snap("light-97-passcode-mismatch", settle: 0.5)
+        typePasscode("23456")
+        waitForLabel("新しいパスコードを確認", of: element("passcode.title"))
+        typePasscode("123456")
+        let change = waitFor("lock.change")
+        snap("light-98-lock-on")
+
+        // In the app switcher only the lock is seen, straight from Library and later; back again, it is over the settings.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        for start in ["Library", "the home screen"] {
+            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.999))
+                .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55)),
+                       withVelocity: .slow, thenHoldForDuration: 1.2)
+            snap(start == "Library" ? "light-99-app-switcher" : "light-99b-app-switcher-later", settle: 1.5)
+            // The settings page is white there.
+            XCTAssertLessThan(try brightness(of: CGRect(x: 0.35, y: 0.5, width: 0.3, height: 0.2)), 0.5, "from \(start)")
+            // From the app switcher this may lead back to Library, which was only covered and goes on.
+            for _ in 0..<3 where app.state == .runningForeground {
+                XCUIDevice.shared.press(.home)
+                Thread.sleep(forTimeInterval: 1.5)
+            }
+            XCTAssertNotEqual(app.state, .runningForeground, "it is out of sight")
+        }
+        app.activate()
+        waitForLabel("パスコードを入力", of: waitFor("passcode.title"))
+        XCTAssertFalse(change.isHittable, "the settings are behind the lock")
+        snap("light-100-locked")
+        typePasscode("000000")
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(element("passcode.dots").value as? String, "0 / 6", "a wrong passcode is emptied")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        snap("light-101-locked-landscape", settle: 1.5)
+        XCUIDevice.shared.orientation = .portrait
+        Thread.sleep(forTimeInterval: 1)
+        typePasscode("123456")
+        XCTAssertTrue(element("lock.screen").waitForNonExistence(timeout: 5), "it is unlocked")
+        XCTAssertTrue(change.isHittable)
+
+        // Opened anew, without the start that sets everything back.
+        app.terminate()
+        app.launchArguments.removeAll { $0 == "-uiTestSeed" }
+        app.launch()
+        waitFor("passcode.dots")
+        for _ in 0..<5 {
+            typePasscode("111111")
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        waitForLabel("Library は使用できません", of: element("passcode.title"))
+        waitForLabel("1分後にやり直してください", of: element("passcode.message"))
+        XCTAssertFalse(element("passcode.key.1").exists)
+        snap("light-102-lock-waits", settle: 0.5)
+    }
+
+    /// Face ID in the simulator: the system in it takes these as the menu Features › Face ID of the Simulator app.
+    private enum SimulatedFaceID {
+        static func enroll() {
+            var token: Int32 = 0
+            _ = notifyRegisterCheck("com.apple.BiometricKit.enrollmentChanged", &token)
+            _ = notifySetState(token, 1)
+            _ = notifyPost("com.apple.BiometricKit.enrollmentChanged")
+        }
+
+        static func show(_ isRightFace: Bool) {
+            _ = notifyPost("com.apple.BiometricKit_Sim.pearl." + (isRightFace ? "match" : "nomatch"))
+        }
+    }
+
+    /// Face ID unlocks Library by itself; when it does not know the face, there is the passcode.
+    @MainActor
+    func testFaceID() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        SimulatedFaceID.enroll()
+        launch(dark: true)
+        waitFor("home.settings", timeout: 20).tap()
+        waitFor("settings.done")
+        reveal("settings.lock", label: "パスコードロック").tap()
+        waitFor("lock.turnOn").tap()
+        waitFor("passcode.options").tap()
+        let four = app.buttons["4桁の数字コード"].firstMatch
+        XCTAssertTrue(four.waitForExistence(timeout: 5))
+        four.tap()
+        XCTAssertEqual(waitFor("passcode.dots").value as? String, "0 / 4")
+        snap("dark-103-passcode-new")
+        typePasscode("2580")
+        waitForLabel("新しいパスコードを確認", of: element("passcode.title"))
+        typePasscode("2580")
+
+        let toggle = waitFor("lock.biometrics")
+        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        let allow = springboard.alerts.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Allow' OR label == 'OK'")).firstMatch
+        if allow.waitForExistence(timeout: 10) {
+            snap("dark-104-face-id-access", settle: 0.3)
+            allow.tap()
+        }
+        Thread.sleep(forTimeInterval: 1.5)
+        SimulatedFaceID.show(true)
+        let isOn = expectation(for: NSPredicate(format: "value == '1'"), evaluatedWith: toggle)
+        XCTAssertEqual(XCTWaiter().wait(for: [isOn], timeout: 10), .completed, "Face ID is on")
+        snap("dark-105-lock-with-face-id", settle: 0.5)
+
+        leaveAndReturn()
+        waitFor("lock.screen")
+        Thread.sleep(forTimeInterval: 1.5)
+        snap("dark-106-face-id", settle: 0)
+        SimulatedFaceID.show(true)
+        XCTAssertTrue(element("lock.screen").waitForNonExistence(timeout: 10), "the face is enough")
+
+        leaveAndReturn()
+        waitFor("lock.screen")
+        Thread.sleep(forTimeInterval: 1.5)
+        SimulatedFaceID.show(false)
+        let passcode = springboard.buttons["パスコードを入力"].firstMatch
+        if passcode.waitForExistence(timeout: 5) { passcode.tap() } else { springboard.buttons["Cancel"].firstMatch.tap() }
+        waitFor("passcode.dots")
+        XCTAssertTrue(element("passcode.biometrics").exists, "Face ID can be tried again")
+        snap("dark-107-after-face-id")
+        typePasscode("2580")
+        XCTAssertTrue(element("lock.screen").waitForNonExistence(timeout: 5))
+
+        // Turned off again.
+        waitFor("lock.turnOff").tap()
+        typePasscode("2580")
+        waitFor("lock.turnOn")
+        leaveAndReturn()
+        waitFor("lock.turnOn")
+        XCTAssertFalse(element("lock.screen").exists)
+    }
+
+    /// The free version: its banner, the photos it keeps, and Library Pro, which is bought from a stand-in for the
+    /// App Store (`FakeShop`). It is full with the sample photos.
+    @MainActor
+    func testFreeVersion() {
+        launch(dark: false, arguments: ["-uiTestFree"])
+        let banner = waitFor("banner")
+        waitFor("folder.旅行")
+        snap("light-108-free-home")
+        waitFor("folder.旅行").tap()
+        waitFor("grid.import")
+        XCTAssertTrue(banner.isHittable, "the photos have the banner, too")
+        snap("light-109-free-grid")
+
+        // Only those two have it.
+        waitFor("photo.3").tap()
+        waitFor("viewer.close")
+        XCTAssertFalse(banner.exists && banner.isHittable, "no banner over a photo")
+        snap("light-110-free-viewer")
+        waitFor("viewer.close").tap()
+        XCTAssertTrue(element("viewer.close").waitForNonExistence(timeout: 5))
+        waitFor("grid.reader").tap()
+        waitFor("reader.sort")
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 3), "no banner in the vertical scroll")
+        snap("light-111-free-reader")
+        app.buttons["BackButton"].firstMatch.tap()
+        waitFor("banner")
+
+        // It is full. The way out is Library Pro.
+        waitFor("grid.import").tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 10))
+        XCTAssertEqual(alert.label, "無料版で保存できるのは38枚までです")
+        snap("light-112-free-full")
+        alert.buttons["Library Pro を見る"].tap()
+        waitForLabel("¥500で購入（買い切り）", of: waitFor("pro.buy"))
+        snap("light-113-pro")
+        waitFor("pro.close").tap()
+        XCTAssertTrue(element("pro.close").waitForNonExistence(timeout: 5))
+
+        // The banner leads there, too. Bought, there is no banner and no limit.
+        waitFor("banner").tap()
+        waitForLabel("¥500で購入（買い切り）", of: waitFor("pro.buy"))
+        waitFor("pro.buy").tap()
+        waitFor("pro.owned")
+        snap("light-114-pro-owned")
+        waitFor("pro.close").tap()
+        XCTAssertTrue(element("pro.close").waitForNonExistence(timeout: 5))
+        XCTAssertFalse(banner.exists)
+        waitFor("grid.import").tap()
+        let cancel = app.buttons.matching(NSPredicate(format: "label IN {'キャンセル', '閉じる', 'Cancel', 'Close'}")).firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 60), "photos can be picked")
+        snap("light-115-pro-picker", settle: 3)
+        cancel.tap()
+        XCTAssertTrue(cancel.waitForNonExistence(timeout: 10))
+        app.buttons["BackButton"].firstMatch.tap()
+        waitFor("home.settings").tap()
+        XCTAssertTrue(waitFor("settings.pro").label.contains("購入済み"), waitFor("settings.pro").label)
+        snap("light-116-pro-settings")
+
+        // Dark, and bought in the settings.
+        launch(dark: true, arguments: ["-uiTestFree"])
+        waitFor("banner")
+        waitFor("folder.旅行")
+        snap("dark-117-free-home")
+        waitFor("home.settings").tap()
+        waitFor("settings.pro").tap()
+        waitForLabel("¥500で購入（買い切り）", of: waitFor("pro.buy"))
+        snap("dark-118-pro")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        snap("dark-119-pro-landscape", settle: 2)
+        XCUIDevice.shared.orientation = .portrait
+        Thread.sleep(forTimeInterval: 1)
+        waitFor("pro.buy").tap()
+        waitFor("pro.owned")
+        app.buttons["BackButton"].firstMatch.tap()
+        waitFor("settings.done").tap()
+        XCTAssertTrue(element("banner").waitForNonExistence(timeout: 5))
+    }
+
     /// Google Drive: connected in Settings, its folder is on the home screen and its photos are read when
     /// they are shown. They are hidden until the next update, and stored when they are moved.
     @MainActor
@@ -1175,3 +1690,8 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(element("folder.Googleフォト").waitForNonExistence(timeout: 5))
     }
 }
+
+// Darwin notifications (notify.h), which Swift has no module for.
+@_silgen_name("notify_post") private func notifyPost(_ name: UnsafePointer<CChar>) -> UInt32
+@_silgen_name("notify_register_check") private func notifyRegisterCheck(_ name: UnsafePointer<CChar>, _ token: UnsafeMutablePointer<Int32>) -> UInt32
+@_silgen_name("notify_set_state") private func notifySetState(_ token: Int32, _ state: UInt64) -> UInt32

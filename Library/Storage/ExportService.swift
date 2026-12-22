@@ -106,7 +106,9 @@ extension UIApplication {
     var topViewController: UIViewController? {
         let scenes = connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        var top = scene?.keyWindow?.rootViewController
+        // Never the lock screen: what is shown over it could be used without the passcode.
+        let windows = scene?.windows.filter { !($0 is LockWindow) } ?? []
+        var top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController
         while let presented = top?.presentedViewController {
             top = presented
         }

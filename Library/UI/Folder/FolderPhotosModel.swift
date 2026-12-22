@@ -19,6 +19,10 @@ final class FolderPhotosModel {
     @ObservationIgnored var gridFrame: CGRect = .zero
     @ObservationIgnored var viewportFrame: CGRect = .zero
     @ObservationIgnored var columns = 4
+    /// How much of the grid is above the lower edge of the bar.
+    @ObservationIgnored var scrolledAway: CGFloat = 0
+    /// The photo last in the middle of the vertical scroll, for the grid to be at on the way back.
+    @ObservationIgnored var readerPhotoID: UUID?
 
     init(folderID: UUID) {
         self.folderID = folderID
@@ -120,6 +124,12 @@ final class FolderPhotosModel {
         if offset <= 0 { return .top }
         if offset + viewportFrame.height >= contentHeight { return .bottom }
         return .center
+    }
+
+    /// The first photo of the topmost row of which at least half is below the bar.
+    var firstVisibleID: UUID? {
+        let point = CGPoint(x: 0, y: scrolledAway + metrics.itemSide / 2)
+        return metrics.nearestIndex(at: point, origin: .zero, count: photos.count).map { photos[$0].id }
     }
 
     /// True when the cell is on screen and not hidden under the navigation or bottom bar.

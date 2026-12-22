@@ -37,10 +37,14 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>LibraryEdition</key>
+	<string>$(LIBRARY_EDITION)</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Library のロックを解除するときに使います。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>書き出した写真を写真アプリに保存するときに使います。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>「読み込み後に写真アプリから削除」をオンにしたとき、読み込んだ元の写真を削除するために使います。</string>
+	<string>写真アプリの写真を Library で見るためと、「読み込み後に写真アプリから削除」をオンにしたときに、読み込んだ元の写真を削除するために使います。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

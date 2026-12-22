@@ -1,79 +1,40 @@
-import SwiftUI
 import UIKit
 
-/// Keeps the swipe back to the previous screen while `active`, for a screen that hides its
-/// navigation bar: UIKit refuses both of its swipes (from the edge and, since iOS 26, across the
-/// content) while the bar is hidden.
-struct SwipeBackWhileBarHidden: UIViewRepresentable {
-    let active: Bool
+/// Sees to the swipe back to the previous screen for a view that can hide the navigation bar: UIKit
+/// refuses both of its swipes (from the edge and, since iOS 26, across the content) while the bar is
+/// hidden. While the view is on screen, this stands in for the delegate of both.
+@MainActor
+final class SwipeBack {
+    /// Whether a swipe across the content may go back now. The one from the edge always may.
+    var mayBegin: () -> Bool = { true }
+    private var delegates: [SwipeBackDelegate] = []
 
-    func makeUIView(context: Context) -> Anchor {
-        Anchor()
+    /// Call it when `view` has moved to a window, or left it, and until then whenever it is laid out: in
+    /// the window it may still be without a navigation controller. Called again, it does nothing.
+    func follow(_ view: UIView) {
+        guard view.window != nil else {
+            delegates.forEach { $0.restore() }
+            delegates = []
+            return
+        }
+        guard delegates.isEmpty, let navigation = Self.navigationController(around: view) else { return }
+        for recognizer in [navigation.interactivePopGestureRecognizer, navigation.interactiveContentPopGestureRecognizer] {
+            guard let recognizer, !(recognizer.delegate is SwipeBackDelegate) else { continue }
+            let delegate = SwipeBackDelegate(navigation: navigation, recognizer: recognizer) { [weak self] in
+                self?.mayBegin() ?? false
+            }
+            recognizer.delegate = delegate
+            delegates.append(delegate)
+        }
     }
 
-    func updateUIView(_ anchor: Anchor, context: Context) {
-        anchor.active = active
-    }
-
-    static func dismantleUIView(_ anchor: Anchor, coordinator: ()) {
-        anchor.active = false
-    }
-
-    /// Finds the navigation controller from where it sits, and stands in for the delegate of its
-    /// swipes while active and on screen.
-    final class Anchor: UIView {
-        var active = false {
-            didSet {
-                if active != oldValue { refresh() }
-            }
+    private static func navigationController(around view: UIView) -> UINavigationController? {
+        var responder: UIResponder? = view.next
+        while let current = responder {
+            if let controller = current as? UIViewController { return controller.navigationController }
+            responder = current.next
         }
-        private var delegates: [SwipeBackDelegate] = []
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            accessibilityElementsHidden = true
-        }
-
-        required init?(coder: NSCoder) {
-            fatalError("init(coder:) is not supported")
-        }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            refresh()
-        }
-
-        private func refresh() {
-            if active, window != nil {
-                install()
-            } else {
-                delegates.forEach { $0.restore() }
-                delegates = []
-            }
-        }
-
-        private func install() {
-            guard delegates.isEmpty, let navigation = enclosingNavigationController else { return }
-            for recognizer in [navigation.interactivePopGestureRecognizer,
-                               navigation.interactiveContentPopGestureRecognizer] {
-                guard let recognizer, !(recognizer.delegate is SwipeBackDelegate) else { continue }
-                let delegate = SwipeBackDelegate(navigation: navigation, recognizer: recognizer)
-                recognizer.delegate = delegate
-                delegates.append(delegate)
-            }
-        }
-
-        private var enclosingNavigationController: UINavigationController? {
-            var responder: UIResponder? = next
-            while let current = responder {
-                if let controller = current as? UIViewController {
-                    return controller.navigationController
-                }
-                responder = current.next
-            }
-            return nil
-        }
+        return nil
     }
 }
 
@@ -81,14 +42,16 @@ struct SwipeBackWhileBarHidden: UIViewRepresentable {
 /// hidden it turns the touches away before they reach the swipe (in a private delegate method, seen in
 /// the simulator), so handing on what is not answered here kept the swipe from working.
 @MainActor
-final class SwipeBackDelegate: NSObject, UIGestureRecognizerDelegate {
+private final class SwipeBackDelegate: NSObject, UIGestureRecognizerDelegate {
     private weak var navigation: UINavigationController?
     private weak var recognizer: UIGestureRecognizer?
     private weak var original: (any UIGestureRecognizerDelegate)?
+    private let mayBegin: () -> Bool
 
-    init(navigation: UINavigationController, recognizer: UIGestureRecognizer) {
+    init(navigation: UINavigationController, recognizer: UIGestureRecognizer, mayBegin: @escaping () -> Bool) {
         self.navigation = navigation
         self.recognizer = recognizer
+        self.mayBegin = mayBegin
         original = recognizer.delegate
     }
 
@@ -109,6 +72,6 @@ final class SwipeBackDelegate: NSObject, UIGestureRecognizerDelegate {
         var moved = pan.translation(in: pan.view)
         if moved == .zero { moved = pan.velocity(in: pan.view) }
         let towardBack = navigation.view.effectiveUserInterfaceLayoutDirection == .rightToLeft ? -moved.x : moved.x
-        return towardBack > abs(moved.y)
+        return towardBack > abs(moved.y) && mayBegin()
     }
 }

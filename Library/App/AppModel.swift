@@ -15,6 +15,9 @@ final class AppModel {
     var slideshow: SlideshowSession?
     /// A photo to open as soon as its folder's grid appears (after a custom slideshow ends).
     var pendingViewer: PendingViewer?
+    /// "縦スクロール" is open. The free version's banner is only below the folders and the photos.
+    var isReading = false
+    var isShowingPro = false
 
     func openViewer(folder: FolderPhotosModel, photoID: UUID, animated: Bool) {
         guard folder.index(of: photoID) != nil else { return }

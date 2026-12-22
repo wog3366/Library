@@ -20,6 +20,10 @@ final class Folder {
     var showsVideos: Bool = true
     /// The `OnlineSource` this folder shows, empty for the folders that store photos. Added in 1.1.0.
     var sourceRaw: String = ""
+    /// The order "ランダム" of a folder that shows the Photos app (`DevicePhoto.Shuffle`), and when it was
+    /// chosen last. Added in 1.2.0.
+    var shuffleSeed: Int = 0
+    var shuffledAt: Date?
 
     init(id: UUID = UUID(), name: String, createdAt: Date = .now, isSystemInbox: Bool = false) {
         self.id = id
@@ -68,8 +72,8 @@ final class Photo {
     var kindRaw: Int = 0
     /// Length of a video in seconds; 0 for the rest.
     var duration: Double = 0
-    /// What it is in the Google account it was read from, kept when it is saved into a folder so that
-    /// updating the online folder does not bring it back. Empty for photos that came another way.
+    /// What it is in the Google account or the Photos app it was read from, kept when it is saved into a
+    /// folder so that the online folder does not show it as well. Empty for photos that came another way.
     var sourceKey: String = ""
     /// Read from the account `sourceKey` is in, not stored here; `fileName` is then the name the file has
     /// in Caches once it has been read.

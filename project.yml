@@ -13,6 +13,9 @@ options:
     # The share extension's Safari script is a resource, not code to compile.
     js:
       buildPhase: resources
+    # What the App Store sells, for the unit tests.
+    storekit:
+      buildPhase: resources
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -25,6 +28,8 @@ settings:
     DEAD_CODE_STRIPPING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: NO
     SWIFT_EMIT_LOC_STRINGS: NO
+    # "personal": the owner's own Library, always Pro. "store": the one for the App Store (Library/Pro/Pro.swift).
+    LIBRARY_EDITION: personal
   configs:
     Release:
       SWIFT_COMPILATION_MODE: wholemodule

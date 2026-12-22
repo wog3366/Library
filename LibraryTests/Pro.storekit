@@ -1,0 +1,34 @@
+{
+  "identifier" : "7C1F0A52",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "500",
+      "familyShareable" : false,
+      "internalID" : "3E9B64D1",
+      "localizations" : [
+        {
+          "description" : "広告なし、枚数の制限なし",
+          "displayName" : "Library Pro",
+          "locale" : "ja"
+        }
+      ],
+      "productID" : "io.github.wog3366.library.pro",
+      "referenceName" : "Library Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_locale" : "ja",
+    "_storefront" : "JPN"
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}

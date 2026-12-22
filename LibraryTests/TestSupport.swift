@@ -91,7 +91,7 @@ final class StubServer: URLProtocol {
     }
 }
 
-/// Keeps the key to the account in memory.
+/// Keeps the key to the account, or the passcode, in memory.
 final class MemoryStore: SecretStore, @unchecked Sendable {
     /// As Library keeps it in the keychain, also from one version to the next.
     static let grant = Data(#"""
@@ -102,10 +102,15 @@ final class MemoryStore: SecretStore, @unchecked Sendable {
 
     private let lock = NSLock()
     private var data: Data?
+    /// As while the iPhone is locked.
+    var isUnreadable = false
 
     init(_ data: Data? = nil) { self.data = data }
 
-    func read() -> Data? { lock.withLock { data } }
+    func load() throws -> Data? {
+        if isUnreadable { throw CocoaError(.fileReadNoPermission) }
+        return lock.withLock { data }
+    }
     func write(_ data: Data?) { lock.withLock { self.data = data } }
 }
 

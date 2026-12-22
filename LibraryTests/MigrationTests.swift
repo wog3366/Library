@@ -4,8 +4,8 @@ import XCTest
 
 /// A library saved by an earlier version must still open after the update: SwiftData adds the
 /// new attributes (`Photo.sortIndex` in 1.0.2, `Photo.shuffleIndex` in 1.0.4, `Folder.sortIndex`
-/// and `SlideshowPreset.sortIndex` in 1.0.5, the kinds and the online folders in 1.1.0) with their
-/// default values (lightweight migration).
+/// and `SlideshowPreset.sortIndex` in 1.0.5, the kinds and the online folders in 1.1.0, the random order
+/// of folders of the Photos app in 1.2.0) with their default values (lightweight migration).
 final class MigrationTests: XCTestCase {
     /// `Photo` exactly as it was stored up to version 1.0.1.
     enum Legacy {
@@ -209,6 +209,9 @@ final class MigrationTests: XCTestCase {
         XCTAssertEqual(folder.cover?.id, photoIDs[1])
         XCTAssertEqual(store.photos(in: folderID).map(\.id), photoIDs, "all are shown, in their order")
         XCTAssertTrue(store.photos(in: folderID).allSatisfy { $0.kind == .image && $0.online == nil })
+        let model = try XCTUnwrap(store.container.mainContext.fetch(FetchDescriptor<Folder>()).first { $0.id == folderID })
+        XCTAssertEqual(model.shuffleSeed, 0)
+        XCTAssertNil(model.shuffledAt)
     }
 
     func testFoldersAndSlideshowsFromBeforeTheirOrderOpen() throws {

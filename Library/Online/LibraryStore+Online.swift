@@ -5,10 +5,11 @@ import SwiftData
 extension LibraryStore {
     func onlineFolder(_ source: OnlineSource) -> FolderSummary? { folders.first { $0.source == source } }
 
-    /// Makes the (still empty) folder of a source that was turned on, first on the home screen.
-    func addOnlineFolder(_ source: OnlineSource) {
+    /// Makes the (still empty) folder of a source that was turned on, first on the home screen. `name` is
+    /// given for an album of the Photos app.
+    func addOnlineFolder(_ source: OnlineSource, name: String? = nil) {
         guard onlineFolder(source) == nil else { return }
-        let folder = Folder(name: source.title)
+        let folder = Folder(name: name ?? source.title ?? "")
         folder.sourceRaw = source.rawValue
         folder.sortIndex = (folders.map(\.sortIndex).min() ?? 1) - 1
         context.insert(folder)
@@ -98,8 +99,8 @@ extension LibraryStore {
         if let takenAt = item.takenAt { set(\.takenAt, takenAt) }
     }
 
-    /// What was saved from the account into folders of Library, and is still there.
-    private func savedKeys() -> Set<String> {
+    /// What was saved from the account, or from the Photos app, into folders of Library and is still there.
+    func savedKeys() -> Set<String> {
         var descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.isOnline == false && $0.sourceKey != "" })
         descriptor.propertiesToFetch = [\.sourceKey]
         return Set(((try? context.fetch(descriptor)) ?? []).map(\.sourceKey))
@@ -109,12 +110,16 @@ extension LibraryStore {
     func onlinePhotos(_ ids: Set<UUID>) -> [PhotoRef] {
         let sources = Dictionary(folders.compactMap { folder in folder.source.map { (folder.id, $0) } },
                                  uniquingKeysWith: { first, _ in first })
-        return photoModels(ids).filter(\.isOnline).sorted { $0.addedAt < $1.addedAt }
+        let recorded = photoModels(ids).filter(\.isOnline).sorted { $0.addedAt < $1.addedAt }
             .compactMap { photo in sources[photo.folderID].map { PhotoRef(photo, source: $0) } }
+        return recorded + devicePhotos(ids).compactMap { folder, photo in
+            folder.source.map { PhotoRef(photo, folderID: folder.id, source: $0, updatedAt: nil) }
+        }
     }
 
     /// Photos of online folders whose files are now in Originals move into a folder of Library, where they
-    /// are new and come first. Returns whether they were recorded; when not, the files are removed again.
+    /// are new and come first. Those of the Photos app stay there, but are only shown here from then on.
+    /// Returns whether they were recorded; when not, the files are removed again.
     @discardableResult
     func keepOnline(_ saved: [(id: UUID, file: PhotoFiles.Stored)], in folderID: UUID) -> Bool {
         let models = Dictionary(photoModels(Set(saved.map(\.id))).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -122,17 +127,31 @@ extension LibraryStore {
             Self.removeAdopted(saved.map(\.file))
             return false
         }
+        let onDevice = Dictionary(devicePhotos(Set(saved.map(\.id))).map { ($0.photo.id, $0.photo) },
+                                  uniquingKeysWith: { first, _ in first })
         var front = lowest(\.sortIndex, in: target.id)
         var shuffleFront = lowest(\.shuffleIndex, in: target.id)
         var cached: [String] = []
         for (offset, (id, file)) in saved.enumerated() {
-            // Its folder was turned off meanwhile, or it was saved already.
-            guard let photo = models[id], photo.isOnline else {
+            let photo: Photo
+            let taken: Date?
+            if let known = models[id], known.isOnline {
+                photo = known
+                taken = file.info.captureDate
+                cached.append(photo.fileName)
+                releaseCovers(of: [photo])
+            } else if let known = onDevice[id] {
+                photo = Photo(folderID: target.id, fileName: file.fileName, addedAt: .now, takenAt: known.takenAt,
+                              pixelWidth: known.pixelWidth, pixelHeight: known.pixelHeight, fileSize: file.fileSize)
+                photo.sourceKey = known.key
+                context.insert(photo)
+                // The Photos app knows better: the date can be corrected there.
+                taken = known.takenAt
+            } else {
+                // Its folder was turned off meanwhile, or it was saved already.
                 Self.removeAdopted([file])
                 continue
             }
-            cached.append(photo.fileName)
-            releaseCovers(of: [photo])
             photo.isOnline = false
             photo.isHidden = false
             photo.folderID = target.id
@@ -143,13 +162,14 @@ extension LibraryStore {
             photo.kindRaw = file.info.kind.rawValue
             photo.duration = file.info.duration
             photo.addedAt = Date.now.addingTimeInterval(Double(offset) * 0.001)
-            if let taken = file.info.captureDate { photo.takenAt = taken }
+            if let taken { photo.takenAt = taken }
             front -= 1
             shuffleFront -= 1
             photo.sortIndex = front
             photo.shuffleIndex = shuffleFront
         }
         target.lastAddedAt = .now
+        device.shown = [:]
         let kept = save()
         if kept {
             Task.detached(priority: .utility) { cached.forEach { OnlineMedia.removeFiles(named: $0) } }

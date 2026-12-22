@@ -348,7 +348,7 @@ struct FolderTile: View {
                 .overlay { cover }
                 .clipShape(.rect(cornerRadius: cornerRadius))
                 .overlay(alignment: .bottomTrailing) {
-                    if columns <= 5 {
+                    if columns <= 5, !folder.isReading {
                         Text(folder.count, format: .number)
                             .font(compact ? .caption2.weight(.semibold) : .caption.weight(.semibold))
                             .monospacedDigit()
@@ -361,20 +361,20 @@ struct FolderTile: View {
                 .opacity(coverHidden ? 0 : 1)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onCoverFrame?($0) }
             HStack(spacing: 4) {
-                if folder.isInbox || folder.source != nil {
-                    Image(systemName: folder.isInbox ? "tray.fill" : (isUpdating ? "arrow.trianglehead.2.clockwise" : "cloud.fill"))
+                if let mark = folder.markSymbol {
+                    Image(systemName: isUpdating ? "arrow.trianglehead.2.clockwise" : mark)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isUpdating)
                 }
-                Text(folder.source?.tileTitle ?? folder.name)
+                Text(folder.tileTitle)
                     .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
                     .lineLimit(1)
             }
         }
         .contentShape(.rect)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(folder.name)、\(folder.count)枚")
+        .accessibilityLabel(folder.isReading ? Text(folder.name) : Text("\(folder.name)、\(folder.count)枚"))
         .accessibilityAddTraits(.isButton)
     }
 

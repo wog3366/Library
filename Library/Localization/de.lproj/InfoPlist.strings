@@ -1,4 +1,5 @@
-/* de: why Library asks for access to the photo library. */
+/* de: why Library asks for Face ID and for access to the photo library. */
 
+"NSFaceIDUsageDescription" = "Wird verwendet, um Library zu entsperren.";
 "NSPhotoLibraryAddUsageDescription" = "Wird verwendet, um exportierte Fotos in der Fotos-App zu sichern.";
-"NSPhotoLibraryUsageDescription" = "Wird verwendet, um die importierten Originalfotos zu löschen, wenn „Nach dem Import aus Fotos löschen“ aktiviert ist.";
+"NSPhotoLibraryUsageDescription" = "Wird verwendet, um die Fotos der Fotos-App in Library anzuzeigen und um die importierten Originalfotos zu löschen, wenn „Nach dem Import aus Fotos löschen“ aktiviert ist.";

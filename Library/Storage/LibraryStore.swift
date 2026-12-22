@@ -16,21 +16,45 @@ struct FolderSummary: Identifiable, Hashable {
     let photoSort: PhotoSort
     /// Place in the folder order "カスタム".
     let sortIndex: Double
-    /// Set for an online folder.
+    /// Set for an online folder, and for one that shows the Photos app.
     var source: OnlineSource?
     var showsImages = true
     var showsVideos = true
     /// Every photo in the folder, also those of a kind it does not show.
     var totalCount = 0
+    /// False for a folder of the Photos app that has nothing to show now: Library may not read everything
+    /// there, or the album is gone.
+    var isAvailable = true
+    /// A folder of the Photos app that was not read yet since Library was started: `count` is not known.
+    var isReading = false
 
     /// Shown in place of the cover while there is none.
     var emptySymbol: String {
-        isInbox ? "tray" : (source == nil ? "photo.on.rectangle.angled" : "cloud")
+        if isInbox { return "tray" }
+        return source.map { $0.isDevice } ?? true ? "photo.on.rectangle.angled" : "cloud"
     }
 
-    /// On the home screen: every folder, and "未分類" while it has photos (images saved from the
-    /// share sheet still go there, and it can still be chosen as where they go).
-    var isShownOnHome: Bool { !isInbox || totalCount > 0 }
+    /// In front of the name of a folder that is not one of the person's own.
+    var markSymbol: String? {
+        if isInbox { return "tray.fill" }
+        return source.map { $0.isDevice ? "photo.fill" : "cloud.fill" }
+    }
+
+    /// The name under its tile on the home screen, which has little room and marks a Google folder with a
+    /// cloud: without "Google", behind which the rest was cut off.
+    var tileTitle: String {
+        guard let source, !source.isDevice else { return name }
+        return name.replacingOccurrences(of: "Google", with: "").trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The orders it can have: the photos of the Photos app are not arranged by hand here.
+    var photoSorts: [PhotoSort] {
+        source?.isDevice == true ? PhotoSort.allCases.filter { $0 != .custom } : PhotoSort.allCases
+    }
+
+    /// On the home screen: every folder that has something to show, and "未分類" while it has photos (images
+    /// saved from the share sheet still go there, and it can still be chosen as where they go).
+    var isShownOnHome: Bool { isAvailable && (!isInbox || totalCount > 0) }
 
     /// `shown`, a new order of the folders on the home screen, with the folders of `all` (in their
     /// order) that are not shown kept in their places.
@@ -61,6 +85,8 @@ struct AppAlert: Identifiable, Equatable {
     let id = UUID()
     let title: String
     let message: String
+    /// It is about the limit of the free version, and has a button to Library Pro.
+    var leadsToPro = false
 }
 
 enum LibraryError: LocalizedError {
@@ -91,7 +117,13 @@ final class LibraryStore {
     private(set) var presets: [PresetSummary] = []
     var importProgress: ImportProgress?
     var alert: AppAlert?
-    @ObservationIgnored private var isImportingInbox = false
+    /// How many photos can be kept (`Pro`); nil for any number.
+    var photoLimit: Int?
+    /// How many shared files had no room when that was last told.
+    @ObservationIgnored private var toldWaiting = 0
+    @ObservationIgnored private(set) var isImportingInbox = false
+    /// The Photos app (`LibraryStore+Device`).
+    @ObservationIgnored var device = DeviceShelf()
 
     var context: ModelContext { container.mainContext }
 
@@ -146,6 +178,7 @@ final class LibraryStore {
             let id = folder.id
             let sort = PhotoSort(rawValue: folder.photoSortRaw) ?? .addedNewest
             let source = OnlineSource(rawValue: folder.sourceRaw)
+            if let source, source.isDevice { return deviceSummary(of: folder, source: source) }
             let (images, videos) = (folder.showsImages, folder.showsVideos)
             @MainActor func count(images: Bool, videos: Bool) -> Int {
                 let shown = Self.shown(in: id, images: images, videos: videos, online: source != nil)
@@ -204,13 +237,15 @@ final class LibraryStore {
         }
     }
 
-    /// Photos of one folder in the folder's chosen order.
-    func photos(in folderID: UUID) -> [PhotoRef] {
+    /// Photos of one folder, in the folder's chosen order unless another one is asked for.
+    func photos(in folderID: UUID, sort: PhotoSort? = nil) -> [PhotoRef] {
         let folder = folder(id: folderID)
         let source = folder?.source
         let shown = Self.shown(in: folderID, images: folder?.showsImages ?? true, videos: folder?.showsVideos ?? true,
                                online: source != nil)
-        let descriptor = FetchDescriptor<Photo>(predicate: shown, sortBy: (folder?.photoSort ?? .addedNewest).descriptors)
+        let order = sort ?? folder?.photoSort ?? .addedNewest
+        if let source, source.isDevice { return devicePhotos(in: folderID, source: source, sort: order) }
+        let descriptor = FetchDescriptor<Photo>(predicate: shown, sortBy: order.descriptors)
         return ((try? context.fetch(descriptor)) ?? []).map {
             PhotoRef($0, source: source, updatedAt: folder?.lastAddedAt)
         }
@@ -259,7 +294,7 @@ final class LibraryStore {
     func setCover(_ photoID: UUID?, for folderID: UUID) {
         guard let folder = folderModel(folderID), folder.coverPhotoID != photoID else { return }
         if let photoID {
-            guard photoModel(photoID)?.folderID == folderID else { return }
+            guard photoModel(photoID)?.folderID == folderID || hasDevicePhoto(photoID, in: folderID) else { return }
         }
         folder.coverPhotoID = photoID
         commit()
@@ -295,6 +330,16 @@ final class LibraryStore {
     /// until then, so the photos stay where they are until they are moved by hand.
     func setPhotoSort(_ sort: PhotoSort, for folderID: UUID) {
         guard let folder = folderModel(folderID), sort == .random || folder.photoSortRaw != sort.rawValue else { return }
+        if OnlineSource(rawValue: folder.sourceRaw)?.isDevice == true {
+            guard sort != .custom else { return }
+            // Nothing is recorded photo by photo here: the random order follows from a number.
+            if sort == .random {
+                folder.shuffleSeed = .random(in: 1...Int.max)
+                folder.shuffledAt = .now
+            }
+            folder.photoSortRaw = sort.rawValue
+            return commit()
+        }
         let id = folderID
         switch sort {
         case .random:
@@ -328,6 +373,9 @@ final class LibraryStore {
         let files = photos.map { RemovedFile($0) }
         photos.forEach { context.delete($0) }
         context.delete(folder)
+        device.contents[id] = nil
+        // Photos saved from the Photos app are shown there again.
+        device.shown = [:]
         let presetModels = (try? context.fetch(FetchDescriptor<SlideshowPreset>())) ?? []
         for preset in presetModels where preset.folderIDs.contains(id) {
             preset.folderIDs.removeAll { $0 == id }
@@ -381,6 +429,8 @@ final class LibraryStore {
         guard !ids.isEmpty else { return }
         let all = photoModels(ids)
         for photo in all where photo.isOnline { photo.isHidden = true }
+        hideDevicePhotos(ids)
+        device.shown = [:]
         let models = all.filter { !$0.isOnline }
         let files = models.map { RemovedFile($0) }
         releaseCovers(of: models)
@@ -625,6 +675,7 @@ final class LibraryStore {
             newPresets += 1
         }
 
+        device.shown = [:]
         guard save() else {
             for item in restored.photos {
                 PhotoFiles.remove(fileName: item.fileName, editedFileName: item.editedFileName)
@@ -719,17 +770,24 @@ final class LibraryStore {
         return id
     }
 
-    /// Moves images and videos saved by the share extension into "未分類".
+    /// Moves images and videos saved by the share extension into "未分類". In the free version, those that have no
+    /// room wait where they are.
     func importSharedInbox() {
         guard !isImportingInbox, SharedInbox.directoryURL != nil else { return }
         isImportingInbox = true
+        let room = room
         Task {
             // Files are copied, and the inbox copies removed only once the records are saved,
             // so a failed save leaves them in the inbox for the next attempt.
-            let adopted = await Task.detached(priority: .userInitiated) { () -> [(URL, PhotoFiles.Stored)] in
+            let (adopted, waiting) = await Task.detached(priority: .userInitiated) { () -> ([(URL, PhotoFiles.Stored)], Int) in
                 SharedInbox.removeStaleTemporaryFiles()
                 var adopted: [(URL, PhotoFiles.Stored)] = []
+                var waiting = 0
                 for url in SharedInbox.pendingFiles() {
+                    guard adopted.count < room else {
+                        waiting += 1
+                        continue
+                    }
                     let created = SharedInbox.creationDate(of: url)
                     do {
                         var item = try await PhotoFiles.adoptMedia(url, move: false)
@@ -739,7 +797,7 @@ final class LibraryStore {
                         try? FileManager.default.removeItem(at: url)
                     } catch {}
                 }
-                return adopted
+                return (adopted, waiting)
             }.value
             if !adopted.isEmpty, let inbox = inboxFolderID, addPhotos(adopted.map(\.1), to: shareDestination ?? inbox) {
                 let imported = adopted.map(\.0)
@@ -749,6 +807,10 @@ final class LibraryStore {
             } else if !adopted.isEmpty, inboxFolderID == nil {
                 Self.removeAdopted(adopted.map(\.1))
             }
+            if waiting > toldWaiting, let photoLimit {
+                alert = .full(photoLimit, message: String(localized: "共有で届いた\(waiting)枚は、写真を減らすか Library Pro にすると取り込まれます。"))
+            }
+            toldWaiting = waiting
             isImportingInbox = false
         }
     }

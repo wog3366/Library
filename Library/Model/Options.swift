@@ -29,6 +29,12 @@ enum SettingsKeys {
     static let googlePhotosChoice = "googlePhotosChoice"
     /// Set once the photos from before 1.1.0 have been searched for GIFs.
     static let foundOlderAnimations = "foundOlderAnimations"
+    /// Set when the folder with everything in the Photos app was turned off.
+    static let devicePhotosOff = "devicePhotosOff"
+    /// Set while there is a passcode lock. The passcode is in the keychain; see `AppLock`.
+    static let passcodeLock = "passcodeLock"
+    /// Whether Library Pro was bought, as the App Store said last (`Pro`).
+    static let pro = "pro"
 }
 
 /// Light or dark appearance chosen in Settings. `.system` follows the iPhone.

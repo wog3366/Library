@@ -1,11 +1,13 @@
 import Photos
 import SwiftUI
 
-/// Settings, in this order: 表示, ライブラリ, 連携, カスタムスライドショー, スライドショー (a page of its
-/// own, so that its sliders are not touched by mistake while scrolling), バックアップ, 情報.
+/// Settings, in this order: Library Pro (not in the owner's own Library), 表示, ライブラリ, 連携, パスコードロック, カスタムスライドショー, スライドショー (a page
+/// of its own, so that its sliders are not touched by mistake while scrolling), バックアップ, 情報.
 struct SettingsView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(OnlineLibrary.self) private var online
+    @Environment(AppLock.self) private var lock
+    @Environment(Pro.self) private var pro
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKeys.folderSort) private var folderSortRaw = FolderSort.createdNewest.rawValue
     @AppStorage(SettingsKeys.deleteAfterImport) private var deleteAfterImport = false
@@ -21,6 +23,22 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !pro.isPersonal {
+                    Section {
+                        NavigationLink {
+                            ProView()
+                        } label: {
+                            LabeledContent {
+                                if pro.isOn { Text("購入済み") } else { Text(pro.price ?? "") }
+                            } label: {
+                                Text(verbatim: "Library Pro")
+                            }
+                        }
+                        .accessibilityIdentifier("settings.pro")
+                    }
+                    .task { await pro.loadPrice() }
+                }
+
                 Section("表示") {
                     Picker("外観モード", selection: $appearanceRaw) {
                         ForEach(AppearanceMode.allCases) { mode in
@@ -55,11 +73,26 @@ struct SettingsView: View {
 
                 Section("連携") {
                     NavigationLink {
+                        DeviceSettingsView()
+                    } label: {
+                        LabeledContent("写真アプリ", value: showsDevice ? String(localized: "連携中") : "")
+                    }
+                    .accessibilityIdentifier("settings.device")
+                    NavigationLink {
                         GoogleSettingsView()
                     } label: {
                         LabeledContent("Google", value: online.scopes == nil ? "" : String(localized: "連携中"))
                     }
                     .accessibilityIdentifier("settings.google")
+                }
+
+                Section {
+                    NavigationLink {
+                        LockSettingsView()
+                    } label: {
+                        LabeledContent("パスコードロック", value: lock.isOn ? String(localized: "オン") : String(localized: "オフ"))
+                    }
+                    .accessibilityIdentifier("settings.lock")
                 }
 
                 Section {
@@ -108,6 +141,7 @@ struct SettingsView: View {
 
                 Section("情報") {
                     LabeledContent("バージョン", value: Self.versionString)
+                    if pro.isPersonal { LabeledContent("プラン", value: "Pro") }
                 }
             }
             .environment(\.editMode, $editMode)
@@ -149,6 +183,10 @@ struct SettingsView: View {
         }
         .onAppear { online.isSettingsOpen = true }
         .onDisappear { online.isSettingsOpen = false }
+    }
+
+    private var showsDevice: Bool {
+        online.device.canRead && library.folders.contains { $0.source?.isDevice == true }
     }
 
     /// The folders photos can be put in: online folders only show what is in the account.
@@ -308,7 +346,7 @@ struct PresetEditorView: View {
     }
 
     private var folders: [FolderSummary] {
-        (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders)
+        (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders.filter(\.isAvailable))
     }
 
     private var canSave: Bool {

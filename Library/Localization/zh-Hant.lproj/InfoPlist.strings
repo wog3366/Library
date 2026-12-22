@@ -1,4 +1,5 @@
-/* zh-Hant: why Library asks for access to the photo library. */
+/* zh-Hant: why Library asks for Face ID and for access to the photo library. */
 
+"NSFaceIDUsageDescription" = "用於解鎖 Library。";
 "NSPhotoLibraryAddUsageDescription" = "用於將輸出的照片儲存到「照片」App。";
-"NSPhotoLibraryUsageDescription" = "開啟「匯入後從『照片』App 中刪除」時，用於刪除已匯入的原始照片。";
+"NSPhotoLibraryUsageDescription" = "用於在 Library 中檢視「照片」App 裡的照片；開啟「匯入後從『照片』App 中刪除」時，也用於刪除已匯入的原始照片。";

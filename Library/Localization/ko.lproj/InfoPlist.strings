@@ -1,4 +1,5 @@
-/* ko: why Library asks for access to the photo library. */
+/* ko: why Library asks for Face ID and for access to the photo library. */
 
+"NSFaceIDUsageDescription" = "Library의 잠금을 해제하는 데 사용합니다.";
 "NSPhotoLibraryAddUsageDescription" = "내보낸 사진을 사진 앱에 저장할 때 사용합니다.";
-"NSPhotoLibraryUsageDescription" = "“가져온 후 사진 앱에서 삭제”를 켰을 때 가져온 원본 사진을 삭제하는 데 사용합니다.";
+"NSPhotoLibraryUsageDescription" = "사진 앱의 사진을 Library에서 보여 주고, “가져온 후 사진 앱에서 삭제”를 켰을 때 가져온 원본 사진을 삭제하는 데 사용합니다.";

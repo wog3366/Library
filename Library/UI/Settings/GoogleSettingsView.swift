@@ -49,10 +49,10 @@ struct GoogleSettingsView: View {
     @ViewBuilder
     private var account: some View {
         Section("有効にする項目") {
-            ForEach(OnlineSource.allCases) { source in
+            ForEach(OnlineSource.google) { source in
                 Toggle(isOn: isShown(source)) {
                     HStack {
-                        Text(source.title)
+                        Text(source.title ?? "")
                         Spacer()
                         if online.isUpdating(source) { ProgressView() }
                     }

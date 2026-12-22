@@ -114,9 +114,10 @@ final class BackupController {
     func restore(from url: URL, library: LibraryStore) {
         guard activity == nil else { return }
         let existing = library.allPhotoIDs()
+        let room = library.room
         let report = progressReporter()
         let work = Task.detached(priority: .userInitiated) {
-            try BackupService.read(picked: url, skipping: existing, report: report)
+            try BackupService.read(picked: url, skipping: existing, room: room, report: report)
         }
         begin(.restoring) { work.cancel() }
         Task {

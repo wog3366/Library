@@ -91,7 +91,7 @@ final class VideoPlayback {
                 self?.open(AVURLAsset(url: ref.fileURL))
             } else if let asset = await OnlineMedia.shared.stream(of: ref) {
                 guard !Task.isCancelled else { return }
-                self?.isStreaming = !asset.url.isFileURL
+                self?.isStreaming = (asset as? AVURLAsset)?.url.isFileURL != true
                 self?.open(asset)
             } else if !Task.isCancelled {
                 await self?.openWhole(ref)
@@ -149,7 +149,7 @@ final class VideoPlayback {
         play()
     }
 
-    private func open(_ asset: AVURLAsset) {
+    private func open(_ asset: AVAsset) {
         let item = AVPlayerItem(asset: asset)
         item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.itemStatusChanged()
@@ -195,8 +195,12 @@ final class VideoPlayback {
         }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
             .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.suspend() }.store(in: &subscriptions)
+        // Not behind the lock screen, but once it is gone.
         NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)
-            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.resume() }.store(in: &subscriptions)
+            .merge(with: NotificationCenter.default.publisher(for: AppLock.unlocked))
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                if !AppLock.shared.isLocked { self?.resume() }
+            }.store(in: &subscriptions)
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] time in
             MainActor.assumeIsolated { self?.timeChanged(time.seconds) }
         }

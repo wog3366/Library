@@ -21,8 +21,8 @@ env:
   # The UI tests are split in four jobs that run at the same time, each about as long as the others; the
   # long ones are listed here and every other test (with the unit tests) runs in "rest".
   TOURS: "testDarkAppearanceTour testLightAppearanceTour testFolderThumbnail"
-  FLOWS: "testSettingsOptions testCustomOrder testPhotoMenuAndDragSelection testBackupFromSettings testGridHidesBars"
-  MEDIA: "testVideosAndGIFs testVideosComeIn testGoogleDriveFolder testGooglePhotosFolder"
+  FLOWS: "testSettingsOptions testCustomOrder testPhotoMenuAndDragSelection testBackupFromSettings testVerticalScroll testVerticalScrollGoesBack testPasscodeLock testFreeVersion"
+  MEDIA: "testVideosAndGIFs testVideosComeIn testGoogleDriveFolder testGooglePhotosFolder testPhotosApp"
 
 jobs:
   test:
@@ -74,6 +74,17 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           cat simulator-boot.log || true
 
+      - name: Let Library read the Photos app
+        # For the unit tests that read it; testPhotosApp is asked by iOS.
+        if: matrix.shard == 'rest'
+        run: |
+          xcrun simctl install "$UDID" build/DerivedData/Build/Products/Debug-iphonesimulator/Library.app
+          xcrun simctl privacy "$UDID" grant photos io.github.wog3366.library
+          TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
+          sqlite3 "$TCC" "select service, client, auth_value, auth_reason, auth_version, flags from access"
+          sqlite3 "$TCC" "update access set auth_value = 2, auth_version = 2 where service = 'kTCCServicePhotos'"
+          sqlite3 "$TCC" "select service, client, auth_value, auth_reason, auth_version, flags from access"
+
       - name: Run the tests
         run: |
           set -o pipefail
@@ -90,6 +101,23 @@ jobs:
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/Tests.xcresult \
             "${SELECT[@]}" | xcbeautify
+
+      - name: Buy Library Pro in an older simulator
+        # Those with iOS 26.4 and later do not take the file that says what is for sale (Apple's FB22237318).
+        if: ${{ !cancelled() && matrix.shard == 'rest' }}
+        run: |
+          set -o pipefail
+          OLDER=$(xcrun simctl list devices available -j | python3 scripts/simulator-udid.py "$DEVICE_NAME" 26.3)
+          xcrun simctl shutdown "$UDID"
+          xcrun simctl boot "$OLDER"
+          xcrun simctl bootstatus "$OLDER" -b
+          xcodebuild test-without-building \
+            -project Library.xcodeproj -scheme Library \
+            -destination "id=$OLDER" \
+            -derivedDataPath build/DerivedData \
+            -only-testing:LibraryTests/ProTests/testBuyingInTheAppStoreAndGivingItBack | xcbeautify | tee build/pro.log
+          # A test that was left out is no answer. (There are colours between the mark and the name.)
+          grep -q "✔.*testBuyingInTheAppStoreAndGivingItBack" build/pro.log
 
       - name: Export screenshots
         if: always()

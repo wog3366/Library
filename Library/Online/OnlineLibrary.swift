@@ -2,7 +2,8 @@ import Observation
 import UIKit
 
 /// The connected Google account as Library shows it: connecting, which online folders there are, updating
-/// them, and saving photos from them into folders of Library.
+/// them, and saving photos from them into folders of Library. Updating and saving go through here for the
+/// folders of the Photos app too (`device`).
 @MainActor
 @Observable
 final class OnlineLibrary {
@@ -18,6 +19,7 @@ final class OnlineLibrary {
         var task: Task<Void, Never>?
     }
 
+    let device: DeviceLibrary
     private var updates: [OnlineSource: Update] = [:]
     @ObservationIgnored private let library: LibraryStore
     @ObservationIgnored private let api: GoogleAPI
@@ -29,6 +31,7 @@ final class OnlineLibrary {
         self.api = api
         self.media = media
         self.web = web
+        device = DeviceLibrary(library: library)
         Task { await refresh() }
     }
 
@@ -52,7 +55,7 @@ final class OnlineLibrary {
                 try await api.account.connect(signIn, callback: callback)
                 await refresh()
                 // Connected, but one of the permissions was left out.
-                if !OnlineSource.allCases.allSatisfy({ canShow($0) }) { tell(OnlineError.permissionMissing, title: "Google") }
+                if !OnlineSource.google.allSatisfy({ canShow($0) }) { tell(OnlineError.permissionMissing, title: "Google") }
             } catch {
                 tell(error, title: String(localized: "連携できませんでした"))
             }
@@ -61,11 +64,11 @@ final class OnlineLibrary {
 
     /// Forgets the account, its folders and everything read from it. Photos saved into other folders stay.
     func disconnect() {
-        OnlineSource.allCases.forEach { stop($0) }
+        OnlineSource.google.forEach { stop($0) }
         scopes = nil
         let choice = PhotosChoice.current
         PhotosChoice.current = nil
-        OnlineSource.allCases.forEach { library.removeOnlineFolder($0) }
+        OnlineSource.google.forEach { library.removeOnlineFolder($0) }
         Task {
             if let choice { await api.endPicking(choice.session) }
             await api.account.disconnect()
@@ -104,11 +107,14 @@ final class OnlineLibrary {
 
     // MARK: - Updating
 
-    func isUpdating(_ source: OnlineSource) -> Bool { updates[source] != nil }
+    func isUpdating(_ source: OnlineSource) -> Bool {
+        source.isDevice ? device.isUpdating(source) : updates[source] != nil
+    }
 
     /// Reads again what is in the folder. For Google Photos, the photos are chosen anew on Google's page.
     /// Hidden photos are shown again.
     func update(_ source: OnlineSource) {
+        if source.isDevice { return device.update(source) }
         guard updates[source] == nil else { return }
         let update = Update()
         updates[source] = update
@@ -133,7 +139,7 @@ final class OnlineLibrary {
         await media.remember(items, from: source)
         await library.applyOnline(items, from: source)
         if isCut, !Task.isCancelled {
-            tell(AppAlert(title: source.title, message: String(localized: "多いため、新しい方から\(items.count)件だけを表示します。")))
+            tell(AppAlert(title: source.title ?? "", message: String(localized: "多いため、新しい方から\(items.count)件だけを表示します。")))
         }
     }
 
@@ -183,6 +189,8 @@ final class OnlineLibrary {
     func save(_ ids: Set<UUID>, to folderID: UUID) {
         let photos = library.onlinePhotos(ids)
         guard !photos.isEmpty else { return }
+        let room = library.room
+        if let limit = library.photoLimit, photos.count > room { return tell(.full(limit, room: room)) }
         library.beginProgress(photos.count)
         let awake = KeepAwake()
         Task {

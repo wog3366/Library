@@ -1,5 +1,6 @@
 #if DEBUG
 import ImageIO
+import Photos
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -16,6 +17,16 @@ enum DebugSeeder {
         ProcessInfo.processInfo.arguments.contains("-uiTestDark") ? .dark : nil
     }
 
+    /// `-uiTestDevicePhotos` also shows the Photos app, once the test has allowed it, and puts samples into it.
+    static var showsPhotosApp: Bool {
+        ProcessInfo.processInfo.arguments.contains("-uiTestDevicePhotos")
+    }
+
+    /// `-uiTestFree` shows the free version, which is full with the sample photos.
+    static var freePhotos: Int? {
+        ProcessInfo.processInfo.arguments.contains("-uiTestFree") ? 38 : nil
+    }
+
     /// Erases the library and settings so every test run starts from the same state.
     static func resetIfRequested() {
         guard isRequested else { return }
@@ -24,6 +35,7 @@ enum DebugSeeder {
         try? fileManager.removeItem(at: LibraryPaths.thumbnails)
         try? fileManager.removeItem(at: LibraryPaths.online)
         try? GoogleAccount.keychain.write(nil)
+        try? AppLock.keychain.write(nil)
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
@@ -121,6 +133,44 @@ enum DebugSeeder {
             }
             store.addPhotos(await making.value, to: folderID)
         }
+    }
+
+    static let sampleAlbum = "旅のアルバム"
+
+    /// Puts four pictures, a GIF and a video into the Photos app and there into an album, unless it is there
+    /// from an earlier run: the Photos app of a simulator has only a few pictures.
+    static func fillPhotosApp() async {
+        let files = await Task.detached(priority: .userInitiated) { () -> [(url: URL, type: PHAssetResourceType)] in
+            guard !DeviceReader.albums().contains(where: { $0.title == sampleAlbum }) else { return [] }
+            var files: [(url: URL, type: PHAssetResourceType)] = []
+            for number in 3...6 {
+                let file = URL.temporaryDirectory.appendingPathComponent("device-\(UUID().uuidString).jpg")
+                guard let image = picture(number: number, size: sizes[number % sizes.count]),
+                      (try? SampleMedia.jpeg(image).write(to: file)) != nil else { continue }
+                files.append((file, .photo))
+            }
+            let gif = URL.temporaryDirectory.appendingPathComponent("device-\(UUID().uuidString).gif")
+            if (try? SampleMedia.gif(size: CGSize(width: 480, height: 480), hue: 0.75).write(to: gif)) != nil {
+                files.append((gif, .photo))
+            }
+            if let video = try? SampleMedia.video(size: CGSize(width: 640, height: 360), seconds: 5, hue: 0.45) {
+                files.append((video, .video))
+            }
+            return files
+        }.value
+        guard !files.isEmpty else { return }
+        try? await PHPhotoLibrary.shared().performChanges {
+            var made: [PHObjectPlaceholder] = []
+            for (index, file) in files.enumerated() {
+                let request = PHAssetCreationRequest.forAsset()
+                request.addResource(with: file.type, fileURL: file.url, options: nil)
+                request.creationDate = Date(timeIntervalSince1970: 1_772_000_000 + Double(index) * 90_000)
+                request.isFavorite = index == 1
+                if let asset = request.placeholderForCreatedAsset { made.append(asset) }
+            }
+            PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: sampleAlbum).addAssets(made as NSArray)
+        }
+        files.forEach { try? FileManager.default.removeItem(at: $0.url) }
     }
 
     /// Picture `number` in one of the styles, the same every time.

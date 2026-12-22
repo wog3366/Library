@@ -113,6 +113,7 @@ final class ImagePipeline: @unchecked Sendable {
         let bucket = Self.bucket(forPixelSide: pixelSide)
         let key = Self.thumbnailKey(ref, bucket)
         if let image = thumbnail(forKey: key) { return image }
+        if ref.isOnDevice { return await deviceThumbnail(for: ref, side: bucket, key: key) }
         var read: URL?
         if ref.online != nil, !hasDiskThumbnail(for: ref, bucket: bucket) {
             read = await OnlineMedia.shared.picture(for: ref, size: Self.longSide(of: ref, forShortSide: bucket))
@@ -122,10 +123,28 @@ final class ImagePipeline: @unchecked Sendable {
         return await run(on: read == nil ? decodeQueue(for: ref, thumbnailQueue) : thumbnailQueue) { [self] in
             if let image = thumbnail(forKey: key) { return image }
             guard let image = loadThumbnail(ref, from: source, bucket: bucket) else { return nil }
-            thumbnails.setObject(image, forKey: key as NSString, cost: image.memoryCost)
-            remember(image, forKey: key)
+            keepThumbnail(image, forKey: key)
             return image
         }
+    }
+
+    /// Of a photo in the Photos app, which keeps small pictures itself: these are only kept in memory.
+    private func deviceThumbnail(for ref: PhotoRef, side: Int, key: String) async -> UIImage? {
+        let local = await run(on: thumbnailQueue) { [self] in
+            if let image = thumbnail(forKey: key) { return image }
+            guard let image = DeviceMedia.shared.localThumbnail(of: ref, side: side) else { return nil }
+            keepThumbnail(image, forKey: key)
+            return image
+        }
+        if let local { return local }
+        guard !Task.isCancelled, let read = await DeviceMedia.shared.thumbnail(of: ref, side: side) else { return nil }
+        if !read.isRough { keepThumbnail(read.image, forKey: key) }
+        return read.image
+    }
+
+    private func keepThumbnail(_ image: UIImage, forKey key: String) {
+        thumbnails.setObject(image, forKey: key as NSString, cost: image.memoryCost)
+        remember(image, forKey: key)
     }
 
     /// A full-screen image whose long side is at most `maxPixel`. A prefetch waits behind the
@@ -133,6 +152,11 @@ final class ImagePipeline: @unchecked Sendable {
     func displayImage(for ref: PhotoRef, maxPixel: Int, prefetch: Bool = false) async -> UIImage? {
         let key = Self.largeKey(ref, maxPixel)
         if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
+        if ref.isOnDevice {
+            guard let image = await DeviceMedia.shared.picture(of: ref, longSide: maxPixel) else { return nil }
+            keepLarge(image, of: ref, maxPixel: maxPixel)
+            return image
+        }
         var read: URL?
         if ref.online != nil {
             read = await OnlineMedia.shared.picture(for: ref, size: maxPixel)
@@ -144,12 +168,17 @@ final class ImagePipeline: @unchecked Sendable {
             if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
             guard let cgImage = Self.still(source, maxPixel: maxPixel) else { return nil }
             let image = UIImage(cgImage: cgImage)
-            large.setObject(image, forKey: key as NSString, cost: image.memoryCost)
-            remember(image, forKey: key)
-            largestDecoded.withLock { table in
-                if (table[ref.cacheKey] ?? 0) < maxPixel { table[ref.cacheKey] = maxPixel }
-            }
+            keepLarge(image, of: ref, maxPixel: maxPixel)
             return image
+        }
+    }
+
+    private func keepLarge(_ image: UIImage, of ref: PhotoRef, maxPixel: Int) {
+        let key = Self.largeKey(ref, maxPixel)
+        large.setObject(image, forKey: key as NSString, cost: image.memoryCost)
+        remember(image, forKey: key)
+        largestDecoded.withLock { table in
+            if (table[ref.cacheKey] ?? 0) < maxPixel { table[ref.cacheKey] = maxPixel }
         }
     }
 

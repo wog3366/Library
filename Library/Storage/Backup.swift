@@ -71,6 +71,8 @@ enum BackupError: LocalizedError, Equatable {
     case newerVersion
     case damaged
     case cannotWrite
+    /// The free version cannot keep them all.
+    case noRoom(photos: Int, room: Int)
     case cancelled
 
     var errorDescription: String? {
@@ -86,6 +88,8 @@ enum BackupError: LocalizedError, Equatable {
             return String(localized: "バックアップのファイルが壊れているため、読み込めませんでした。")
         case .cannotWrite:
             return String(localized: "写真を保存できなくなったため、中止しました。画面をロックせずに、もう一度お試しください。")
+        case .noRoom(let photos, let room):
+            return String(localized: "戻す写真は\(photos)枚ありますが、無料版であと保存できるのは\(room)枚です。Library Pro では、枚数の制限なく保存できます。")
         case .cancelled:
             return String(localized: "キャンセルしました。")
         }
@@ -185,14 +189,14 @@ enum BackupService {
 
     /// Reads a backup the person picked (a security-scoped URL), waiting for iCloud Drive to
     /// download it if needed.
-    static func read(picked url: URL, skipping existing: Set<UUID>,
+    static func read(picked url: URL, skipping existing: Set<UUID>, room: Int,
                      report: @escaping (Double) -> Void) throws -> Restored {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         var coordinationError: NSError?
         var outcome: Result<Restored, Error> = .failure(BackupError.notABackup)
         NSFileCoordinator().coordinate(readingItemAt: url, options: [.withoutChanges], error: &coordinationError) { readable in
-            outcome = Result { try read(at: readable, skipping: existing, report: report) }
+            outcome = Result { try read(at: readable, skipping: existing, room: room, report: report) }
         }
         if let coordinationError { throw coordinationError }
         return try outcome.get()
@@ -201,7 +205,7 @@ enum BackupService {
     /// Copies the photos whose IDs are not in `existing` into Library's folders under new names.
     /// The caller records them with `LibraryStore.applyRestore`, which also removes them again
     /// if they cannot be recorded. If this throws, it has removed every file it copied.
-    static func read(at url: URL, skipping existing: Set<UUID>,
+    static func read(at url: URL, skipping existing: Set<UUID>, room: Int = .max,
                      report: @escaping (Double) -> Void) throws -> Restored {
         let reader: ZipReader
         do {
@@ -239,6 +243,7 @@ enum BackupService {
             total += Int64(clamping: original?.compressedSize ?? 0) + Int64(clamping: edited?.compressedSize ?? 0)
             items.append(Item(record: record, original: original, edited: edited))
         }
+        guard items.count <= room else { throw BackupError.noRoom(photos: items.count, room: room) }
         try ensureSpace(total + (64 << 20), in: LibraryPaths.originals)
 
         var progress = CopyProgress(total: total, report: report)

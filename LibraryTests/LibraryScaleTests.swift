@@ -45,6 +45,22 @@ final class LibraryScaleTests: XCTestCase {
         time("delete all") { store.deletePhotos(Set(photos.dropFirst().map(\.id))) }
         XCTAssertEqual(store.folder(id: other)?.count, 0)
 
+        // As many in the Photos app, some of them hidden, and saved in Library before.
+        store.setDeviceAccess(true)
+        store.addOnlineFolder(.device(album: nil))
+        let device = try XCTUnwrap(store.onlineFolder(.device(album: nil))).id
+        let found = (0..<Self.count).reversed().map { offset in
+            DevicePhoto(id: UUID(), key: "device:\(offset)", addedAt: base + Double(offset), takenAt: base + Double(offset * 7919 % 100_003),
+                        pixelWidth: 4032, pixelHeight: 3024, kind: .image, duration: 0, revision: 0)
+        }
+        time("show the Photos app") { store.setDevicePhotos(found, title: nil, in: device) }
+        XCTAssertEqual(time("open it (新しい順)") { store.photos(in: device) }.count, Self.count)
+        time("hide one of its photos") { store.deletePhotos([found[0].id]) }
+        time("choose 撮影日順 there") { store.setPhotoSort(.takenNewest, for: device) }
+        XCTAssertEqual(time("open it (撮影日順)") { store.photos(in: device) }.count, Self.count - 1)
+        time("choose ランダム there") { store.setPhotoSort(.random, for: device) }
+        XCTAssertEqual(time("open it (ランダム)") { store.photos(in: device) }.count, Self.count - 1)
+
         let attachment = XCTAttachment(data: Data(timings.joined(separator: "\n").utf8),
                                        uniformTypeIdentifier: "public.plain-text")
         attachment.name = "scale-timings"

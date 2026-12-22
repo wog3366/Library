@@ -3,17 +3,26 @@ import SwiftUI
 struct RootView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(AppModel.self) private var app
+    @Environment(OnlineLibrary.self) private var online
+    @Environment(Pro.self) private var pro
     @Environment(\.scenePhase) private var scenePhase
+
+    private var showsBanner: Bool { !pro.isOn && !app.isReading }
 
     var body: some View {
         @Bindable var app = app
         ZStack {
-            NavigationStack(path: $app.path) {
-                HomeView()
-                    .navigationDestination(for: UUID.self) { folderID in
-                        FolderGridView(folderID: folderID)
-                    }
+            VStack(spacing: 0) {
+                NavigationStack(path: $app.path) {
+                    HomeView()
+                        .navigationDestination(for: UUID.self) { folderID in
+                            FolderGridView(folderID: folderID)
+                        }
+                }
+                if showsBanner { BannerView() }
             }
+            // The banner stays where it is while a folder is named.
+            .ignoresSafeArea(showsBanner ? .keyboard : [], edges: .bottom)
 
             if let viewer = app.viewer {
                 ViewerOverlay(session: viewer)
@@ -29,14 +38,17 @@ struct RootView: View {
             }
 
             if let progress = library.importProgress {
-                ImportProgressBadge(progress: progress, isAboveViewer: app.viewer != nil)
+                ImportProgressBadge(progress: progress, bottom: app.viewer != nil ? 140 : showsBanner ? 90 + BannerView.height : 90)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .zIndex(3)
             }
         }
         .animation(.smooth(duration: 0.3), value: library.importProgress == nil)
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { library.importSharedInbox() }
+            if phase == .active {
+                library.importSharedInbox()
+                online.device.refresh()
+            }
             // Out of sight a slideshow would only use the battery: its clock waits while the app is
             // not in front, and leaving the app ends it on its photo, as swiping down does.
             guard let slideshow = app.slideshow else { return }
@@ -46,9 +58,20 @@ struct RootView: View {
                 app.finishSlideshow(showing: slideshow.current)
             }
         }
+        // Bought, it brings in what was shared and had no room.
+        .onChange(of: pro.photoLimit) { _, limit in
+            library.photoLimit = limit
+            library.importSharedInbox()
+        }
+        .sheet(isPresented: $app.isShowingPro) {
+            NavigationStack { ProView(isSheet: true) }
+        }
         .alert(library.alert?.title ?? "",
                isPresented: Binding(get: { library.alert != nil }, set: { if !$0 { library.alert = nil } }),
-               presenting: library.alert) { _ in
+               presenting: library.alert) { alert in
+            if alert.leadsToPro {
+                Button("Library Pro を見る") { app.isShowingPro = true }
+            }
             Button("OK", role: .cancel) {}
         } message: { alert in
             Text(alert.message)
@@ -59,8 +82,8 @@ struct RootView: View {
 /// Small glass capsule at the bottom while photos are being imported, or read from an online folder.
 struct ImportProgressBadge: View {
     let progress: ImportProgress
-    /// Over the viewer, which has the controls of a video where the badge otherwise is.
-    var isAboveViewer = false
+    /// How far it is from the bottom: above the buttons there, and in the viewer above the controls of a video.
+    let bottom: CGFloat
 
     var body: some View {
         VStack {
@@ -75,7 +98,7 @@ struct ImportProgressBadge: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .glassEffect(.regular, in: .capsule)
-            .padding(.bottom, isAboveViewer ? 140 : 90)
+            .padding(.bottom, bottom)
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)

@@ -46,7 +46,7 @@ final class LocalizationTests: XCTestCase {
     func testPermissionTextsAreTranslated() throws {
         for language in translated {
             let texts = try table("InfoPlist", in: language)
-            for key in ["NSPhotoLibraryAddUsageDescription", "NSPhotoLibraryUsageDescription"] {
+            for key in ["NSFaceIDUsageDescription", "NSPhotoLibraryAddUsageDescription", "NSPhotoLibraryUsageDescription"] {
                 XCTAssertFalse(texts[key, default: ""].isEmpty, "\(language.rawValue): \(key)")
             }
         }

@@ -23,6 +23,8 @@ struct OnlineItem: Sendable, Equatable {
 extension OnlineItem {
     static let drivePrefix = "drive:"
     static let photosPrefix = "photos:"
+    /// Not from an account, but from the Photos app (`DevicePhoto`).
+    static let devicePrefix = "device:"
 
     /// The name of the photo in the account itself.
     static func name(in key: String) -> String {

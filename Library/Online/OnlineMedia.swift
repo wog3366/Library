@@ -51,6 +51,7 @@ actor OnlineMedia {
     /// The file itself, as it is in the account (a video in Google Photos: as Google plays it).
     func file(for ref: PhotoRef) async throws -> URL {
         guard let origin = ref.online else { return ref.fileURL }
+        if origin.source.isDevice { return try await copyFromDevice(ref) }
         let file = ref.fileURL
         if Self.exists(file) { return touch(file) }
         return try await once(file) { [self] in
@@ -61,9 +62,28 @@ actor OnlineMedia {
         }
     }
 
+    /// The Photos app only shows pictures and plays videos: a GIF is played from a copy of its file, and
+    /// what is shared or saved is a copy.
+    private func copyFromDevice(_ ref: PhotoRef) async throws -> URL {
+        guard let source = DeviceMedia.shared.file(of: ref) else { throw LibraryError.unreadableImage }
+        let file = PhotoFiles.onlineURL("device-\(ref.cacheKey).\(source.pathExtension)")
+        if Self.exists(file) { return touch(file) }
+        return try await once(file) { [self] in
+            let copy = PhotoFiles.incomingURL(like: file)
+            try await DeviceMedia.shared.write(source, to: copy)
+            do {
+                return try await keep(copy, as: file)
+            } catch {
+                try? FileManager.default.removeItem(at: copy)
+                throw error
+            }
+        }
+    }
+
     /// For playing a video while it is still being read. Nil when it has to be read whole first.
-    func stream(of ref: PhotoRef) async -> AVURLAsset? {
+    func stream(of ref: PhotoRef) async -> AVAsset? {
         guard let origin = ref.online else { return AVURLAsset(url: ref.fileURL) }
+        if origin.source.isDevice { return await DeviceMedia.shared.video(of: ref) }
         if Self.exists(ref.fileURL) { return AVURLAsset(url: touch(ref.fileURL)) }
         #if DEBUG
         // AVFoundation would ask the real Google.

@@ -1,4 +1,5 @@
-/* ja: why Library asks for access to the photo library. */
+/* ja: why Library asks for Face ID and for access to the photo library. */
 
+"NSFaceIDUsageDescription" = "Library のロックを解除するときに使います。";
 "NSPhotoLibraryAddUsageDescription" = "書き出した写真を写真アプリに保存するときに使います。";
-"NSPhotoLibraryUsageDescription" = "「読み込み後に写真アプリから削除」をオンにしたとき、読み込んだ元の写真を削除するために使います。";
+"NSPhotoLibraryUsageDescription" = "写真アプリの写真を Library で見るためと、「読み込み後に写真アプリから削除」をオンにしたときに、読み込んだ元の写真を削除するために使います。";

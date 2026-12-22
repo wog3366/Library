@@ -366,6 +366,15 @@ final class OnlineLibraryTests: XCTestCase {
         let album = try XCTUnwrap(library.createFolder(named: "アルバム"))
         let moving = library.photos(in: drive).filter { ["file1", "file2", "file4"].contains(OnlineItem.name(in: $0.online?.key ?? "")) }
         XCTAssertEqual(moving.count, 3)
+        // The free version, with room for two: all of them, or none.
+        library.photoLimit = 2
+        online.save(Set(moving.map(\.id)), to: album)
+        XCTAssertNil(library.importProgress)
+        await waitUntil("the limit is told") { library.alert != nil }
+        XCTAssertEqual(library.alert?.leadsToPro, true)
+        XCTAssertTrue(library.photos(in: album).isEmpty)
+        library.alert = nil
+        library.photoLimit = nil
         online.save(Set(moving.map(\.id)), to: album)
         await waitUntil("saved") { library.photos(in: album).count == 3 && library.importProgress == nil }
         let saved = library.photos(in: album)

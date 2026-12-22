@@ -124,12 +124,14 @@ enum PhotoLibraryCleaner {
 
 /// The system photo picker. It runs out of process, so picking needs no photo permission.
 struct PhotoPicker: UIViewControllerRepresentable {
+    /// How many can be picked; 0 for any number.
+    let limit: Int
     let onFinish: ([PHPickerResult]) -> Void
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
         configuration.filter = .any(of: [.images, .videos])
-        configuration.selectionLimit = 0
+        configuration.selectionLimit = limit
         // The default selection: "ordered" numbers the photos but turns off swiping across them to select.
         configuration.preferredAssetRepresentationMode = .current
         let picker = PHPickerViewController(configuration: configuration)
@@ -160,7 +162,7 @@ extension View {
     /// Presents the photo picker and imports the selection into `folderID`.
     func photoImporter(isPresented: Binding<Bool>, folderID: UUID, library: LibraryStore) -> some View {
         sheet(isPresented: isPresented) {
-            PhotoPicker { results in
+            PhotoPicker(limit: library.photoLimit == nil ? 0 : library.room) { results in
                 isPresented.wrappedValue = false
                 guard !results.isEmpty else { return }
                 let deleteOriginals = UserDefaults.standard.bool(forKey: SettingsKeys.deleteAfterImport)

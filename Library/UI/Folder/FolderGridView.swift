@@ -4,8 +4,7 @@ import SwiftUI
 /// Long-press a photo for share / move / thumbnail / delete. In selection mode a sideways swipe selects
 /// a range. A long-pressed photo can be dragged (`ScrollViewGridInteractions`): with the "カスタム"
 /// order it is rearranged, with the others it only follows the finger and goes back, as in Photos.
-/// "写真だけを表示" hides the bars until another screen is opened; the folder's name then scrolls
-/// with the photos, and tapping it brings the bars back.
+/// "縦スクロール" shows them whole, one under the other (`ReaderView`).
 /// Videos and GIFs do not move here; a mark says what they are. In an online folder photos are hidden
 /// instead of deleted, moving them to a folder of Library stores them, and "＋" is an update button.
 struct FolderGridView: View {
@@ -34,8 +33,8 @@ struct FolderGridView: View {
     @State private var menuDeleteID: UUID?
     @State private var movingIDs = Set<UUID>()
     @State private var showingMoveSheet = false
-    /// "写真だけを表示": no bars, only the photos (and the folder's name above them).
-    @State private var chromeHidden = false
+    /// "縦スクロール", while it is open.
+    @State private var reader: ReaderModel?
 
     /// A drag across the grid in selection mode: photos between `anchor` and `current` are
     /// added to (or removed from) the selection that existed when the drag began.
@@ -55,7 +54,7 @@ struct FolderGridView: View {
     private var columns: Int { min(max(storedColumns, 1), 10) }
     private var folder: FolderSummary? { library.folder(id: folderID) }
     private var isCustomOrder: Bool { folder?.photoSort == .custom }
-    /// The account an online folder is read from; nil for a folder of Library.
+    /// Where the photos are read from; nil for a folder of Library.
     private var source: OnlineSource? { folder?.source }
 
     private var pixelSide: Int {
@@ -66,13 +65,11 @@ struct FolderGridView: View {
     var body: some View {
         decoratedGrid
             .navigationTitle(navigationTitle)
-            .navigationSubtitle(selecting ? "" : String(localized: "\(model.photos.count)枚"))
+            .navigationSubtitle(selecting || folder?.isReading == true ? "" : String(localized: "\(model.photos.count)枚"))
             .navigationBarTitleDisplayMode(.inline)
             .navigationBarBackButtonHidden(selecting)
             .toolbar { toolbarContent }
-            .toolbarVisibility(chromeHidden ? .hidden : .automatic, for: .navigationBar, .bottomBar)
-            .scrollEdgeEffectHidden(chromeHidden, for: .all)
-            .background { SwipeBackWhileBarHidden(active: chromeHidden) }
+            .navigationDestination(item: $reader) { ReaderView(model: $0) }
             .photoImporter(isPresented: $showingImporter, folderID: folderID, library: library)
             .sheet(isPresented: $showingMoveSheet) {
                 MoveToFolderSheet(currentFolderID: folderID, count: movingIDs.count) { target in
@@ -80,17 +77,20 @@ struct FolderGridView: View {
                 }
             }
             .onAppear(perform: appeared)
-            // Another screen brings the bars back: going back, or a photo opened. Under the viewer once
-            // it covers the screen, so that the photo zooms out of its cell where it was, and back into
-            // it where it is now.
-            .onDisappear { chromeHidden = false }
-            .onChange(of: app.viewer?.phase == .presented) { _, presented in
-                if presented { chromeHidden = false }
-            }
             .onChange(of: library.version) { libraryChanged() }
             .onChange(of: columns) { _, value in model.columns = value }
             .onChange(of: app.viewer?.currentID) { _, id in followViewer(id) }
             .onChange(of: app.pendingViewer) { openPendingViewer() }
+            .onChange(of: reader == nil) { _, isClosed in app.isReading = !isClosed }
+    }
+
+    /// Opens the photo picker, while there is room for more photos.
+    private func importPhotos() {
+        if let limit = library.photoLimit, library.room == 0 {
+            library.alert = .full(limit)
+        } else {
+            showingImporter = true
+        }
     }
 
     private var gridColumns: [GridItem] {
@@ -98,36 +98,14 @@ struct FolderGridView: View {
     }
 
     private var grid: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if chromeHidden { header }
-                photoGrid
+        ScrollView { photoGrid }
+            .accessibilityIdentifier("grid.scroll")
+            .scrollPosition($position)
+            .scrollDisabled(pinchBaseColumns != nil)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportChanged($0) }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y + $0.contentInsets.top } action: { _, top in
+                model.scrolledAway = top
             }
-        }
-        .accessibilityIdentifier("grid.scroll")
-        .scrollPosition($position)
-        .scrollDisabled(pinchBaseColumns != nil)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { viewportChanged($0) }
-    }
-
-    /// The name stays where the bar showed it, but scrolls with the photos while the bars are hidden;
-    /// tapping it brings them back.
-    private var header: some View {
-        Button {
-            withAnimation(.easeInOut(duration: 0.25)) { chromeHidden = false }
-        } label: {
-            Text(navigationTitle)
-                .font(.headline)
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .padding(.horizontal, 60)
-                .frame(maxWidth: .infinity, minHeight: 44)
-                .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint("ボタンを表示します")
-        .accessibilityIdentifier("grid.header")
-        .transition(.opacity)
     }
 
     private var photoGrid: some View {
@@ -175,6 +153,10 @@ struct FolderGridView: View {
     private func appeared() {
         model.columns = columns
         model.reload(from: library)
+        if let id = model.readerPhotoID {
+            model.readerPhotoID = nil
+            if !model.isComfortablyVisible(id) { reveal(id) }
+        }
         openPendingViewer()
     }
 
@@ -504,7 +486,6 @@ struct FolderGridView: View {
     private func openPendingViewer() {
         guard let pending = app.pendingViewer, pending.folderID == folderID else { return }
         app.pendingViewer = nil
-        chromeHidden = false
         model.reload(from: library)
         guard model.index(of: pending.photoID) != nil else { return }
         reveal(pending.photoID)
@@ -636,7 +617,7 @@ struct FolderGridView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Section("並び順") {
-                        ForEach(PhotoSort.allCases) { sortToggle($0) }
+                        ForEach(folder?.photoSorts ?? PhotoSort.allCases) { sortToggle($0) }
                     }
                     Section("表示する種類") {
                         kindToggle("画像", systemImage: "photo", isOn: \.images)
@@ -660,9 +641,7 @@ struct FolderGridView: View {
                 if let source {
                     updateButton(source)
                 } else {
-                    Button {
-                        showingImporter = true
-                    } label: {
+                    Button(action: importPhotos) {
                         Label("写真・動画を読み込む", systemImage: "plus")
                     }
                     .accessibilityIdentifier("grid.import")
@@ -689,12 +668,12 @@ struct FolderGridView: View {
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.25)) { chromeHidden = true }
+                    reader = ReaderModel(grid: model, sort: folder?.photoSort ?? .addedNewest)
                 } label: {
-                    Label("写真だけを表示", systemImage: "arrow.up.left.and.arrow.down.right")
+                    Label("縦スクロール", systemImage: "rectangle.grid.1x2")
                 }
                 .disabled(model.photos.isEmpty)
-                .accessibilityIdentifier("grid.hideChrome")
+                .accessibilityIdentifier("grid.reader")
             }
         }
     }
@@ -723,7 +702,7 @@ struct FolderGridView: View {
 
     @ViewBuilder
     private var emptyState: some View {
-        if let source, online.isUpdating(source) {
+        if let source, online.isUpdating(source) || folder?.isReading == true {
             ProgressView()
                 .controlSize(.large)
         } else if let folder, folder.totalCount > 0, !(folder.showsImages && folder.showsVideos) {
@@ -737,7 +716,7 @@ struct FolderGridView: View {
             }
         } else {
             ContentUnavailableView {
-                Label("写真がありません", systemImage: source == nil ? "photo.on.rectangle.angled" : "cloud")
+                Label("写真がありません", systemImage: source.map { $0.isDevice } ?? true ? "photo.on.rectangle.angled" : "cloud")
             } actions: {
                 if let source {
                     Button {
@@ -747,9 +726,7 @@ struct FolderGridView: View {
                     }
                     .buttonStyle(.glassProminent)
                 } else {
-                    Button {
-                        showingImporter = true
-                    } label: {
+                    Button(action: importPhotos) {
                         Label("写真・動画を読み込む", systemImage: "plus")
                     }
                     .buttonStyle(.glassProminent)
@@ -849,9 +826,11 @@ struct FolderRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(folder.name)
                     .foregroundStyle(.primary)
-                Text("\(folder.count)枚")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                if !folder.isReading {
+                    Text("\(folder.count)枚")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
             Spacer()
             if let selected {
