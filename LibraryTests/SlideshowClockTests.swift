@@ -54,6 +54,19 @@ final class SlideshowClockTests: XCTestCase {
         XCTAssertTrue(session.tick(0.6))
     }
 
+    /// A video that ends when the next photo is due stays on its last frame; otherwise it starts over.
+    func testAVideoEndingWhenTheNextPhotoIsDueStaysAtItsEnd() {
+        let session = makeSession()
+        XCTAssertFalse(session.video.staysAtEnd())
+        XCTAssertFalse(session.tick(0.8))
+        XCTAssertTrue(session.video.staysAtEnd())
+        session.isTouching = true
+        XCTAssertFalse(session.video.staysAtEnd(), "the clock waits, and the video goes on")
+        session.isTouching = false
+        session.moveForward()
+        XCTAssertFalse(session.video.staysAtEnd())
+    }
+
     /// The other order's button plays in that order from the photo shown.
     func testSwitchingOrderKeepsThePhoto() {
         let session = makeSession()

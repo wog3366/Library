@@ -29,7 +29,7 @@ struct RootView: View {
             }
 
             if let progress = library.importProgress {
-                ImportProgressBadge(progress: progress)
+                ImportProgressBadge(progress: progress, isAboveViewer: app.viewer != nil)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .zIndex(3)
             }
@@ -56,16 +56,18 @@ struct RootView: View {
     }
 }
 
-/// Small glass capsule at the bottom while photos are being imported.
+/// Small glass capsule at the bottom while photos are being imported, or read from an online folder.
 struct ImportProgressBadge: View {
     let progress: ImportProgress
+    /// Over the viewer, which has the controls of a video where the badge otherwise is.
+    var isAboveViewer = false
 
     var body: some View {
         VStack {
             Spacer()
             HStack(spacing: 12) {
-                ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
-                    .progressViewStyle(.circular)
+                // It keeps turning: a single long video counts as 0 / 1 for a while.
+                ProgressView()
                 Text("読み込み中 \(progress.done) / \(progress.total)")
                     .font(.subheadline.weight(.semibold))
                     .monospacedDigit()
@@ -73,7 +75,7 @@ struct ImportProgressBadge: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .glassEffect(.regular, in: .capsule)
-            .padding(.bottom, 90)
+            .padding(.bottom, isAboveViewer ? 140 : 90)
         }
         .allowsHitTesting(false)
         .accessibilityElement(children: .combine)

@@ -242,6 +242,12 @@ final class SlideshowPagerView: UIView {
         pinch.addTarget(self, action: #selector(handlePinch(_:)))
         pinch.cancelsTouchesInView = false
         addGestureRecognizer(pinch)
+        for page in pages {
+            page.onLoaded = { [weak self, weak page] in
+                guard let self, page === pages[1] else { return }
+                self.session?.isLoading = false
+            }
+        }
 
         isAccessibilityElement = true
         accessibilityIdentifier = "slideshow.view"
@@ -300,6 +306,7 @@ final class SlideshowPagerView: UIView {
     /// Shows these photos. When the current photo changed elsewhere (the clock), the upcoming
     /// photo cross-fades in over the time the session asks for; any other change is immediate.
     private func follow(preceding: PhotoRef, current: PhotoRef, upcoming: PhotoRef) {
+        let isFirst = pages[1].ref == nil
         var changed = false
         if let shown = pages[1].ref, shown.id != current.id {
             changed = true
@@ -308,7 +315,7 @@ final class SlideshowPagerView: UIView {
             offset = 0
             if pages[2].ref?.id == current.id {
                 let outgoing = fade > 0 && !reduceMotion && window != nil
-                    ? pages[1].snapshotView(afterScreenUpdates: false) : nil
+                    ? pages[1].copyToFade(showing: shown.kind == .video ? session?.video.freeze() : nil) : nil
                 rotate(forward: true)
                 if let outgoing { pages[1].fade(from: outgoing, duration: fade) }
             } else if pages[0].ref?.id == current.id {
@@ -320,6 +327,31 @@ final class SlideshowPagerView: UIView {
         }
         accessibilityLabel = current.accessibilityDescription
         if changed { didSettle() }
+        if changed || isFirst { updatePlayback() }
+    }
+
+    /// Plays the current photo when it is a video or a GIF, and stops the one shown before.
+    private func updatePlayback() {
+        let page = pages[1]
+        for other in pages where other !== page { other.imageView.stopFrames() }
+        session?.isLoading = page.isLoading
+        guard window != nil, let session, let ref = page.ref else {
+            page.imageView.stopFrames()
+            session?.video.stop()
+            return
+        }
+        if ref.kind == .video {
+            session.video.start(ref, in: page.imageView.playerLayer)
+            if session.isPaused { session.video.pause() }
+        } else {
+            session.video.stop()
+            page.imageView.startFrames(maxPixel: maxPixel)
+        }
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updatePlayback()
     }
 
     private func rotate(forward: Bool) {
@@ -342,6 +374,7 @@ final class SlideshowPagerView: UIView {
         }
         accessibilityLabel = session.current.accessibilityDescription
         updateZoomState()
+        updatePlayback()
         return steps
     }
 
@@ -729,7 +762,10 @@ final class SlidePageView: UIView {
     private(set) var zoom: CGFloat = 1
     /// How far the photo's centre is moved from the page's centre.
     private(set) var pan: CGPoint = .zero
-    private let imageView = UIImageView()
+    let imageView = MediaImageView()
+    /// An online photo that is not there yet; `onLoaded` is called once it is, or cannot be read.
+    private(set) var isLoading = false
+    var onLoaded: (() -> Void)?
     private var maxPixel = 0
     private var zoomTenths: Int?
     private var loading: Task<Void, Never>?
@@ -752,7 +788,7 @@ final class SlidePageView: UIView {
     /// The scale "自動で写真を拡大する" gives the photo.
     var baseScale: CGFloat {
         guard let ref, let zoomTenths else { return 1 }
-        return SlideshowZoom.scale(imageSize: CGSize(width: ref.pixelWidth, height: ref.pixelHeight),
+        return SlideshowZoom.scale(imageSize: CGSize(width: ref.aspectRatio(shownIn: imageView.image), height: 1),
                                    containerSize: bounds.size, tenths: zoomTenths)
     }
 
@@ -767,7 +803,8 @@ final class SlidePageView: UIView {
     /// The photo fitted to the page, before any enlarging.
     private var fittedSize: CGSize {
         guard let ref else { return bounds.size }
-        return ViewerGeometry.fitRect(aspect: ref.aspectRatio, in: CGRect(origin: .zero, size: bounds.size)).size
+        return ViewerGeometry.fitRect(aspect: ref.aspectRatio(shownIn: imageView.image),
+                                      in: CGRect(origin: .zero, size: bounds.size)).size
     }
 
     /// How far the photo can be moved at `zoom` and still cover the page where it is larger.
@@ -805,17 +842,38 @@ final class SlidePageView: UIView {
             detailLoading?.cancel()
             detailRequested = false
             hasDetail = false
+            imageView.show(ref)
             imageView.image = ImagePipeline.shared.bestCachedImage(for: ref)
         }
         self.ref = ref
         self.maxPixel = maxPixel
         setNeedsLayout()
         loading?.cancel()
+        isLoading = ref.online != nil
         loading = Task { [weak self] in
             let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: maxPixel)
-            guard let self, !Task.isCancelled, let image, self.ref == ref, self.maxPixel == maxPixel, !hasDetail else { return }
+            guard let self, !Task.isCancelled, self.ref == ref, self.maxPixel == maxPixel else { return }
+            isLoading = false
+            onLoaded?()
+            guard let image, !hasDetail, !imageView.showsFrames else { return }
             imageView.image = image
+            // The shape of an online photo is only certain now.
+            if ref.online != nil { setNeedsLayout() }
         }
+    }
+
+    /// What is on screen, to fade out over the next photo. A video is not part of a snapshot: `frame` is
+    /// the one it shows.
+    func copyToFade(showing frame: UIImage?) -> UIView? {
+        guard let frame else { return snapshotView(afterScreenUpdates: false) }
+        let copy = UIView(frame: bounds)
+        copy.clipsToBounds = true
+        let picture = UIImageView(image: frame)
+        picture.contentMode = imageView.contentMode
+        picture.frame = copy.bounds
+        picture.transform = imageView.transform
+        copy.addSubview(picture)
+        return copy
     }
 
     // MARK: - Zoom
@@ -876,7 +934,7 @@ final class SlidePageView: UIView {
 
     /// Loads a sharper decode the first time the photo is zoomed in, as the viewer does.
     private func loadDetailIfNeeded() {
-        guard !detailRequested, let ref else { return }
+        guard !detailRequested, let ref, ref.kind == .image else { return }
         detailRequested = true
         let longSide = max(ref.pixelWidth, ref.pixelHeight)
         guard longSide > maxPixel else { return }

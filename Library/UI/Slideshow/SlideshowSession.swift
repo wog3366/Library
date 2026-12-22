@@ -19,8 +19,13 @@ final class SlideshowSession {
         case vertical
     }
 
+    /// How long an online photo or video that has not been read yet keeps the slideshow waiting.
+    static let longestWait: Double = 15
+
     private(set) var photos: [PhotoRef]
     let origin: Origin
+    /// Plays the video shown, to its end before the next photo is due.
+    let video = VideoPlayback(isSlideshow: true)
     private(set) var currentIndex: Int
     private(set) var upcomingIndex: Int
     private(set) var precedingIndex: Int
@@ -45,6 +50,9 @@ final class SlideshowSession {
     @ObservationIgnored var isZoomed = false
     /// False while the app is not in front (the app switcher, Control Center): the clock waits.
     @ObservationIgnored var isAppActive = true
+    /// The photo shown is an online one that is not there yet: the clock waits a while for it.
+    @ObservationIgnored var isLoading = false
+    @ObservationIgnored private var waited: Double = 0
     /// The buttons over the photo, as in the viewer: hidden at the start, shown and hidden by a tap,
     /// and hidden again 2 seconds after they were last used.
     var chromeVisible = false
@@ -69,6 +77,7 @@ final class SlideshowSession {
         self.currentIndex = sequence.current
         self.upcomingIndex = sequence.upcoming
         self.precedingIndex = sequence.preceding
+        video.staysAtEnd = { [weak self] in self?.isNextDue(within: 0.3) ?? false }
     }
 
     var current: PhotoRef { photos[currentIndex] }
@@ -103,17 +112,33 @@ final class SlideshowSession {
         upcomingIndex = sequence.upcoming
         precedingIndex = sequence.preceding
         elapsed = 0
+        waited = 0
     }
 
-    /// Advances the clock unless a finger is on the screen, the photo is zoomed, the slideshow is
-    /// paused or held, or the app is not in front; true when the next photo is due.
+    /// The clock runs unless a finger is on the screen, the photo is zoomed, the slideshow is paused or
+    /// held, or the app is not in front.
+    private var isClockRunning: Bool {
+        photos.count > 1 && !isTouching && !isTransitioning && dragAxis == .none && !isZoomed && isAppActive
+            && !isPaused && !isHeld
+    }
+
+    /// Whether the interval is over in less than `margin` seconds.
+    private func isNextDue(within margin: Double) -> Bool {
+        guard isClockRunning, let seconds = SlideshowInterval.seconds(at: intervalIndex) else { return false }
+        return elapsed > seconds - margin
+    }
+
+    /// Advances the clock while it runs; true when the next photo is due. A video longer than the
+    /// interval is played to its end.
     func tick(_ delta: Double) -> Bool {
-        guard photos.count > 1, let seconds = SlideshowInterval.seconds(at: intervalIndex),
-              !isTouching, !isTransitioning, dragAxis == .none, !isZoomed, isAppActive, !isPaused, !isHeld else {
+        guard isClockRunning, let seconds = SlideshowInterval.seconds(at: intervalIndex) else { return false }
+        let plays = current.kind == .video && video.photoID == current.id
+        if waited < Self.longestWait, isLoading || (plays && video.isWaiting) {
+            waited += delta
             return false
         }
         elapsed += delta
-        return elapsed >= seconds
+        return elapsed >= seconds && (!plays || video.isThrough || waited >= Self.longestWait)
     }
 
     // MARK: - Buttons
@@ -129,6 +154,7 @@ final class SlideshowSession {
             sequence = SlideshowSequence(count: photos.count, shuffle: requested, start: currentIndex)
             refreshIndices()
         }
+        isPaused ? video.pause() : video.play()
         elapsed = 0
         scheduleChromeHide()
     }

@@ -7,6 +7,7 @@ import UIKit
 /// "カスタム" (`ScrollViewGridInteractions`, as in the photo grid).
 struct HomeView: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(OnlineLibrary.self) private var online
     @Environment(AppModel.self) private var app
     @AppStorage(SettingsKeys.folderSort) private var folderSortRaw = FolderSort.createdNewest.rawValue
     @AppStorage(SettingsKeys.homeColumns) private var storedColumns = 4
@@ -70,7 +71,8 @@ struct HomeView: View {
                         Button {
                             open(folder)
                         } label: {
-                            FolderTile(folder: folder, columns: columns, coverHidden: menuFolderID == folder.id) {
+                            FolderTile(folder: folder, columns: columns, coverHidden: menuFolderID == folder.id,
+                                       isUpdating: folder.source.map { online.isUpdating($0) } ?? false) {
                                 tileFrames.covers[folder.id] = $0
                             }
                         }
@@ -87,7 +89,7 @@ struct HomeView: View {
                         .confirmationDialog("「\(folder.name)」を削除しますか？",
                                             isPresented: deleteBinding(for: folder),
                                             titleVisibility: .visible) {
-                            Button(folder.count > 0 ? String(localized: "フォルダと\(folder.count)枚の写真を削除") : String(localized: "フォルダを削除"),
+                            Button(folder.totalCount > 0 ? String(localized: "フォルダと\(folder.totalCount)枚の写真を削除") : String(localized: "フォルダを削除"),
                                    role: .destructive) {
                                 library.deleteFolder(folder.id)
                             }
@@ -158,10 +160,15 @@ struct HomeView: View {
     }
 
     /// The long-press menu of a folder: its thumbnail, and for folders other than "未分類" the name
-    /// and deleting.
+    /// and deleting. An online folder is updated here; it goes when it is turned off in Settings.
     private func folderMenuItems(_ id: UUID) -> [GridMenuItem] {
         guard let folder = library.folder(id: id) else { return [] }
         var items: [GridMenuItem] = []
+        if let source = folder.source {
+            items.append(GridMenuItem(title: String(localized: "更新"), systemImage: "arrow.clockwise") {
+                online.update(source)
+            })
+        }
         if folder.count > 0 {
             items.append(GridMenuItem(title: String(localized: "サムネイル設定"), systemImage: "photo") {
                 coverPickerFolder = folder
@@ -172,7 +179,7 @@ struct HomeView: View {
                 library.setCover(nil, for: folder.id)
             })
         }
-        guard !folder.isInbox else { return items }
+        guard !folder.isInbox, folder.source == nil else { return items }
         items.append(GridMenuItem(title: String(localized: "名前を変更"), systemImage: "pencil") {
             nameText = folder.name
             nameAlert = .rename(folder.id)
@@ -207,8 +214,7 @@ struct HomeView: View {
             UIColor(Color.libraryAccent).withAlphaComponent(0.15).setFill()
             context.fill(CGRect(origin: .zero, size: size))
             let configuration = UIImage.SymbolConfiguration(pointSize: size.width * 0.25, weight: .light)
-            let name = folder.isInbox ? "tray" : "photo.on.rectangle.angled"
-            if let symbol = UIImage(systemName: name, withConfiguration: configuration)?
+            if let symbol = UIImage(systemName: folder.emptySymbol, withConfiguration: configuration)?
                 .withTintColor(.secondaryLabel, renderingMode: .alwaysOriginal) {
                 symbol.draw(at: CGPoint(x: (size.width - symbol.size.width) / 2, y: (size.height - symbol.size.height) / 2))
             }
@@ -322,6 +328,8 @@ struct FolderTile: View {
     let columns: Int
     /// While its menu is open, the cover steps aside for the menu's lifted copy.
     var coverHidden = false
+    /// An online folder that is being read again.
+    var isUpdating = false
     /// Where the cover is (window coordinates), for the long press and dragging on the home screen.
     var onCoverFrame: ((CGRect) -> Void)?
     @Environment(\.displayScale) private var displayScale
@@ -353,12 +361,13 @@ struct FolderTile: View {
                 .opacity(coverHidden ? 0 : 1)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { onCoverFrame?($0) }
             HStack(spacing: 4) {
-                if folder.isInbox {
-                    Image(systemName: "tray.fill")
+                if folder.isInbox || folder.source != nil {
+                    Image(systemName: folder.isInbox ? "tray.fill" : (isUpdating ? "arrow.trianglehead.2.clockwise" : "cloud.fill"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isUpdating)
                 }
-                Text(folder.name)
+                Text(folder.source?.tileTitle ?? folder.name)
                     .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
                     .lineLimit(1)
             }
@@ -380,7 +389,7 @@ struct FolderTile: View {
             ZStack {
                 LinearGradient(colors: [Color.libraryAccent.opacity(0.22), Color.libraryAccent.opacity(0.08)],
                                startPoint: .topLeading, endPoint: .bottomTrailing)
-                Image(systemName: folder.isInbox ? "tray" : "photo.on.rectangle.angled")
+                Image(systemName: folder.emptySymbol)
                     .font(.system(size: compact ? 22 : 34, weight: .light))
                     .foregroundStyle(.secondary)
             }

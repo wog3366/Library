@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#F2F2F7">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#000000">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Library を Google とつなぐ準備</title>
+<link rel="icon" href="icon-180.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<main>
+
+<header class="hero">
+  <img src="icon-180.png" width="72" height="72" alt="">
+  <h1>Library を Google とつなぐ</h1>
+  <p class="lead">Google フォトと Google ドライブの写真・GIF・動画を Library で見るための準備です。自分専用の「クライアントID」を Google で作り、Library に入れます。行うのは最初の 1 回だけで、お金はかかりません。</p>
+</header>
+
+<section aria-labelledby="flow-title">
+  <h2 id="flow-title">流れ</h2>
+  <ol class="flow">
+    <li><span class="where">Google</span><a href="#client">1. クライアントID を作る</a></li>
+    <li><span class="where">Google</span><a href="#apis">2. 使う機能を有効にする</a></li>
+    <li><span class="where">Library</span><a href="#connect">3. Library と連携する</a></li>
+  </ol>
+</section>
+
+<section id="client" aria-labelledby="client-title">
+  <h2 id="client-title"><span class="num">1</span>クライアントID を作る<span class="where">Google</span></h2>
+  <p>見たい写真がある Google アカウントで行います。ここで作るクライアントID は、作ったアカウントだけが使えます。</p>
+  <a class="btn primary" href="https://console.cloud.google.com/auth/overview/personal?clientType=ios">Google Cloud の設定を開く</a>
+  <ol>
+    <li>Google アカウントでログインします。初めての時は、国の選択と規約への同意を求められることがあります。</li>
+    <li>「Application type」が「iOS」になっているのを確かめます。違っていたら「iOS」を選びます。</li>
+    <li>「Bundle ID」に、次の文字をそのまま入れます。ほかの欄（App Store ID・Team ID）は空のままにします。
+      <div class="copy">
+        <code id="bundle-id">io.github.wog3366.library</code>
+        <button type="button" data-copy="bundle-id">コピー</button>
+      </div>
+    </li>
+    <li>規約にチェックを入れて「Continue」を押します。「personal-mode-app」という名前のプロジェクトが自動で作られます。</li>
+    <li>出てきた「Client ID」をコピーします。末尾が <span class="addr">.apps.googleusercontent.com</span> の文字です。</li>
+  </ol>
+  <p class="note">無料トライアルや支払い方法の案内が出ても、登録はいりません。支払い方法を登録しなければ、請求されることもありません。</p>
+  <span class="visually-hidden" role="status" id="copy-status"></span>
+</section>
+
+<section id="apis" aria-labelledby="apis-title">
+  <h2 id="apis-title"><span class="num">2</span>使う機能を有効にする<span class="where">Google</span></h2>
+  <p>それぞれを開き、画面の上に出るプロジェクトの名前が「personal-mode-app」なのを確かめてから「有効にする」（Enable）を押します。使わない方は、しなくても構いません。</p>
+  <a class="btn" href="https://console.cloud.google.com/apis/library/drive.googleapis.com">Google Drive API を開く <small>Google ドライブを見る</small></a>
+  <a class="btn" href="https://console.cloud.google.com/apis/library/photospicker.googleapis.com">Google Photos Picker API を開く <small>Google フォトを見る</small></a>
+  <p class="note">「管理」（Manage）と出ている時は、もう有効になっています。名前のよく似た「Google Picker API」は別の物です。</p>
+</section>
+
+<section id="connect" aria-labelledby="connect-title">
+  <h2 id="connect-title"><span class="num">3</span>Library と連携する<span class="where">Library</span></h2>
+  <ol>
+    <li>Library の「設定」›「Google」で、「クライアントID」にコピーした文字を貼り付け、「連携する」を押します。</li>
+    <li>サインインの確認が出たら「続ける」を押し、1. と同じ Google アカウントを選びます。</li>
+    <li>許可の画面で、出てきた項目のすべてにチェックを入れて「続行」を押します。</li>
+    <li>「有効にする項目」で見たい物をオンにすると、そのフォルダがホームに出ます。</li>
+  </ol>
+</section>
+
+<section id="use" aria-labelledby="use-title">
+  <h2 id="use-title">Google のフォルダの使い方</h2>
+  <ul>
+    <li><b>Googleドライブ・ドライブのスター付き：</b>ドライブにある画像・GIF・動画が並びます。どれくらい前の物まで出すかは、設定の「さかのぼる期間」で選べます。</li>
+    <li><b>Googleフォト：</b>オンにした時と更新する時に Google の画面が開くので、見たい写真を選びます（1 回に 2,000 件まで）。選び直すと、前に選んだ物と入れ替わります。Google の決まりで、アプリからは写真の一覧を読めないためです。</li>
+    <li><b>更新：</b>ホームでフォルダを長押しして「更新」を選ぶか、写真の一覧の左下のボタンを押します。</li>
+    <li><b>保存：</b>写真をほかのフォルダに移すと、iPhone に保存されます。Google にある元の写真はそのままです。</li>
+    <li><b>非表示：</b>見たくない写真を隠せます。次に更新すると、また出ます。</li>
+  </ul>
+  <p class="note">写真は iPhone と Google の間だけでやり取りし、ほかのサーバーは通りません。Library は Google の写真を読むだけで、変えたり消したりはできません。</p>
+</section>
+
+<section id="trouble" aria-labelledby="trouble-title">
+  <h2 id="trouble-title">うまくいかない時</h2>
+  <ul>
+    <li><b>Google の画面に「client_user_mismatch」と出る：</b>クライアントID を作ったのとは別のアカウントを選んでいます。作った時のアカウントを選んでください。</li>
+    <li><b>Google の画面に「invalid_client」や「redirect_uri_mismatch」と出る：</b>クライアントID が途中で切れていないか、作る時に「iOS」を選んだかを確かめます。違う種類で作った時は、<a href="#client">1.</a> で作り直します。</li>
+    <li><b>「…が有効になっていません」と出る：</b><a href="#apis">2.</a> を行います。有効にした直後は、数分待ってから更新します。</li>
+    <li><b>「許可が足りません」と出る：</b>許可の画面でチェックを入れていない項目があります。「連携を解除」を押してから、もう一度連携します。</li>
+    <li><b>Google フォトの選ぶ画面でログインを求められる：</b>1. と同じ Google アカウントでログインします。</li>
+    <li><b>Google Cloud の画面が iPhone で操作しにくい：</b>1. と 2. は PC のブラウザーでもできます。クライアントID は、メモなどで iPhone に送ります。</li>
+  </ul>
+</section>
+
+<footer>
+  <ul>
+    <li>連携をやめる時は、Library の「設定」›「Google」›「連携を解除」を押します。Google 側の許可も取り消されます。</li>
+    <li>料金と上限：<a href="https://developers.google.com/workspace/drive/api/guides/quotas">Drive API</a>・<a href="https://developers.google.com/photos/overview/api-limits-quotas">Google Photos API</a>（どちらも Google の公式・英語）</li>
+    <li>手順は 2026 年 12 月時点の <a href="https://support.google.com/cloud/answer/15544987">Google の公式ヘルプ（英語）</a>に沿っています。画面の言葉は変わることがあります。</li>
+    <li><a href="./">Library の入れ方</a></li>
+  </ul>
+</footer>
+
+</main>
+<script src="page.js"></script>
+</body>
+</html>

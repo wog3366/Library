@@ -4,11 +4,15 @@ import UIKit.UIGestureRecognizerSubclass
 
 /// Horizontally paged, zoomable photos (UIKit, for Photos-app-like gestures):
 /// pinch and double-tap to zoom, tap to toggle the bars, drag down at normal size to close.
+/// The video or GIF shown plays once its page has come to rest.
 struct PhotoPager: UIViewRepresentable {
+    let session: ViewerSession
     let photos: [PhotoRef]
     let version: Int
     let currentID: UUID
     let displayPixelSize: Int
+    /// Videos and GIFs play: the viewer is open and nothing covers it.
+    let playsMedia: Bool
     let onPageChange: (UUID) -> Void
     let onTap: () -> Void
     /// A finger touched the photos, before any gesture is recognized.
@@ -17,13 +21,18 @@ struct PhotoPager: UIViewRepresentable {
     let onDismiss: (CGRect, UIImage?) -> Void
 
     func makeUIView(context: Context) -> PhotoPagerView {
-        let view = PhotoPagerView(frame: .zero)
+        let view = PhotoPagerView(video: session.video)
+        session.freeze = { [weak view] in view?.freeze() }
         apply(to: view)
         return view
     }
 
     func updateUIView(_ view: PhotoPagerView, context: Context) {
         apply(to: view)
+    }
+
+    static func dismantleUIView(_ view: PhotoPagerView, coordinator: ()) {
+        view.playsMedia = false
     }
 
     private func apply(to view: PhotoPagerView) {
@@ -34,6 +43,7 @@ struct PhotoPager: UIViewRepresentable {
         view.onDismiss = onDismiss
         view.displayPixelSize = displayPixelSize
         view.update(photos: photos, version: version, currentID: currentID)
+        view.playsMedia = playsMedia
     }
 }
 
@@ -47,7 +57,11 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
     var onDismissProgress: ((CGFloat) -> Void)?
     var onDismiss: ((CGRect, UIImage?) -> Void)?
     var displayPixelSize = 2048
+    var playsMedia = false {
+        didSet { if playsMedia != oldValue { updatePlayback() } }
+    }
 
+    private let video: VideoPlayback
     private let layout = PagerLayout()
     private let collectionView: UICollectionView
     private let dismissPan = UIPanGestureRecognizer()
@@ -57,9 +71,10 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
     private var laidOutSize: CGSize = .zero
     private var isAdjustingOffset = false
 
-    override init(frame: CGRect) {
+    init(video: VideoPlayback) {
+        self.video = video
         collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
-        super.init(frame: frame)
+        super.init(frame: .zero)
         backgroundColor = .clear
 
         layout.scrollDirection = .horizontal
@@ -113,6 +128,8 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
         collectionView.layoutIfNeeded()
         isAdjustingOffset = false
         scrollToCurrent()
+        // The screen was turned: the photo shown may have another page now.
+        updatePlayback()
     }
 
     func update(photos newPhotos: [PhotoRef], version newVersion: Int, currentID newID: UUID) {
@@ -130,9 +147,11 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
             collectionView.layoutIfNeeded()
             isAdjustingOffset = false
             scrollToCurrent()
+            updatePlayback()
         } else if newID != currentID {
             currentID = newID
             scrollToCurrent()
+            updatePlayback()
         }
     }
 
@@ -144,6 +163,7 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
         } completion: { [weak self] _ in
             guard let self, !collectionView.isDragging, !collectionView.isDecelerating else { return }
             scrollToCurrent()
+            updatePlayback()
         }
         isAdjustingOffset = false
     }
@@ -158,6 +178,38 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
     private func currentCell() -> ZoomCell? {
         guard let id = currentID else { return nil }
         return collectionView.visibleCells.compactMap { $0 as? ZoomCell }.first { $0.photoID == id }
+    }
+
+    // MARK: - Videos and GIFs
+
+    /// Plays the video or GIF of the photo shown and stops any other. Called when the pages are at
+    /// rest: while one is swiped, a video waits as soon as the next page shows more of itself.
+    private func updatePlayback() {
+        collectionView.layoutIfNeeded()
+        let cell = playsMedia ? currentCell() : nil
+        for other in collectionView.visibleCells.compactMap({ $0 as? ZoomCell }) where other !== cell {
+            other.imageView.stopFrames()
+        }
+        if let cell, let ref = cell.ref, ref.kind == .video {
+            video.start(ref, in: cell.imageView.playerLayer)
+        } else {
+            video.stop()
+            cell?.imageView.startFrames(maxPixel: displayPixelSize)
+        }
+    }
+
+    /// Stops the video or GIF shown and returns the frame on screen; nil for a photo, which has only one.
+    func freeze() -> UIImage? {
+        guard let cell = currentCell(), let ref = cell.ref else { return nil }
+        switch ref.kind {
+        case .image:
+            return nil
+        case .animation:
+            cell.imageView.stopFrames()
+            return cell.imageView.image
+        case .video:
+            return video.photoID == ref.id ? video.freeze() : nil
+        }
     }
 
     // MARK: - Data source
@@ -194,15 +246,27 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
         let id = photos[min(max(page, 0), photos.count - 1)].id
         if id != currentID {
             currentID = id
+            video.suspend()
             onPageChange?(id)
         }
     }
 
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate, scrollView === collectionView { updatePlayback() }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell,
+                        forItemAt indexPath: IndexPath) {
+        (cell as? ZoomCell)?.retryIfFailed()
+    }
+
     /// A photo that went off screen is back at its normal size when it comes back (the cell keeps
-    /// its photo, and was shown still zoomed when swiped back to).
+    /// its photo, and was shown still zoomed when swiped back to). A GIF does not run on unseen.
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell,
                         forItemAt indexPath: IndexPath) {
-        (cell as? ZoomCell)?.resetZoom()
+        guard let cell = cell as? ZoomCell else { return }
+        cell.resetZoom()
+        cell.imageView.stopFrames()
     }
 
     func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
@@ -210,6 +274,7 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
         for cell in collectionView.visibleCells.compactMap({ $0 as? ZoomCell }) where cell.photoID != currentID {
             cell.resetZoom()
         }
+        updatePlayback()
     }
 
     // MARK: - Gestures
@@ -236,7 +301,7 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
             let velocity = recognizer.velocity(in: self)
             if recognizer.state == .ended && (translation.y > 110 || velocity.y > 900) {
                 let frame = cell.imageView.convert(cell.imageView.bounds, to: nil)
-                onDismiss?(frame, cell.imageView.image)
+                onDismiss?(frame, freeze() ?? cell.imageView.image)
             } else {
                 UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.86,
                                initialSpringVelocity: 0, options: [.allowUserInteraction]) {
@@ -264,8 +329,10 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
     static let reuseIdentifier = "ZoomCell"
 
     let scrollView = UIScrollView()
-    let imageView = UIImageView()
-    private var ref: PhotoRef?
+    let imageView = MediaImageView()
+    private(set) var ref: PhotoRef?
+    /// Online photos only, once one has to be waited for.
+    private var status: OnlineStatusView?
     private var displayPixelSize = 2048
     private var loadTask: Task<Void, Never>?
     private var detailTask: Task<Void, Never>?
@@ -304,7 +371,9 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
         detailTask?.cancel()
         scrollView.transform = .identity
         scrollView.setZoomScale(1, animated: false)
+        imageView.show(nil)
         imageView.image = nil
+        showStatus(.none)
         ref = nil
     }
 
@@ -312,20 +381,47 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
         guard self.ref != ref else { return }
         self.ref = ref
         self.displayPixelSize = displayPixelSize
-        loadTask?.cancel()
         detailTask?.cancel()
         detailRequested = false
         hasDetail = false
         scrollView.transform = .identity
         scrollView.setZoomScale(1, animated: false)
+        imageView.show(ref)
         imageView.image = ImagePipeline.shared.bestCachedImage(for: ref)
         imageView.accessibilityLabel = ref.accessibilityDescription
         setNeedsLayout()
+        load(ref)
+    }
+
+    private func load(_ ref: PhotoRef) {
+        loadTask?.cancel()
+        showStatus(ref.online != nil && imageView.image == nil ? .loading : .none)
+        let maxPixel = displayPixelSize
         loadTask = Task { @MainActor [weak self] in
-            let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: displayPixelSize)
-            guard let self, let image, self.ref == ref, !Task.isCancelled, !self.hasDetail else { return }
-            self.imageView.image = image
+            let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: maxPixel)
+            guard let self, self.ref == ref, !Task.isCancelled else { return }
+            showStatus(ref.online != nil && imageView.image == nil && image == nil ? .failed : .none)
+            guard let image, !hasDetail, !imageView.showsFrames else { return }
+            imageView.image = image
+            // What the account says about the size of an online photo may be wrong; the picture is right.
+            if ref.online != nil, isAtMinimumZoom { layoutImage() }
         }
+    }
+
+    /// Shown again: an online photo that could not be read is tried once more.
+    func retryIfFailed() {
+        if let ref, status?.state == .failed { load(ref) }
+    }
+
+    private func showStatus(_ state: OnlineStatusView.State) {
+        guard state != .none || status != nil else { return }
+        let view = status ?? OnlineStatusView()
+        if status == nil {
+            view.frame = contentView.bounds
+            contentView.addSubview(view)
+            status = view
+        }
+        view.show(state)
     }
 
     override func layoutSubviews() {
@@ -344,7 +440,7 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
         guard let ref else { return }
         let size = scrollView.bounds.size
         guard size.width > 0, size.height > 0 else { return }
-        let fit = ViewerGeometry.fitRect(aspect: ref.aspectRatio, in: CGRect(origin: .zero, size: size))
+        let fit = ViewerGeometry.fitRect(aspect: ref.aspectRatio(shownIn: imageView.image), in: CGRect(origin: .zero, size: size))
         imageView.frame = CGRect(origin: .zero, size: fit.size)
         scrollView.contentSize = fit.size
         let pixelLongSide = CGFloat(min(max(ref.pixelWidth, ref.pixelHeight), 4096))
@@ -395,7 +491,7 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
 
     /// Loads a sharper decode the first time the user zooms in.
     private func loadDetailIfNeeded() {
-        guard !detailRequested, let ref else { return }
+        guard !detailRequested, let ref, ref.kind == .image else { return }
         detailRequested = true
         let longSide = max(ref.pixelWidth, ref.pixelHeight)
         guard longSide > displayPixelSize else { return }

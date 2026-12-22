@@ -34,6 +34,11 @@ final class ViewerSession {
         let dampingRatio: CGFloat
     }
 
+    /// Plays the video shown.
+    let video = VideoPlayback()
+    /// Stops the video or GIF shown and gives its frame on screen (set by the pager), which closing
+    /// shrinks into the grid.
+    @ObservationIgnored var freeze: () -> UIImage? = { nil }
     let folder: FolderPhotosModel
     var currentID: UUID
     let animatedOpen: Bool

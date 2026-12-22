@@ -4,21 +4,22 @@
 報告は短く：手順などの中身はページや README に書き、チャットでは URL と要点だけを伝える（2026-12-21 の利用者の指摘「URLを提示するだけでよかった」）。
 
 ## 何か
-- SideStore で配布する完全個人用の iOS 26 アプリ（審査なし）。写真をアプリ内だけにオフライン保存し、フォルダ・詳細表示・スライドショー・編集を行う。
-- 共有拡張（LibraryShare）は Safari や X の共有から画像を App Group の Inbox に置くだけ。本体が起動時・前面に来た時に「未分類」へ取り込む。
-- ネットワークのコードは入れない。Face ID ロック・ゴミ箱など頼まれていない機能は足さない。
+- SideStore で配布する完全個人用の iOS 26 アプリ（審査なし）。写真・GIF・動画をアプリ内に保存し、フォルダ・詳細表示・スライドショー・編集を行う。Google フォト・Google ドライブの物も、オンラインのまま同じ形で見られる（1.1.0）。
+- 共有拡張（LibraryShare）は Safari や X の共有から画像と動画を App Group の Inbox に置くだけ。本体が起動時・前面に来た時に「未分類」へ取り込む。
+- ネットワークのコードは Google 連携（`Library/Online`）だけ。ほかの所と共有拡張では通信しない。使う間にお金がかかる物は入れない（利用者の希望）。X との連携は、公式の API が従量課金なので利用者がやめた（2026-12-22）。
+- Face ID ロック・ゴミ箱など頼まれていない機能は足さない。
 - デザイン（利用者の希望、2026-12-21 に変更）：ボタンや操作部品は完全に丸める（Liquid Glass のカプセル形・円形）。一度頼まれた「丸みを控えめに」（コミット bebdcac）は取り消された。四角い面（フォルダのタイルなど）は角丸を大きめにする。ナビゲーションバー・シート・メニューなどシステムが描く部品は iOS 標準のまま。詳細表示に日時は出さない。使い方を説明するだけの文言は画面に出さない（利用者が順に消すよう頼んだ）。
 
 ## 構成
 - `project.yml`（XcodeGen）から `Library.xcodeproj` を生成する。xcodeproj はコミットしない。
-- `Library/`：本体（App・Model・Storage・Import・UI・Debug）。`Shared/`：本体と拡張の共通。`LibraryShare/`：共有拡張。
+- `Library/`：本体（App・Model・Storage・Import・Online・UI・Debug）。`Shared/`：本体と拡張の共通。`LibraryShare/`：共有拡張。
 - `LibraryTests/`：単体テスト。`LibraryUITests/`：見本データ（起動引数 `-uiTestSeed`、DEBUG のみ）で画面を回りスクリーンショットを添付。
-- データ：SwiftData（Application Support/Library/Library.store）＋写真ファイル（Originals・Edited、完全保護）。サムネイルは Caches。
+- データ：SwiftData（Application Support/Library/Library.store）＋写真ファイル（Originals・Edited、完全保護）。サムネイルは Caches。オンラインのフォルダの写真は記録だけが DB にあり、読んだ画像は Caches/Online（500MB まで）。
 - 編集は非破壊：元ファイルは変えず、`EditRecipe` を DB に、描画結果を Edited/<id>-r<rev>.heic に保存。プレビューの回転は `EditRecipe.imageOrientation`（傾きは rotationEffect）、保存は `EditRenderer.geometry`（両者の一致は単体テストで確認）。
 
 ## ビルド・確認（Mac なし）
-- GitHub Actions `macos-26`：`.github/workflows/ci.yml` が生成・ビルド・単体/UI テスト・スクリーンショット・アイコン描画・Release IPA 作成まで行う。テストは matrix の 3 ジョブ（tours・flows・rest）に分けて同時に走らせ、Release IPA とアイコンは別ジョブ（release-build）。長い UI テストは ci.yml の env `TOURS`・`FLOWS` に並べ、それ以外（単体テスト・新しいテスト）は rest で走る。シミュレーターは最初に `simctl boot` を始め、ビルドの後に `bootstatus -b` で待つ（以前は起動に約 4 分かかっていた）。
-- スクリーンショットは CI の artifact `screenshots-tours`・`screenshots-flows`・`screenshots-rest`、アイコンは `icon`。`gh run download <id> -p "screenshots-*" -D F:\Claude\.cache\tmp\...` で落として確認する。
+- GitHub Actions `macos-26`：`.github/workflows/ci.yml` が生成・ビルド・単体/UI テスト・スクリーンショット・アイコン描画・Release IPA 作成まで行う。テストは matrix の 4 ジョブ（tours・flows・media・rest）に分けて同時に走らせ、Release IPA とアイコンは別ジョブ（release-build。macOS のジョブは同時に 5 つまで）。長い UI テストは ci.yml の env `TOURS`・`FLOWS`・`MEDIA` に並べ、それ以外（単体テスト・新しいテスト）は rest で走る。シミュレーターは最初に `simctl boot` を始め、ビルドの後に `bootstatus -b` で待つ（以前は起動に約 4 分かかっていた）。
+- スクリーンショットは CI の artifact `screenshots-tours`・`screenshots-flows`・`screenshots-media`・`screenshots-rest`、アイコンは `icon`。`gh run download <id> -p "screenshots-*" -D F:\Claude\.cache\tmp\...` で落として確認する。
 - gh は `F:\Claude\tools\gh\bin\gh.exe`、設定は `GH_CONFIG_DIR=F:\Claude\tools\gh\config`。
 
 ## iOS 26 / Xcode 26 で分かった事（CI で確認済み）
@@ -30,13 +31,15 @@
 - XCUITest：シートの子ページで `navigationBars.buttons.element(boundBy: 0)` を押すと、シートの後ろのホームのバーのボタンに当たる。戻るは `buttons["BackButton"]`。
 - UIDragInteraction は持ち上げ（lift）の途中で取り消されると、`itemsForBeginning` は呼ばれても `didEndWith` が来ない。並べ替えは `sessionWillBegin` で始める（`GridInteractions`。持ち上げで始めていた時、ホームのフォルダが半透明のまま残った）。
 - 押してすぐのドラッグ（`GridInteractions` の `beginQuickDrag`）は、メニューとドラッグの interaction を外して付け直し、この指の分を取り消す。付け直す順は、最初に付けた時と同じ（ドラッグが先）にしている。
-- シミュレーターでは、最初のドラッグが始まらないことがある（写真は持ち上がり、UIKit がタッチを引き取る `tc` までは同じだが、指を動かしても `sys` が来ず、離した時に `liftBack`。メニューが十数秒遅れて出ることもある）。2026-12-22 の CI では、ドラッグを確かめるテストのうち、ジョブで最初の 1 つが毎回落ち、診断用のブランチでは 25 回中 2 回（最初の 1 回と、別の起動で 18 秒遅れた 1 回）だった。そのあとのドラッグは始まった。ドラッグを確かめるテストは `warmUpDragging` で 1 回ドラッグしてから確かめる。実機では確かめていない。
+- シミュレーターでは、最初のドラッグが始まらないことがある（写真は持ち上がり、UIKit がタッチを引き取る `tc` までは同じだが、指を動かしても `sys` が来ず、離した時に `liftBack`。メニューが十数秒遅れて出ることもある）。2026-12-22 の CI では、ドラッグを確かめるテストのうち、ジョブで最初の 1 つが毎回落ち、診断用のブランチでは 25 回中 2 回（最初の 1 回と、別の起動で 18 秒遅れた 1 回）だった。そのあとのドラッグは始まった。ドラッグを確かめるテストは `warmUpDragging` で 1 回ドラッグしてから確かめる。1.1.0 の CI では、その後のドラッグ（2 秒押してから動かす方）も 1 回始まらなかったので、`testDragWithoutCustomOrder` は 1 回だけやり直す。実機では確かめていない。
 - 長押しメニューを開いている間は UIDragInteraction の持ち上げが終わらない（メニューが閉じた時に liftBack が来る）。XCUITest はそれを「動きの途中」とみなし、メニューを開いたままの操作のたびに約 60 秒待つ（1.0.6 で写真のドラッグを並び順に関係なく有効にしてから、メニューを開くテストが 1 回あたり約 2 分延びた）。利用者の操作には影響しない。
 - ホームのタイルの位置（`FolderTileFrames`）は、画面から消えても消さずに隠す（`hide`／`show`）。フォルダから戻った時はタイルが動かないので位置が記録し直されず、1.0.5 では戻った直後の長押しが当たらずにタップになってフォルダが開いた。
 - ホームのフォルダの並べ替えの行き先は、指の下の「場所」（グリッドの何番目か、`FolderTileFrames.places`）で決める。ほかのフォルダの位置は動いた少し後に届くため、フォルダの位置で決めると並びが前後に揺れ、1 つ手前で止まった。
 - DEBUG：見本データで起動した時、グリッドの操作の記録（触れた時の遅れ、長押し、メニュー、システムのドラッグ、並びの変化）を `debug.grid` に出す。要素は窓に置く（写真の一覧の中に置いた時、長押しメニューからドラッグに移れなくなった。2 回続けて起き、窓に移すと通った）。並べ替えの UI テストは毎回の記録を添付（CI の成果物の `events-*`）にし、失敗の文にも入れる。
 - `ScrollPosition.scrollTo(id:anchor: .center)` で一覧の端の写真を中央へ送ると、上に空白が残ることがあった（触ると消える）。`FolderPhotosModel.revealAnchor` で、端に近い時は `scrollTo(edge:)` を使う。直した後、閉じる前後で一覧の位置が同じことを UI テストで確かめている。
 - XCUITest：Form（List）の画面外の行はまだ存在しない。設定の Form は `swipeUp()` では動かなかったので、左の余白を `press(forDuration:thenDragTo:)` でなぞって送ってから探す（`reveal`）。トグルは行の中央を押すとラベルに当たるので、右端（スイッチ）を押す（`flip`）。
+- XCUITest：写真アプリと写真の選択画面の写真は `isHittable` が false なので、`coordinate(withNormalizedOffset:)` で押す。写真アプリの 1 枚表示は動画の再生中にボタンが隠れるので、共有は一覧の「Select」から行う。時刻を読み上げるスライダー（「0:04」）に `adjust(toNormalizedSliderPosition:)` は効かないので、つまみを座標でドラッグする。
+- 共有シートの `excludedActivityTypes` に自分の共有拡張を入れても、iOS 26 では「Library」が出る（`ExportService`。選ぶと「未分類」に写しが増えるだけ）。その間は本体が前面のままなので、渡した物は次に前面へ来た時に取り込まれる。`testVideosComeIn` はこれを使い、共有拡張で動画を受け取れることを本体だけで確かめる。写真アプリの共有から渡して「未分類」に入ることは、2026-12-22 に別の検査で確かめた。X の共有が動画のファイルを渡すか、投稿のリンクだけかは確かめていない。
 - 並び順「カスタム」は `Photo.sortIndex`、「ランダム」は `Photo.shuffleIndex`（どちらも既定値 0、小さいほど前。shuffleIndex は 1.0.4 で追加）。古いデータが開けることは `MigrationTests` で確かめている。新しく入った写真・移動してきた写真はどちらでも先頭に置く（`LibraryStore.lowest(_:in:)`）。ランダムは選ぶたびに `setPhotoSort` が並べ直す。カスタムに切り替えた時は、それまでの並び順を `setPhotoSort` が sortIndex に写す（利用者の希望：直前の並びのまま手で直せる）。並び順のメニューは Picker ではなく Toggle にしている（チェック済みの「ランダム」をもう一度選んでも並べ直すため）。
 - 写真の長押しメニューと並び替え：SwiftUI の `.contextMenu` と `.onDrag` を同じセルに付けると、長押しのまま動かしてもメニューからドラッグに移らなかった（XCUITest）。`ScrollViewGridInteractions`（`UI/Components/GridInteractions.swift`。ホームのフォルダにも使う）でグリッドの UIScrollView に UIContextMenuInteraction・UIDragInteraction・UIDropInteraction を付けると、写真アプリと同じく移れた。メニューの操作はメニューが閉じてから行う（シートや確認ダイアログを出すため）。
 
@@ -44,7 +47,7 @@
 - `git tag v1.2.3 && git push origin v1.2.3`（または Actions の Release を手動実行）。release.yml が IPA を作り GitHub Release に置き、`source.json` の versions 先頭に追加して main に push する。
 - バンドル ID：本体 `io.github.wog3366.library`、拡張 `.share`、App Group `group.io.github.wog3366.library`（SideStore が実機でチーム ID を付けて書き換える。`AppGroup.swift` が実際の ID を探す）。
 - 権限を増やしたら `source.json` の `appPermissions`（entitlements と Info.plist の NS*UsageDescription）も必ず同じにする。食い違うと SideStore が導入を拒む。
-- 導入ページ：`docs/index.html` を GitHub Pages（main の `/docs`）で https://wog3366.github.io/Library/ に公開（外部の読み込みなし・noindex）。ソースの追加は `sidestore://source?url=<エンコードした source.json の URL>`（SideStore 0.6.3〜0.7.0 のコードで確認）。SideStore の手順が変わったら README と一緒に直す。
+- 導入ページ：`docs/index.html` と、Google とつなぐ準備の `docs/connect.html`（設定の「準備の手順」が開く）を GitHub Pages（main の `/docs`）で https://wog3366.github.io/Library/ に公開（外部の読み込みなし・noindex。見た目と動きは共通の `page.css`・`page.js`）。ソースの追加は `sidestore://source?url=<エンコードした source.json の URL>`（SideStore 0.6.3〜0.7.0 のコードで確認）。SideStore の手順が変わったら README と一緒に直す。
 - LocalDevVPN は 2026-12 に App Store から削除された（どの国でも入手できない）。導入ページと README は WireGuard ＋ SideStore の EMProxy で案内している：Settings › User Customizations の「Export WireGuard Config」と「EMProxy (WireGuard) Server」（0.6.4・0.7.0 のコードで確認）。Developer Options の「Start EMProxy」（Settings を 3 本指で上へ 3 回スワイプすると出る）は、うまくいかない時の対処にだけ書いている。
 - iloader の「Install SideStore (Stable)」は GitHub の latest リリース（2026-12 時点で 0.7.0-alpha）を入れる。
 - 2026-11 から、SideStore の既定の On-Device Anisette（既定でオン）ではサインインできない（Apple 側の変更。-45063 など）。導入ページと README は、公式のトラブル対処「Login Errors」と同じ手順を、サインインの前に案内している：On-Device Anisette をオフ → Anisette Servers で SideStore (New)・Enable Auto Rotation をオフ → Anisette Client Configuration で Fetch → Save as Overrides → Reset adi.pb（Keep header customizations）。Anisette Servers の行は On-Device Anisette がオフの時だけ Settings に出る（0.7.0-alpha のコードで確認）。
@@ -56,7 +59,7 @@
 - バックアップは無圧縮の ZIP（`Storage/ZipArchive.swift` の自前の ZipWriter／ZipReader。外部の依存なし）：`Originals/<fileName>`・`Edited/<editedFileName>`・最後に `manifest.json`（`BackupManifest`。format・version・フォルダ・写真・カスタムスライドショー）。4GB を超える所だけ ZIP64。ファイル App やパソコンでそのまま開ける形にしている（CI の rest で unzip・Python・ditto が単体テストの ZIP を確かめる）。設定（UserDefaults）は含めない。
 - 戻す時は今のライブラリにない ID の写真だけを足す（今のデータは変えない）。ファイルは新しい名前で取り出し、`LibraryStore.applyRestore` で記録する。記録に失敗したらファイルを消す。manifest の format が違えば「バックアップではない」、version が新しければ断る。
 - 画像の上限（1.0.4 の全体検査）：取り込み・共有・復元では 1億5000万画素を超える画像を断る（`ImageFile.maxPixelCount`。形式によっては小さなサムネイルでも全体を展開し、表紙になると起動のたびに落ちるため）。復元では写真の大きさを manifest ではなくファイルから読み、編集番号は `LibraryStore.maxRevision`（1000）までにする（削除の時に編集番号の数だけサムネイルを消すため）。
-- 写真が多い時の時間は `LibraryScaleTests`（1 フォルダ 4 万枚、ディスク上の DB）で測り、CI の rest の「Check the ZIP files written by the unit tests」の最後に出している。
+- 写真が多い時の時間は `LibraryScaleTests`（1 フォルダ 4 万枚、ディスク上の DB）で測り、CI の rest の「Check the ZIP files written by the unit tests」の最後に出している。CI の機械は速さが 2 倍近く違うことがあるので、版を比べる時は 1 つのジョブで新旧を交互に測る（1.1.0 は 1.0.7 の 1.2〜1.4 倍で、4 万枚を開くのは 1.6 秒 → 1.9 秒。`Photo` に項目を 5 つ足したためと見ている）。
 - 写真の読み込み（PHPicker）は `selection = .ordered` にすると、なぞって複数選ぶ操作が効かなくなる（Apple の資料）。既定のままにする。
 - 一覧から詳細を開く・閉じる動きは `HeroTransitionView`（UIViewPropertyAnimator。Core Animation が主スレッドの外で描く）。SwiftUI の withAnimation で frame を動かすと、開く時の重い処理（ページャーやバーの作成）でコマが落ちた。
 - 削除：一覧は「消えただけ」の時（`FolderPhotosModel.removedIndexes`）だけ withAnimation で更新し、セルの transition で縮んで消える。詳細のページャーは performBatchUpdates の deleteItems（`PagerLayout` が縮めて消す）。
@@ -97,3 +100,15 @@
 - 並び順「カスタム」の保存は、今ある `sortIndex` の値を並べ直して使い、場所が変わった写真だけを書く。
 - 4000 万画素を超える写真のデコードは 1 枚ずつ（`ImagePipeline.hugeQueue`）。小さいサムネイルは、Caches に大きいものがあればそこから作る。
 - SwiftUI の `DragGesture` は、システムに取り消されると `onEnded` が来ない。後始末が要る所（`StepSlider`、切り取りの角と辺）は `@GestureState` が戻った時に行う。
+
+## 1.1.0 で足した事（2026-12-22）
+- 種類（`MediaKind`：画像・アニメーション・動画）は拡張子ではなくファイルの中身で決める（`MediaFile.inspect`）。DB には `Photo.kindRaw` と `duration`。1.0.7 までに入れた GIF は、起動時に裏で調べて直す（`olderAnimations`）。Live Photos は写真として入る。
+- 読み込みと共有：渡す側が先に挙げた画像か動画を取る（`MediaFile.type(from:)`。動画にサムネイルの画像も付けるアプリでは動画、Live Photos は画像）。共有拡張は `SharedInbox.copy`（渡されている間に、隠れた名前で写す）→ `keep`（中身を確かめて本体へ渡す）。写しの日付は今にする（`copyItem` は元の日付を引き継ぎ、本体はそれを追加日にするので、古い動画が一覧の下の方に入る）。URL だけの共有には出さない（すべてのリンクの共有に Library が出てしまうため）。
+- 再生：GIF は `FrameAnimator`（1 コマずつ読む。長くてもメモリは増えない）、動画は `VideoPlayback`（AVPlayer。詳細とスライドショーで 1 つずつ）を、`MediaImageView` の中で動かす（拡大・移動が写真と同じになる）。閉じる動きやフェードの前に `freeze()` で今のコマを画像にする（AVPlayerLayer は一時停止中だけコマを渡すので、先に止める）。始めは消音で、ほかのアプリの音楽を止めない。音のトラックがない 1 分までの動画は詳細でも繰り返す（X の GIF は音のない動画なので、GIF と同じにする。`goesRound`）。詳細のページは、画面の向きが変わると別のセルに移ることがあるので、並べ直した後に `updatePlayback` でつなぎ直す（動画は続きから）。画面外に出たページの GIF は `didEndDisplaying` で止める。
+- 表示する種類（`Folder.showsImages`・`showsVideos`、写真一覧の並び順のメニュー）は、一覧・枚数・表紙・詳細・スライドショーのすべてに効く。
+- オンラインのフォルダ：`Folder.sourceRaw`（`OnlineSource`）と `Photo.isOnline`・`sourceKey`（"drive:<ID>"・"photos:<ID>"）・`isHidden`。更新は `LibraryStore.applyOnline`：消えた物を外し、非表示を戻し、Library に保存してある物は出さない（消せばまた出る）。移動すると `OnlineLibrary.save` がファイルを読んでから `keepOnline` で記録する。バックアップ・移動先・保存先・名前の変更・削除からは外している。
+- 利用者は更新のボタンを「右下（本来＋がある部分）」と書いたが、＋は左下にある（右下は「写真だけを表示」）。＋の場所に置いた。
+- Google フォトは API が一覧を許さない（2025-03 に廃止）。更新のたびに Google の画面（Picker）で選び、選んだ物に置き換わる。画像の住所は 60 分で切れ、選んだ物の一覧（session）を読み直して取り直す（`PhotosChoice`）。session にも期限があり、切れたら選び直す。
+- 認証：利用者が自分の Google Cloud で作ったクライアントID を設定に入れる（公開リポジトリには書かない）。OAuth の Personal mode（本人だけ・審査なし・7 日で切れない）を案内している。鍵は Keychain（この iPhone だけ、バックアップに入らない。署名のないシミュレーターでも使えるので、UI テストも本物の Keychain を使い、見本データの起動のたびに消す）。バンドル ID は Google 側に `io.github.wog3366.library` で登録する。
+- Google の画面は `WebPages`（本物は `WebSheet` の ASWebAuthenticationSession。Safari のログインを使える）。見本データで起動した時は `FakeGoogle`（通信の返事）と `FakePages`（画面の答え）に替わり、テストは本物の Google につながない。
+- 見本データに `-uiTestMedia` を足すと、GIF・動画のフォルダを作る（`SampleMedia` がその場で作る）。

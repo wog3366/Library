@@ -21,6 +21,14 @@ enum SettingsKeys {
     static let slideshowZoomLandscape = "slideshowZoomLandscape"
     /// The folder (its id) that images saved from other apps go into; empty or gone means "未分類".
     static let shareDestination = "shareDestination"
+    /// The OAuth client made for this app in the person's own Google Cloud project. Not a secret.
+    static let googleClientID = "googleClientID"
+    /// `OnlineSpan` raw value: how far back Google Drive is read.
+    static let onlineSpan = "onlineSpan"
+    /// `PhotosChoice`: which photos were chosen in Google Photos.
+    static let googlePhotosChoice = "googlePhotosChoice"
+    /// Set once the photos from before 1.1.0 have been searched for GIFs.
+    static let foundOlderAnimations = "foundOlderAnimations"
 }
 
 /// Light or dark appearance chosen in Settings. `.system` follows the iPhone.
@@ -45,6 +53,38 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
         case .light: return .light
         case .dark: return .dark
         }
+    }
+}
+
+/// How far back an online folder goes ("さかのぼる期間").
+enum OnlineSpan: Int, CaseIterable, Identifiable {
+    case week = 7
+    case month = 30
+    case threeMonths = 90
+    case halfYear = 180
+    case year = 365
+    case all = 0
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .week: return String(localized: "1週間")
+        case .month: return String(localized: "1か月")
+        case .threeMonths: return String(localized: "3か月")
+        case .halfYear: return String(localized: "6か月")
+        case .year: return String(localized: "1年")
+        case .all: return String(localized: "すべて")
+        }
+    }
+
+    /// The oldest time to read from; nil reads everything.
+    func start(from now: Date = .now) -> Date? {
+        self == .all ? nil : now.addingTimeInterval(-Double(rawValue) * 86_400)
+    }
+
+    static var chosen: OnlineSpan {
+        OnlineSpan(rawValue: UserDefaults.standard.integer(forKey: SettingsKeys.onlineSpan)) ?? .all
     }
 }
 

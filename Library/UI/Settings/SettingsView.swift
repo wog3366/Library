@@ -1,10 +1,11 @@
 import Photos
 import SwiftUI
 
-/// Settings, in this order: 表示, ライブラリ, カスタムスライドショー, スライドショー (a page of its own,
-/// so that its sliders are not touched by mistake while scrolling), バックアップ, 情報.
+/// Settings, in this order: 表示, ライブラリ, 連携, カスタムスライドショー, スライドショー (a page of its
+/// own, so that its sliders are not touched by mistake while scrolling), バックアップ, 情報.
 struct SettingsView: View {
     @Environment(LibraryStore.self) private var library
+    @Environment(OnlineLibrary.self) private var online
     @Environment(\.dismiss) private var dismiss
     @AppStorage(SettingsKeys.folderSort) private var folderSortRaw = FolderSort.createdNewest.rawValue
     @AppStorage(SettingsKeys.deleteAfterImport) private var deleteAfterImport = false
@@ -44,12 +45,21 @@ struct SettingsView: View {
                 // The folders are put in order on the home screen, by dragging them ("カスタム").
                 Section("ライブラリ") {
                     Picker("保存先フォルダ", selection: shareDestinationBinding) {
-                        ForEach(sortedFolders) { folder in
+                        ForEach(storedFolders) { folder in
                             Text(folder.name).tag(folder.isInbox ? "" : folder.id.uuidString)
                         }
                     }
                     .accessibilityIdentifier("settings.shareDestination")
                     Toggle("読み込み後に写真アプリから削除", isOn: deleteBinding)
+                }
+
+                Section("連携") {
+                    NavigationLink {
+                        GoogleSettingsView()
+                    } label: {
+                        LabeledContent("Google", value: online.scopes == nil ? "" : String(localized: "連携中"))
+                    }
+                    .accessibilityIdentifier("settings.google")
                 }
 
                 Section {
@@ -130,16 +140,26 @@ struct SettingsView: View {
                 Text(permissionMessage ?? "")
             }
         }
+        .alert(online.alert?.title ?? "",
+               isPresented: Binding(get: { online.alert != nil }, set: { if !$0 { online.alert = nil } }),
+               presenting: online.alert) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { alert in
+            Text(alert.message)
+        }
+        .onAppear { online.isSettingsOpen = true }
+        .onDisappear { online.isSettingsOpen = false }
     }
 
-    private var sortedFolders: [FolderSummary] {
-        (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders)
+    /// The folders photos can be put in: online folders only show what is in the account.
+    private var storedFolders: [FolderSummary] {
+        (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders.filter { $0.source == nil })
     }
 
     /// "未分類" unless another folder that still exists was chosen.
     private var shareDestinationBinding: Binding<String> {
         Binding(get: {
-            library.folders.contains { !$0.isInbox && $0.id.uuidString == shareDestinationRaw } ? shareDestinationRaw : ""
+            storedFolders.contains { !$0.isInbox && $0.id.uuidString == shareDestinationRaw } ? shareDestinationRaw : ""
         }, set: { shareDestinationRaw = $0 })
     }
 

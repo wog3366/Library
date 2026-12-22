@@ -19,6 +19,9 @@ struct BackupManifest: Codable, Sendable {
         var sortIndex: Double?
         /// The photo chosen as the thumbnail (1.0.6 and later).
         var coverPhotoID: UUID?
+        /// Which kinds it shows (1.1.0 and later).
+        var showsImages: Bool?
+        var showsVideos: Bool?
     }
 
     struct PhotoRecord: Codable, Sendable {
@@ -37,6 +40,8 @@ struct BackupManifest: Codable, Sendable {
         var sortIndex: Double
         /// Position in the "ランダム" order; missing in backups made before version 1.0.4.
         var shuffleIndex: Double?
+        /// What it is in the online folder it was saved from (1.1.0 and later).
+        var sourceKey: String?
     }
 
     struct PresetRecord: Codable, Sendable {
@@ -100,6 +105,9 @@ enum BackupService {
         /// otherwise the original) rather than taken from the manifest.
         var pixelWidth: Int
         var pixelHeight: Int
+        /// Read from the original, too. An edit is always a picture.
+        var kind = MediaKind.image
+        var duration: Double = 0
     }
 
     struct Restored: Sendable {
@@ -255,14 +263,15 @@ enum BackupService {
                     failed += 1
                     continue
                 }
-                guard let info = ImageFile.inspect(original), !info.isTooLarge else {
+                guard let info = MediaFile.inspectNow(original), !info.isTooLarge else {
                     try? FileManager.default.removeItem(at: original)
                     try checkWritable()
                     failed += 1
                     continue
                 }
                 var photo = RestoredPhoto(record: record, fileName: fileName, editedFileName: nil,
-                                          pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight)
+                                          pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight,
+                                          kind: info.kind, duration: info.duration)
                 // From here on the photo is kept, so its files are removed if a later one is cancelled.
                 restored.append(photo)
                 if let editedEntry = item.edited {
@@ -276,6 +285,8 @@ enum BackupService {
                             photo.editedFileName = editedName
                             photo.pixelWidth = editedInfo.pixelWidth
                             photo.pixelHeight = editedInfo.pixelHeight
+                            photo.kind = .image
+                            photo.duration = 0
                             restored[restored.count - 1] = photo
                         } else {
                             // Not an image Library can keep: the photo comes back without its edit.

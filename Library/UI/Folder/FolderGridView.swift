@@ -6,9 +6,12 @@ import SwiftUI
 /// order it is rearranged, with the others it only follows the finger and goes back, as in Photos.
 /// "写真だけを表示" hides the bars until another screen is opened; the folder's name then scrolls
 /// with the photos, and tapping it brings the bars back.
+/// Videos and GIFs do not move here; a mark says what they are. In an online folder photos are hidden
+/// instead of deleted, moving them to a folder of Library stores them, and "＋" is an update button.
 struct FolderGridView: View {
     let folderID: UUID
     @Environment(LibraryStore.self) private var library
+    @Environment(OnlineLibrary.self) private var online
     @Environment(AppModel.self) private var app
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -52,6 +55,8 @@ struct FolderGridView: View {
     private var columns: Int { min(max(storedColumns, 1), 10) }
     private var folder: FolderSummary? { library.folder(id: folderID) }
     private var isCustomOrder: Bool { folder?.photoSort == .custom }
+    /// The account an online folder is read from; nil for a folder of Library.
+    private var source: OnlineSource? { folder?.source }
 
     private var pixelSide: Int {
         let metrics = GridMetrics(columns: columns, spacing: FolderPhotosModel.spacing, width: viewportWidth)
@@ -193,7 +198,11 @@ struct FolderGridView: View {
     }
 
     private func move(_ ids: Set<UUID>, to target: UUID) {
-        library.movePhotos(ids, to: target)
+        if source == nil {
+            library.movePhotos(ids, to: target)
+        } else {
+            online.save(ids, to: target)
+        }
         movingIDs = []
         if selecting { endSelection() }
     }
@@ -261,6 +270,7 @@ struct FolderGridView: View {
         // As in Photos: only a selected photo is marked, and it darkens a little.
         return PhotoThumbnailView(ref: ref, pixelSide: pixelSide)
             .aspectRatio(1, contentMode: .fit)
+            .overlay(alignment: .bottomLeading) { kindMark(for: ref) }
             .overlay {
                 if selecting && isSelected { Color.black.opacity(0.25) }
             }
@@ -280,13 +290,30 @@ struct FolderGridView: View {
             .onTapGesture { tap(ref) }
     }
 
+    /// The length of a video (a play symbol when it is not known), or "GIF", while the thumbnails are
+    /// large enough for it.
+    @ViewBuilder
+    private func kindMark(for ref: PhotoRef) -> some View {
+        let side = CGFloat(pixelSide) / displayScale
+        if ref.kind != .image, side >= 52 {
+            let mark = ref.kind == .animation ? Text(verbatim: "GIF")
+                : (ref.duration > 0 ? Text(verbatim: MediaClock.text(ref.duration)) : Text(Image(systemName: "play.fill")))
+            mark
+                .font(.system(size: min(13, max(10, side * 0.13)), weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.7), radius: 2)
+                .padding(5)
+        }
+    }
+
     /// Delete confirmation and accessibility of one cell (the menu and dragging live on the scroll view).
     private func cellActions(_ content: some View, for ref: PhotoRef) -> some View {
         let isSelected = selection.contains(ref.id)
         return content
-            .confirmationDialog("この写真を削除しますか？", isPresented: menuDeleteBinding(for: ref.id),
+            .confirmationDialog(ref.kind.deleteQuestion, isPresented: menuDeleteBinding(for: ref.id),
                                 titleVisibility: .visible) {
-                Button("写真を削除", role: .destructive) { library.deletePhotos([ref.id]) }
+                Button(ref.kind.deleteButton, role: .destructive) { library.deletePhotos([ref.id]) }
                 Button("キャンセル", role: .cancel) {}
             } message: {
                 Text("Library から完全に削除されます。この操作は取り消せません。")
@@ -306,7 +333,11 @@ struct FolderGridView: View {
                     Button("共有") { share(ref.id) }
                     Button("フォルダへ移動") { startMove(ref.id) }
                     Button("サムネイルに設定") { library.setCover(ref.id, for: folderID) }
-                    Button("削除") { menuDeleteID = ref.id }
+                    if source == nil {
+                        Button("削除") { menuDeleteID = ref.id }
+                    } else {
+                        Button("非表示") { library.deletePhotos([ref.id]) }
+                    }
                 }
                 if isCustomOrder && !selecting {
                     Button("前に移動") { shiftPhoto(ref.id, by: -1) }
@@ -345,19 +376,22 @@ struct FolderGridView: View {
 
     /// The long-press menu of one photo.
     private func photoMenu(_ id: UUID) -> [GridMenuItem] {
-        [
+        let remove = source == nil
+            ? GridMenuItem(title: String(localized: "削除"), systemImage: "trash", isDestructive: true) { menuDeleteID = id }
+            : GridMenuItem(title: String(localized: "非表示"), systemImage: "eye.slash") { library.deletePhotos([id]) }
+        return [
             GridMenuItem(title: String(localized: "共有"), systemImage: "square.and.arrow.up") { share(id) },
             GridMenuItem(title: String(localized: "フォルダへ移動"), systemImage: "folder") { startMove(id) },
             GridMenuItem(title: String(localized: "サムネイルに設定"), systemImage: "pin") {
                 library.setCover(id, for: folderID)
             },
-            GridMenuItem(title: String(localized: "削除"), systemImage: "trash", isDestructive: true) { menuDeleteID = id },
+            remove,
         ]
     }
 
     private func share(_ id: UUID) {
         guard let ref = model.photo(id: id) else { return }
-        ExportService.share([ref])
+        ExportService.share([ref], library: library)
     }
 
     private func startMove(_ id: UUID) {
@@ -504,6 +538,29 @@ struct FolderGridView: View {
                                          set: { _ in library.setPhotoSort(sort, for: folderID) }))
     }
 
+    /// Whether the folder shows pictures, or videos and GIFs.
+    private func kindToggle(_ title: LocalizedStringKey, systemImage: String, isOn: WritableKeyPath<ShownKinds, Bool>) -> some View {
+        Toggle(isOn: Binding(
+            get: { shownKinds[keyPath: isOn] },
+            set: { on in
+                var kinds = shownKinds
+                kinds[keyPath: isOn] = on
+                library.setShownKinds(images: kinds.images, videos: kinds.videos, for: folderID)
+            }
+        )) {
+            Label(title, systemImage: systemImage)
+        }
+    }
+
+    private struct ShownKinds {
+        var images: Bool
+        var videos: Bool
+    }
+
+    private var shownKinds: ShownKinds {
+        ShownKinds(images: folder?.showsImages ?? true, videos: folder?.showsVideos ?? true)
+    }
+
     @ToolbarContentBuilder
     private var toolbarContent: some ToolbarContent {
         if selecting {
@@ -517,7 +574,7 @@ struct FolderGridView: View {
             }
             ToolbarItem(placement: .bottomBar) {
                 Button {
-                    ExportService.share(selectedRefs)
+                    ExportService.share(selectedRefs, library: library)
                 } label: {
                     Label("書き出す", systemImage: "square.and.arrow.up")
                 }
@@ -548,26 +605,43 @@ struct FolderGridView: View {
                     Label("フォルダへ移動", systemImage: "folder")
                 }
                 .disabled(selection.isEmpty)
-                Button(role: .destructive) {
-                    confirmingDelete = true
-                } label: {
-                    Label("削除", systemImage: "trash")
-                }
-                .disabled(selection.isEmpty)
-                .accessibilityIdentifier("grid.delete")
-                // Attached to the button so the dialog points at it.
-                .confirmationDialog(deleteTitle, isPresented: $confirmingDelete, titleVisibility: .visible) {
-                    Button("\(selection.count)枚を削除", role: .destructive) { deleteSelection() }
-                    Button("キャンセル", role: .cancel) {}
-                } message: {
-                    Text("Library から完全に削除されます。この操作は取り消せません。")
+                if source == nil {
+                    Button(role: .destructive) {
+                        confirmingDelete = true
+                    } label: {
+                        Label("削除", systemImage: "trash")
+                    }
+                    .disabled(selection.isEmpty)
+                    .accessibilityIdentifier("grid.delete")
+                    // Attached to the button so the dialog points at it.
+                    .confirmationDialog(deleteTitle, isPresented: $confirmingDelete, titleVisibility: .visible) {
+                        Button("\(selection.count)枚を削除", role: .destructive) { deleteSelection() }
+                        Button("キャンセル", role: .cancel) {}
+                    } message: {
+                        Text("Library から完全に削除されます。この操作は取り消せません。")
+                    }
+                } else {
+                    // Undone by updating the folder, so it asks nothing.
+                    Button {
+                        deleteSelection()
+                    } label: {
+                        Label("非表示", systemImage: "eye.slash")
+                    }
+                    .disabled(selection.isEmpty)
+                    .accessibilityIdentifier("grid.hide")
                 }
             }
         } else {
             // Two separate glass buttons, as in Photos.
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    ForEach(PhotoSort.allCases) { sortToggle($0) }
+                    Section("並び順") {
+                        ForEach(PhotoSort.allCases) { sortToggle($0) }
+                    }
+                    Section("表示する種類") {
+                        kindToggle("画像", systemImage: "photo", isOn: \.images)
+                        kindToggle("動画・GIF", systemImage: "video", isOn: \.videos)
+                    }
                 } label: {
                     Label("並び順", systemImage: "line.3.horizontal.decrease")
                 }
@@ -583,12 +657,16 @@ struct FolderGridView: View {
                 .accessibilityIdentifier("grid.select")
             }
             ToolbarItem(placement: .bottomBar) {
-                Button {
-                    showingImporter = true
-                } label: {
-                    Label("写真を読み込む", systemImage: "plus")
+                if let source {
+                    updateButton(source)
+                } else {
+                    Button {
+                        showingImporter = true
+                    } label: {
+                        Label("写真・動画を読み込む", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("grid.import")
                 }
-                .accessibilityIdentifier("grid.import")
             }
             // The slideshow buttons in the middle, where the viewer has them.
             ToolbarSpacer(.flexible, placement: .bottomBar)
@@ -631,16 +709,52 @@ struct FolderGridView: View {
         app.startSlideshow(photos: model.photos, startID: nil, shuffle: shuffle, origin: .grid(model))
     }
 
+    /// "更新" of an online folder; it turns while the folder is updated.
+    private func updateButton(_ source: OnlineSource) -> some View {
+        Button {
+            online.update(source)
+        } label: {
+            Label("更新", systemImage: "arrow.clockwise")
+                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: online.isUpdating(source))
+        }
+        .disabled(online.isUpdating(source))
+        .accessibilityIdentifier("grid.update")
+    }
+
+    @ViewBuilder
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label("写真がありません", systemImage: "photo.on.rectangle.angled")
-        } actions: {
-            Button {
-                showingImporter = true
-            } label: {
-                Label("写真を読み込む", systemImage: "plus")
+        if let source, online.isUpdating(source) {
+            ProgressView()
+                .controlSize(.large)
+        } else if let folder, folder.totalCount > 0, !(folder.showsImages && folder.showsVideos) {
+            // There are some, of the kind the folder does not show.
+            ContentUnavailableView {
+                Label("表示する種類の写真がありません", systemImage: "line.3.horizontal.decrease")
+            } actions: {
+                Button("すべて表示") { library.setShownKinds(images: true, videos: true, for: folderID) }
+                    .buttonStyle(.glassProminent)
+                    .accessibilityIdentifier("grid.showAll")
             }
-            .buttonStyle(.glassProminent)
+        } else {
+            ContentUnavailableView {
+                Label("写真がありません", systemImage: source == nil ? "photo.on.rectangle.angled" : "cloud")
+            } actions: {
+                if let source {
+                    Button {
+                        online.update(source)
+                    } label: {
+                        Label("更新", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.glassProminent)
+                } else {
+                    Button {
+                        showingImporter = true
+                    } label: {
+                        Label("写真・動画を読み込む", systemImage: "plus")
+                    }
+                    .buttonStyle(.glassProminent)
+                }
+            }
         }
     }
 }
@@ -659,7 +773,7 @@ struct MoveToFolderSheet: View {
     private var destinations: [FolderSummary] {
         (FolderSort(rawValue: folderSortRaw) ?? .createdNewest)
             .sorted(library.folders)
-            .filter { $0.id != currentFolderID }
+            .filter { $0.id != currentFolderID && $0.source == nil }
     }
 
     var body: some View {
@@ -724,7 +838,7 @@ struct FolderRow: View {
                     Rectangle()
                         .fill(Color(.secondarySystemFill))
                         .overlay {
-                            Image(systemName: folder.isInbox ? "tray" : "photo.on.rectangle.angled")
+                            Image(systemName: folder.emptySymbol)
                                 .foregroundStyle(.secondary)
                         }
                 }

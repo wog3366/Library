@@ -22,6 +22,8 @@ enum DebugSeeder {
         let fileManager = FileManager.default
         try? fileManager.removeItem(at: LibraryPaths.root)
         try? fileManager.removeItem(at: LibraryPaths.thumbnails)
+        try? fileManager.removeItem(at: LibraryPaths.online)
+        try? GoogleAccount.keychain.write(nil)
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)
         }
@@ -44,6 +46,7 @@ enum DebugSeeder {
     @MainActor
     static func seedIfRequested(_ store: LibraryStore) {
         guard isRequested else { return }
+        seedMedia(store)
         // Created oldest first, so "新しい追加順" lists 旅行 right after 未分類.
         let themes = [
             Theme(name: "メモ", count: 0, style: .abstract),
@@ -82,6 +85,52 @@ enum DebugSeeder {
         store.createPreset(name: "ぜんぶ", folderIDs: all, shuffle: false)
     }
 
+    /// `-uiTestMedia` adds a folder of GIFs, videos and pictures, the last one on the home screen. It fills
+    /// a moment after the launch.
+    @MainActor
+    private static func seedMedia(_ store: LibraryStore) {
+        guard ProcessInfo.processInfo.arguments.contains("-uiTestMedia"),
+              let folderID = store.createFolder(named: "動画とGIF") else { return }
+        Task {
+            let making = Task.detached(priority: .userInitiated) { () -> [PhotoFiles.Stored] in
+                var files: [URL] = []
+                for number in [1, 2] {
+                    let file = URL.temporaryDirectory.appendingPathComponent("seed-\(UUID().uuidString).jpg")
+                    try? picture(number: number, size: sizes[number]).map { try SampleMedia.jpeg($0).write(to: file) }
+                    files.append(file)
+                }
+                for hue in [0.55, 0.9] {
+                    let file = URL.temporaryDirectory.appendingPathComponent("seed-\(UUID().uuidString).gif")
+                    try? SampleMedia.gif(size: CGSize(width: 480, height: 480), hue: hue).write(to: file)
+                    files.append(file)
+                }
+                let (wide, tall) = (CGSize(width: 640, height: 360), CGSize(width: 360, height: 640))
+                files += [
+                    try? SampleMedia.video(size: tall, seconds: 5, hue: 0.6),
+                    try? SampleMedia.video(size: wide, seconds: 5, hue: 0.6, sound: false),
+                    // Held upright, as an iPhone records it: wide frames, turned to be shown.
+                    try? SampleMedia.video(size: wide, seconds: 5, hue: 0.35,
+                                           transform: CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: 360, ty: 0))
+                ].compactMap { $0 }
+                var items: [PhotoFiles.Stored] = []
+                for file in files {
+                    guard let item = try? await PhotoFiles.adoptMedia(file, move: true) else { continue }
+                    items.append(item)
+                }
+                return items
+            }
+            store.addPhotos(await making.value, to: folderID)
+        }
+    }
+
+    /// Picture `number` in one of the styles, the same every time.
+    static func picture(number: Int, size: CGSize) -> CGImage? {
+        let styles: [Style] = [.landscape, .sky, .cat, .building, .abstract]
+        var generator = SeededGenerator(seed: UInt64(20_261_222 + number * 7919))
+        for _ in 0..<number % 7 { _ = generator.nextBool() }
+        return draw(styles[number % styles.count], size: size, index: number, generator: &generator)
+    }
+
     private static let sizes = [
         CGSize(width: 1200, height: 900),
         CGSize(width: 900, height: 1200),
@@ -92,8 +141,7 @@ enum DebugSeeder {
 
     // MARK: - Drawing
 
-    private static func makeImage(style: Style, size: CGSize, index: Int, taken: Date,
-                                  generator: inout SeededGenerator) -> URL? {
+    private static func draw(_ style: Style, size: CGSize, index: Int, generator: inout SeededGenerator) -> CGImage? {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
@@ -109,8 +157,12 @@ enum DebugSeeder {
             }
         }
         generator = random
-        guard let cgImage = image.cgImage else { return nil }
+        return image.cgImage
+    }
 
+    private static func makeImage(style: Style, size: CGSize, index: Int, taken: Date,
+                                  generator: inout SeededGenerator) -> URL? {
+        guard let cgImage = draw(style, size: size, index: index, generator: &generator) else { return nil }
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(secondsFromGMT: 9 * 3600)

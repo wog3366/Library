@@ -136,6 +136,8 @@ struct PhotoThumbnailView: View {
     let ref: PhotoRef
     let pixelSide: Int
     @State private var image: UIImage?
+    /// The picture of an online photo could not be read.
+    @State private var isMissing = false
 
     init(ref: PhotoRef, pixelSide: Int) {
         self.ref = ref
@@ -152,16 +154,27 @@ struct PhotoThumbnailView: View {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
+                } else if isMissing {
+                    Image(systemName: "icloud.slash")
+                        .foregroundStyle(.secondary)
                 }
             }
             .clipped()
-            .task(id: "\(ref.cacheKey)-\(ImagePipeline.bucket(forPixelSide: pixelSide))") {
+            .task(id: loadID) {
                 if let cached = ImagePipeline.shared.cachedThumbnail(for: ref, pixelSide: pixelSide) {
                     image = cached
                     return
                 }
                 let loaded = await ImagePipeline.shared.thumbnail(for: ref, pixelSide: pixelSide)
-                if let loaded, !Task.isCancelled { image = loaded }
+                guard !Task.isCancelled else { return }
+                if let loaded { image = loaded }
+                isMissing = loaded == nil && ref.online != nil
             }
+    }
+
+    /// Once an online folder is updated, what could not be read is tried again.
+    private var loadID: String {
+        let updatedAt = ref.online?.updatedAt?.timeIntervalSinceReferenceDate ?? 0
+        return "\(ref.cacheKey)-\(ImagePipeline.bucket(forPixelSide: pixelSide))-\(updatedAt)"
     }
 }

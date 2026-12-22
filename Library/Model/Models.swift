@@ -15,6 +15,11 @@ final class Folder {
     /// The photo chosen as the folder's thumbnail ("サムネイルに設定"); nil shows the first photo.
     /// Added in 1.0.6. Cleared when that photo leaves the folder.
     var coverPhotoID: UUID?
+    /// Which kinds the folder shows ("画像" and "動画・GIF" in its order menu). Added in 1.1.0.
+    var showsImages: Bool = true
+    var showsVideos: Bool = true
+    /// The `OnlineSource` this folder shows, empty for the folders that store photos. Added in 1.1.0.
+    var sourceRaw: String = ""
 
     init(id: UUID = UUID(), name: String, createdAt: Date = .now, isSystemInbox: Bool = false) {
         self.id = id
@@ -26,8 +31,12 @@ final class Folder {
     }
 }
 
-/// A photo stored in the app's own container. The original file is never modified;
+/// A photo, GIF or video stored in the app's own container. The original file is never modified;
 /// an edit is rendered to a separate file and can be reverted.
+///
+/// The photos of an online folder are records too (`isOnline`), but without a file in Originals: they are
+/// read from the account when they are shown. Moved into another folder, the file is saved and they are
+/// like any other photo.
 @Model
 final class Photo {
     #Index<Photo>([\.folderID, \.addedAt], [\.folderID, \.takenAt], [\.folderID, \.sortIndex], [\.folderID, \.shuffleIndex])
@@ -54,6 +63,19 @@ final class Photo {
     /// folder's photos new positions each time ランダム is chosen, and lowers it below the folder's
     /// current minimum whenever a photo is added or moved in, so those come first.
     var shuffleIndex: Double = 0
+    /// `MediaKind`. Added in 1.1.0: 0 (a picture) for older photos until `LibraryStore` has looked for
+    /// the GIFs among them.
+    var kindRaw: Int = 0
+    /// Length of a video in seconds; 0 for the rest.
+    var duration: Double = 0
+    /// What it is in the Google account it was read from, kept when it is saved into a folder so that
+    /// updating the online folder does not bring it back. Empty for photos that came another way.
+    var sourceKey: String = ""
+    /// Read from the account `sourceKey` is in, not stored here; `fileName` is then the name the file has
+    /// in Caches once it has been read.
+    var isOnline: Bool = false
+    /// Online folders only: not shown until the folder is updated ("非表示").
+    var isHidden: Bool = false
 
     init(id: UUID = UUID(), folderID: UUID, fileName: String, addedAt: Date, takenAt: Date,
          pixelWidth: Int, pixelHeight: Int, fileSize: Int) {

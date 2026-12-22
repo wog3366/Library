@@ -18,10 +18,11 @@ concurrency:
 
 env:
   DEVICE_NAME: "iPhone 17 Pro"
-  # The UI tests are split in three jobs that run at the same time; the long ones are listed here
-  # and every other test (with the unit tests) runs in "rest".
-  TOURS: "testDarkAppearanceTour testLightAppearanceTour"
-  FLOWS: "testSettingsOptions testCustomOrder testPhotoMenuAndDragSelection testBackupFromSettings"
+  # The UI tests are split in four jobs that run at the same time, each about as long as the others; the
+  # long ones are listed here and every other test (with the unit tests) runs in "rest".
+  TOURS: "testDarkAppearanceTour testLightAppearanceTour testFolderThumbnail"
+  FLOWS: "testSettingsOptions testCustomOrder testPhotoMenuAndDragSelection testBackupFromSettings testGridHidesBars"
+  MEDIA: "testVideosAndGIFs testVideosComeIn testGoogleDriveFolder testGooglePhotosFolder"
 
 jobs:
   test:
@@ -31,7 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [tours, flows, rest]
+        shard: [tours, flows, media, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -80,7 +81,8 @@ jobs:
           case "${{ matrix.shard }}" in
             tours) for t in $TOURS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
             flows) for t in $FLOWS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
-            rest) for t in $TOURS $FLOWS; do SELECT+=("-skip-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
+            media) for t in $MEDIA; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
+            rest) for t in $TOURS $FLOWS $MEDIA; do SELECT+=("-skip-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
           esac
           xcodebuild test-without-building \
             -project Library.xcodeproj -scheme Library \

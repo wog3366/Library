@@ -57,11 +57,9 @@ struct SlideshowOverlay: View {
         .task { await runClock() }
         // Paused, the screen may lock by itself.
         .onChange(of: session.isPaused, initial: true) { _, paused in
-            UIApplication.shared.isIdleTimerDisabled = !paused
+            if paused { AutoLock.enable(for: session) } else { AutoLock.disable(for: session) }
         }
-        .onDisappear {
-            UIApplication.shared.isIdleTimerDisabled = false
-        }
+        .onDisappear { AutoLock.enable(for: session) }
         .onChange(of: session.intervalIndex) {
             session.elapsed = 0
             session.scheduleChromeHide()
@@ -98,18 +96,23 @@ struct SlideshowOverlay: View {
                                     symbolLift: GlassIconButton.shareSymbolLift) { share() }
                         .accessibilityIdentifier("slideshow.share")
                     Spacer()
-                    GlassIconButton(title: "削除", systemImage: "trash") {
-                        session.setHeld(true)
-                        confirmingDelete = true
-                    }
-                    .accessibilityIdentifier("slideshow.delete")
-                    // Attached to the button so the dialog points at it.
-                    .confirmationDialog("この写真を削除しますか？", isPresented: $confirmingDelete,
-                                        titleVisibility: .visible) {
-                        Button("写真を削除", role: .destructive) { deleteCurrent() }
-                        Button("キャンセル", role: .cancel) {}
-                    } message: {
-                        Text("Library から完全に削除されます。この操作は取り消せません。")
+                    if session.current.online != nil {
+                        GlassIconButton(title: "非表示", systemImage: "eye.slash") { deleteCurrent() }
+                            .accessibilityIdentifier("slideshow.hide")
+                    } else {
+                        GlassIconButton(title: "削除", systemImage: "trash") {
+                            session.setHeld(true)
+                            confirmingDelete = true
+                        }
+                        .accessibilityIdentifier("slideshow.delete")
+                        // Attached to the button so the dialog points at it.
+                        .confirmationDialog(session.current.kind.deleteQuestion, isPresented: $confirmingDelete,
+                                            titleVisibility: .visible) {
+                            Button(session.current.kind.deleteButton, role: .destructive) { deleteCurrent() }
+                            Button("キャンセル", role: .cancel) {}
+                        } message: {
+                            Text("Library から完全に削除されます。この操作は取り消せません。")
+                        }
                     }
                 }
                 GlassButtonGroup {
@@ -181,10 +184,11 @@ struct SlideshowOverlay: View {
     /// The photo stays while the share sheet is open; the slideshow is not paused.
     private func share() {
         session.setHeld(true)
-        ExportService.share([session.current]) { session.setHeld(false) }
+        ExportService.share([session.current], library: library) { session.setHeld(false) }
     }
 
-    /// Deletes the photo shown and goes on with the next one; the last photo ends the slideshow.
+    /// Deletes the photo shown (hides it, from an online folder) and goes on with the next one; the
+    /// last photo ends the slideshow.
     private func deleteCurrent() {
         let deleting = session.current
         let wasLast = !session.removeCurrent()

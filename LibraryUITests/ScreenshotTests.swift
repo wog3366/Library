@@ -50,11 +50,20 @@ final class ScreenshotTests: XCTestCase {
 
     @MainActor
     @discardableResult
-    private func waitFor(_ identifier: String, timeout: TimeInterval = 10,
+    private func waitFor(_ identifier: String, timeout: TimeInterval = 20,
                          file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let target = element(identifier)
         XCTAssertTrue(target.waitForExistence(timeout: timeout), "\(identifier) did not appear", file: file, line: line)
         return target
+    }
+
+    /// Chooses an item of the menu that is open. The simulator sometimes loses the tap (CI, 2026-12-22:
+    /// the menu was still open 3 seconds later), so it is then tapped once more.
+    @MainActor
+    private func tapInMenu(_ label: String) {
+        let item = app.buttons[label].firstMatch
+        item.tap()
+        if !item.waitForNonExistence(timeout: 3), item.isHittable { item.tap() }
     }
 
     /// Swipes the slideshow down and checks that it ended; on failure, says what the swipe did.
@@ -64,6 +73,28 @@ final class ScreenshotTests: XCTestCase {
         guard !element("slideshow.view").waitForNonExistence(timeout: 3) else { return }
         let info = element("debug.gesture")
         XCTFail("swiping down ends the slideshow: \(info.exists ? info.label : "no gesture info")", file: file, line: line)
+    }
+
+    /// Presses the slideshow's play button until it is the button `label` names. The buttons hide 2 seconds
+    /// after a tap, and a slow runner took that long to press one (CI, 2026-12-22).
+    @MainActor
+    private func pressPlay(in slideshow: XCUIElement, until label: String, file: StaticString = #filePath, line: UInt = #line) {
+        let play = element("slideshow.play")
+        for _ in 0..<6 {
+            guard let button = try? play.snapshot() else {
+                slideshow.tap()
+                continue
+            }
+            if button.label == label { return }
+            app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: button.frame.midX, dy: button.frame.midY)).tap()
+            // Its name changes at once.
+            for _ in 0..<4 {
+                if (try? play.snapshot())?.label == label { return }
+                Thread.sleep(forTimeInterval: 0.2)
+            }
+        }
+        XCTFail("the play button did not become \(label)", file: file, line: line)
     }
 
     @MainActor
@@ -162,13 +193,11 @@ final class ScreenshotTests: XCTestCase {
         waitForChange(of: slideshow, from: slideshow.label, timeout: 6)
 
         // The button of the order playing pauses the slideshow, and pressed again plays it on.
-        slideshow.tap()
-        waitFor("slideshow.play").tap()
+        pressPlay(in: slideshow, until: "スライドショー")
         let paused = slideshow.label
         Thread.sleep(forTimeInterval: 3)
         XCTAssertEqual(slideshow.label, paused, "the paused 1-second slideshow stays on its photo")
-        if !element("slideshow.play").exists { slideshow.tap() }
-        waitFor("slideshow.play").tap()
+        pressPlay(in: slideshow, until: "一時停止")
         waitForChange(of: slideshow, from: paused, timeout: 4)
 
         swipeDownToEnd(slideshow)
@@ -375,7 +404,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.buttons["共有"].waitForExistence(timeout: 3), "a long press shows the photo menu")
         XCTAssertTrue(app.buttons["フォルダへ移動"].exists)
         snap("light-18-photo-menu", settle: 0.5)
-        app.buttons["削除"].firstMatch.tap()
+        tapInMenu("削除")
         XCTAssertTrue(app.buttons["写真を削除"].waitForExistence(timeout: 3), "deleting asks first")
         snap("light-19-photo-delete", settle: 0.5)
         dismissDialog()
@@ -744,18 +773,23 @@ final class ScreenshotTests: XCTestCase {
         let before = (0..<4).map { waitFor("photo.\($0)").value as? String }
         // Moving soon after the press (before the menu), then from the open menu.
         for hold in [0.5, 2.0] {
-            waitFor("photo.0").press(forDuration: hold, thenDragTo: waitFor("photo.2"),
-                                     withVelocity: .slow, thenHoldForDuration: 1.0)
-            Thread.sleep(forTimeInterval: 1.5)
-            attachGridEvents("events-drag-without-custom-order-\(hold)")
-            let events = lastPressEvents()
-            XCTAssertTrue(events.contains("sys") || events.contains("quick"),
-                          "holding \(hold) s and moving lifts the photo (events: \(events.joined(separator: " ")))")
-            let after = (0..<4).map { waitFor("photo.\($0)").value as? String }
-            XCTAssertEqual(after, before, "the photo goes back and the order stays")
-            if app.buttons["共有"].exists {
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+            var events: [String] = []
+            var isLifted: Bool { events.contains("sys") || events.contains("quick") }
+            // The simulator sometimes does not start a drag, however long the finger moves: once more then.
+            for _ in 0..<2 where !isLifted {
+                waitFor("photo.0").press(forDuration: hold, thenDragTo: waitFor("photo.2"),
+                                         withVelocity: .slow, thenHoldForDuration: 1.0)
+                Thread.sleep(forTimeInterval: 1.5)
+                attachGridEvents("events-drag-without-custom-order-\(hold)")
+                events = lastPressEvents()
+                let after = (0..<4).map { waitFor("photo.\($0)").value as? String }
+                XCTAssertEqual(after, before, "the photo goes back and the order stays")
+                if app.buttons["共有"].exists {
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+                    Thread.sleep(forTimeInterval: 1)
+                }
             }
+            XCTAssertTrue(isLifted, "holding \(hold) s and moving lifts the photo (events: \(events.joined(separator: " ")))")
         }
     }
 
@@ -856,5 +890,288 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(asked, "leaving asks before discarding the changes")
         discard.tap()
         waitFor("viewer.close")
+    }
+
+    // MARK: - GIFs, videos and Google (1.1.0)
+
+    /// Opens a folder of the home screen, scrolling to it when it is below the screen.
+    @MainActor
+    private func openFolder(_ name: String) {
+        waitFor("home.settings", timeout: 20)
+        let folder = element("folder.\(name)")
+        for _ in 0..<3 where !(folder.waitForExistence(timeout: 2) && folder.isHittable) {
+            element("home.scroll").swipeUp()
+        }
+        waitFor("folder.\(name)").tap()
+    }
+
+    /// GIFs and videos are marked in the grid, where they stand still; in the viewer they move. The menu
+    /// of the order also chooses the kinds that are shown.
+    @MainActor
+    func testVideosAndGIFs() {
+        launch(dark: false, arguments: ["-uiTestMedia"])
+        openFolder("動画とGIF")
+        // The last one brought in comes first: three videos, two GIFs, two pictures.
+        waitFor("photo.6", timeout: 60)
+        snap("light-53-media-grid", settle: 2)
+
+        waitFor("photo.4").tap()
+        waitFor("viewer.close")
+        Thread.sleep(forTimeInterval: 1)
+        let frame = XCUIScreen.main.screenshot().pngRepresentation
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertNotEqual(XCUIScreen.main.screenshot().pngRepresentation, frame, "a GIF moves")
+        XCTAssertFalse(element("video.play").exists)
+        snap("light-54-gif", settle: 0)
+
+        app.swipeRight()
+        app.swipeRight()
+        let time = waitFor("video.time")
+        let play = waitFor("video.play")
+        waitForChange(of: time, from: "0:00", timeout: 15)
+        XCTAssertEqual(play.label, "一時停止", "a video starts by itself")
+        snap("light-55-video", settle: 0)
+        play.tap()
+        XCTAssertEqual(play.label, "再生")
+        let stopped = time.label
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertEqual(time.label, stopped, "it stands still")
+        play.tap()
+        waitForEnd(of: play)
+        XCTAssertEqual(time.label, "0:05")
+        // At the end the thumb is all the way to the right; it is dragged back from there. (`adjust` does
+        // not know where the thumb is: the value of this slider is a time.)
+        let position = waitFor("video.position")
+        position.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: position.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)))
+        XCTAssertTrue(["0:01", "0:02"].contains(time.label), "dragged to \(time.label)")
+        XCTAssertEqual(play.label, "再生", "it still stands")
+        snap("light-56-video-paused", settle: 0.5)
+        let sound = waitFor("video.sound")
+        XCTAssertEqual(sound.label, "音を出す", "videos are silent at first")
+        sound.tap()
+        XCTAssertEqual(sound.label, "消音")
+        sound.tap()
+        play.tap()
+        waitForEnd(of: play)
+
+        // The next ones: lying and without sound (it goes round), and held upright while it was recorded.
+        app.swipeRight()
+        snap("light-57-video-wide", settle: 1)
+        XCTAssertFalse(waitFor("video.sound").isEnabled, "there is nothing to hear")
+        app.swipeRight()
+        XCTAssertEqual(waitFor("video.play").label, "一時停止")
+        snap("light-58-video-turned", settle: 1)
+        waitFor("viewer.play").tap()
+        waitFor("slideshow.view")
+        snap("light-59-slideshow-video", settle: 1.5)
+        swipeDownToEnd(element("slideshow.view"))
+        waitFor("viewer.close").tap()
+        XCTAssertTrue(element("viewer.close").waitForNonExistence(timeout: 4))
+        snap("light-60-media-grid-after-viewer", settle: 0.5)
+
+        // Only the videos and GIFs, then nothing, then all again.
+        waitFor("grid.sort").tap()
+        XCTAssertTrue(app.buttons["動画・GIF"].firstMatch.waitForExistence(timeout: 3))
+        snap("light-61-kinds-menu", settle: 0.5)
+        app.buttons["画像"].firstMatch.tap()
+        XCTAssertTrue(element("photo.5").waitForNonExistence(timeout: 5), "the pictures are left out")
+        waitFor("photo.4")
+        waitFor("grid.sort").tap()
+        app.buttons["動画・GIF"].firstMatch.tap()
+        let showAll = waitFor("grid.showAll")
+        snap("light-62-no-kinds", settle: 0.5)
+        showAll.tap()
+        waitFor("photo.6")
+    }
+
+    /// The play button of a video that plays to its end offers to play it again.
+    @MainActor
+    private func waitForEnd(of play: XCUIElement, line: UInt = #line) {
+        let ended = expectation(for: NSPredicate(format: "label == '再生'"), evaluatedWith: play)
+        XCTAssertEqual(XCTWaiter().wait(for: [ended], timeout: 15), .completed, "it stops at its end", line: line)
+    }
+
+    /// Videos come in from the share sheet and from the photo picker. The share sheet of a video in Library
+    /// leads to both: it offers Library's own share extension, and saving to the Photos app.
+    @MainActor
+    func testVideosComeIn() {
+        launch(dark: false, arguments: ["-uiTestMedia"])
+        openFolder("動画とGIF")
+        waitFor("photo.6", timeout: 60)
+        waitFor("photo.0").tap()
+
+        // The extension keeps it for Library, which takes it in when it comes to the front.
+        waitFor("viewer.export").tap()
+        let library = app.cells.matching(NSPredicate(format: "label == 'Library'")).firstMatch
+        XCTAssertTrue(library.waitForExistence(timeout: 20), "videos can be shared to Library")
+        library.tap()
+        XCTAssertTrue(library.waitForNonExistence(timeout: 30), "the extension ends by itself")
+        XCUIDevice.shared.press(.home)
+        app.activate()
+
+        waitFor("viewer.export").tap()
+        let save = app.cells["ビデオを保存"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 20))
+        save.tap()
+        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"].firstMatch
+        if allow.waitForExistence(timeout: 10) { allow.tap() }
+        XCTAssertTrue(save.waitForNonExistence(timeout: 20))
+        waitFor("viewer.close").tap()
+        XCTAssertTrue(element("viewer.close").waitForNonExistence(timeout: 5))
+        app.buttons["BackButton"].firstMatch.tap()
+
+        let unsorted = waitFor("folder.未分類")
+        for _ in 0..<3 where !unsorted.isHittable { element("home.scroll").swipeDown() }
+        XCTAssertEqual(unsorted.label, "未分類、4枚", "the shared video is there")
+        unsorted.tap()
+        XCTAssertTrue(waitFor("photo.0").label.hasPrefix("動画"), "photo.0 is \(element("photo.0").label)")
+
+        waitFor("grid.import").tap()
+        // The newest comes first. What the picker shows says it cannot be tapped, but its place can.
+        let video = app.images.matching(NSPredicate(format: "label BEGINSWITH 'ビデオ'")).firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 60), "videos are offered")
+        video.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        snap("light-75-picker", settle: 1)
+        app.buttons["完了"].firstMatch.tap()
+        waitFor("photo.4", timeout: 30)
+        XCTAssertTrue(waitFor("photo.0").label.hasPrefix("動画"), "photo.0 is \(element("photo.0").label)")
+        waitFor("photo.0").tap()
+        waitForChange(of: waitFor("video.time"), from: "0:00", timeout: 15)
+        snap("light-76-video-came-in", settle: 0)
+    }
+
+    /// Opens Settings › Google and connects the account (`FakeGoogle` answers for Google).
+    @MainActor
+    private func connectGoogle(prefix: String) {
+        waitFor("home.settings", timeout: 20).tap()
+        waitFor("settings.done")
+        reveal("settings.google", label: "Google").tap()
+        let clientID = waitFor("google.clientID")
+        XCTAssertFalse(waitFor("google.connect").isEnabled, "there is nothing to connect with yet")
+        snap("\(prefix)-63-google-connect")
+        clientID.tap()
+        clientID.typeText("1-a.apps.googleusercontent.com\n")
+        waitFor("google.connect").tap()
+        // In a simulator that has just been started this took more than 10 seconds (CI, 2026-12-22).
+        waitFor("google.source.google.drive", timeout: 60)
+    }
+
+    /// From a page of the settings back to the home screen.
+    @MainActor
+    private func leaveSettings() {
+        app.buttons["BackButton"].firstMatch.tap()
+        waitFor("settings.done").tap()
+    }
+
+    /// Google Drive: connected in Settings, its folder is on the home screen and its photos are read when
+    /// they are shown. They are hidden until the next update, and stored when they are moved.
+    @MainActor
+    func testGoogleDriveFolder() {
+        launch(dark: false)
+        connectGoogle(prefix: "light")
+        XCTAssertTrue(element("google.source.google.photos").exists && element("google.source.google.starred").exists)
+        flip("google.source.google.drive")
+        waitFor("google.span").tap()
+        XCTAssertTrue(app.buttons["3か月"].firstMatch.waitForExistence(timeout: 3))
+        snap("light-64-google-connected", settle: 0.5)
+        app.buttons["すべて"].firstMatch.tap()
+        leaveSettings()
+
+        snap("light-65-home-google-drive", settle: 1.5)
+        openFolder("Googleドライブ")
+        waitFor("photo.11", timeout: 20)
+        XCTAssertFalse(element("grid.import").exists, "nothing is brought in here")
+        snap("light-66-google-drive", settle: 2)
+
+        // A photo, then a video read from Google Drive.
+        waitFor("photo.0").tap()
+        waitFor("viewer.hide")
+        XCTAssertFalse(element("viewer.delete").exists)
+        XCTAssertFalse(element("viewer.edit").exists, "it is not stored here")
+        snap("light-67-online-photo", settle: 1.5)
+        app.swipeLeft()
+        // The simulator lost this swipe once (CI, 2026-12-22); of 132 others none, here and in other folders.
+        if !element("video.time").waitForExistence(timeout: 5) { app.swipeLeft() }
+        waitForChange(of: waitFor("video.time"), from: "0:00", timeout: 20)
+        snap("light-68-online-video", settle: 0)
+        waitFor("viewer.hide").tap()
+        XCTAssertTrue(element("video.time").waitForNonExistence(timeout: 5), "the next photo is shown")
+        waitFor("viewer.close").tap()
+        XCTAssertTrue(element("photo.11").waitForNonExistence(timeout: 5), "one of the twelve is hidden")
+
+        // Several at once, and one with a long press.
+        waitFor("grid.select").tap()
+        waitFor("photo.0").tap()
+        waitFor("photo.1").tap()
+        XCTAssertFalse(element("grid.delete").exists)
+        snap("light-69-online-selection", settle: 0.5)
+        waitFor("grid.hide").tap()
+        XCTAssertTrue(element("photo.9").waitForNonExistence(timeout: 5), "three of the twelve are hidden")
+        waitFor("photo.0").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["非表示"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["削除"].exists)
+        snap("light-70-online-menu", settle: 0.5)
+        tapInMenu("非表示")
+        XCTAssertTrue(element("photo.8").waitForNonExistence(timeout: 5), "four of the twelve are hidden")
+
+        waitFor("grid.update").tap()
+        waitFor("photo.11", timeout: 20)
+
+        // Moved into a folder of Library, they are stored there and leave this one.
+        waitFor("grid.select").tap()
+        waitFor("photo.0").tap()
+        waitFor("photo.1").tap()
+        app.buttons["フォルダへ移動"].firstMatch.tap()
+        let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '猫、'")).firstMatch
+        XCTAssertTrue(target.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Googleドライブ、'")).firstMatch.exists)
+        let before = target.label
+        target.tap()
+        XCTAssertTrue(element("photo.11").waitForNonExistence(timeout: 20))
+        XCTAssertTrue(element("photo.10").waitForNonExistence(timeout: 20), "both are stored")
+        waitFor("photo.9")
+        app.buttons["BackButton"].firstMatch.tap()
+
+        // The home screen: "更新" in the folder's menu, which offers no renaming or deleting.
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertNotEqual(waitFor("folder.猫").label, before, "the folder has them now")
+        waitFor("folder.Googleドライブ").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["更新"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["削除"].exists)
+        snap("light-71-online-folder-menu", settle: 0.5)
+        tapInMenu("更新")
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertEqual(waitFor("folder.Googleドライブ").label, "Googleドライブ、10枚", "what is stored does not come back")
+    }
+
+    /// Google Photos: what is chosen there is shown, and updating chooses anew. Disconnecting removes the folder.
+    @MainActor
+    func testGooglePhotosFolder() {
+        launch(dark: true)
+        connectGoogle(prefix: "dark")
+        flip("google.source.google.photos")
+        snap("dark-72-google-sources", settle: 2)
+        leaveSettings()
+        openFolder("Googleフォト")
+        waitFor("photo.4", timeout: 20)
+        snap("dark-73-google-photos", settle: 2)
+        waitFor("grid.update").tap()
+        XCTAssertTrue(element("photo.3").waitForNonExistence(timeout: 20), "three were chosen this time")
+        waitFor("photo.2")
+        app.buttons["BackButton"].firstMatch.tap()
+
+        waitFor("home.settings").tap()
+        waitFor("settings.done")
+        reveal("settings.google", label: "Google").tap()
+        waitFor("google.disconnect").tap()
+        // The row behind the question has the same name.
+        let confirm = app.sheets.buttons["連携を解除"]
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
+        snap("dark-74-google-disconnect", settle: 0.5)
+        confirm.tap()
+        waitFor("google.clientID")
+        leaveSettings()
+        XCTAssertTrue(element("folder.Googleフォト").waitForNonExistence(timeout: 5))
     }
 }

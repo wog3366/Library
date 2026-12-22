@@ -1,10 +1,12 @@
+import AVFoundation
 import ImageIO
 import os
 import UIKit
 import UniformTypeIdentifiers
 
-/// Decodes downsampled images off the main thread and caches them.
+/// Decodes downsampled images off the main thread and caches them. A video is shown by its first frame.
 /// Grid thumbnails up to 640 px are also written to Caches so scrolling stays smooth after launch.
+/// The photos of online folders are first read as pictures of the size needed (`OnlineMedia`).
 final class ImagePipeline: @unchecked Sendable {
     static let shared = ImagePipeline()
 
@@ -111,9 +113,15 @@ final class ImagePipeline: @unchecked Sendable {
         let bucket = Self.bucket(forPixelSide: pixelSide)
         let key = Self.thumbnailKey(ref, bucket)
         if let image = thumbnail(forKey: key) { return image }
-        return await run(on: decodeQueue(for: ref, thumbnailQueue)) { [self] in
+        var read: URL?
+        if ref.online != nil, !hasDiskThumbnail(for: ref, bucket: bucket) {
+            read = await OnlineMedia.shared.picture(for: ref, size: Self.longSide(of: ref, forShortSide: bucket))
+            guard read != nil, !Task.isCancelled else { return nil }
+        }
+        let source = read ?? ref.fileURL
+        return await run(on: read == nil ? decodeQueue(for: ref, thumbnailQueue) : thumbnailQueue) { [self] in
             if let image = thumbnail(forKey: key) { return image }
-            guard let image = loadThumbnail(ref, bucket: bucket) else { return nil }
+            guard let image = loadThumbnail(ref, from: source, bucket: bucket) else { return nil }
             thumbnails.setObject(image, forKey: key as NSString, cost: image.memoryCost)
             remember(image, forKey: key)
             return image
@@ -125,9 +133,16 @@ final class ImagePipeline: @unchecked Sendable {
     func displayImage(for ref: PhotoRef, maxPixel: Int, prefetch: Bool = false) async -> UIImage? {
         let key = Self.largeKey(ref, maxPixel)
         if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
-        return await run(on: decodeQueue(for: ref, largeQueue), priority: prefetch ? .low : .normal) { [self] in
+        var read: URL?
+        if ref.online != nil {
+            read = await OnlineMedia.shared.picture(for: ref, size: maxPixel)
+            guard read != nil, !Task.isCancelled else { return nil }
+        }
+        let source = read ?? ref.fileURL
+        return await run(on: read == nil ? decodeQueue(for: ref, largeQueue) : largeQueue,
+                         priority: prefetch ? .low : .normal) { [self] in
             if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
-            guard let cgImage = Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
+            guard let cgImage = Self.still(source, maxPixel: maxPixel) else { return nil }
             let image = UIImage(cgImage: cgImage)
             large.setObject(image, forKey: key as NSString, cost: image.memoryCost)
             remember(image, forKey: key)
@@ -184,16 +199,29 @@ final class ImagePipeline: @unchecked Sendable {
 
     // MARK: - Decoding
 
-    private func loadThumbnail(_ ref: PhotoRef, bucket: Int) -> UIImage? {
+    private func hasDiskThumbnail(for ref: PhotoRef, bucket: Int) -> Bool {
+        Self.thumbnailBuckets.contains { candidate in
+            candidate >= bucket && candidate <= Self.diskBucketLimit && FileManager.default.fileExists(
+                atPath: thumbnailURL(for: ref.id, revision: ref.revision, bucket: candidate).path)
+        }
+    }
+
+    /// How long a thumbnail has to be for its short side to fill a cell of `side` pixels. Long panoramas
+    /// get at most 3 times that. Worked out in Double, so no recorded size can overflow the conversion
+    /// back to Int.
+    private static func longSide(of ref: PhotoRef, forShortSide side: Int) -> Int {
+        let shortSide = Double(max(1, min(ref.pixelWidth, ref.pixelHeight)))
+        let longSide = Double(max(1, ref.pixelWidth, ref.pixelHeight))
+        return Int(min((Double(side) * longSide / shortSide).rounded(.up), Double(side * 3)))
+    }
+
+    /// `source` is the photo's file, or the picture read of an online photo.
+    private func loadThumbnail(_ ref: PhotoRef, from source: URL, bucket: Int) -> UIImage? {
         let diskURL = bucket <= Self.diskBucketLimit ? thumbnailURL(for: ref.id, revision: ref.revision, bucket: bucket) : nil
         if let diskURL, let data = try? Data(contentsOf: diskURL), let image = UIImage(data: data)?.preparingForDisplay() {
             return image
         }
-        // Long panoramas get a longer side so their short side still fills the cell, up to 3 times.
-        // Worked out in Double, so no recorded size can overflow the conversion back to Int.
-        let shortSide = Double(max(1, min(ref.pixelWidth, ref.pixelHeight)))
-        let longSide = Double(max(1, ref.pixelWidth, ref.pixelHeight))
-        let maxPixel = Int(min((Double(bucket) * longSide / shortSide).rounded(.up), Double(bucket * 3)))
+        let maxPixel = Self.longSide(of: ref, forShortSide: bucket)
         // From a larger thumbnail in Caches when there is one: much less work than the photo itself
         // (pinching to more columns asks for a screenful of smaller ones at once).
         let larger = Self.thumbnailBuckets.lazy
@@ -201,9 +229,30 @@ final class ImagePipeline: @unchecked Sendable {
             .map { self.thumbnailURL(for: ref.id, revision: ref.revision, bucket: $0) }
             .first { FileManager.default.fileExists(atPath: $0.path) }
         guard let cgImage = larger.flatMap({ Self.downsample($0, maxPixel: maxPixel) })
-            ?? Self.downsample(ref.fileURL, maxPixel: maxPixel) else { return nil }
+            ?? Self.still(source, maxPixel: maxPixel) else { return nil }
         if let diskURL { write(cgImage, to: diskURL) }
         return UIImage(cgImage: cgImage)
+    }
+
+    /// The picture in a photo's file, or the first frame of a video, at most `maxPixel` long.
+    static func still(_ url: URL, maxPixel: Int) -> CGImage? {
+        MediaFile.movieExtensions.contains(url.pathExtension.lowercased())
+            ? firstFrame(of: url, maxPixel: maxPixel) : downsample(url, maxPixel: maxPixel)
+    }
+
+    /// Waits for AVFoundation, so only on this class's own queues.
+    private static func firstFrame(of url: URL, maxPixel: Int) -> CGImage? {
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: max(1, maxPixel), height: max(1, maxPixel))
+        let done = DispatchSemaphore(value: 0)
+        let frame = OSAllocatedUnfairLock<CGImage?>(uncheckedState: nil)
+        generator.generateCGImageAsynchronously(for: .zero) { image, _, _ in
+            frame.withLockUnchecked { $0 = image }
+            done.signal()
+        }
+        done.wait()
+        return frame.withLockUnchecked { $0 }
     }
 
     static func downsample(_ url: URL, maxPixel: Int) -> CGImage? {

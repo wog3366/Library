@@ -3,7 +3,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Imports photos picked from the Photos app into a folder, then optionally deletes the originals.
+/// Imports photos and videos picked from the Photos app into a folder, then optionally deletes the originals.
 @MainActor
 enum PhotoImport {
     private static let concurrentLoads = 4
@@ -13,9 +13,10 @@ enum PhotoImport {
         let start = Date()
         let providers = results.map(\.itemProvider)
         var stored = [PhotoFiles.Stored?](repeating: nil, count: results.count)
-        // Several imports can run at once: their photos are counted together.
-        library.importProgress = ImportProgress(done: library.importProgress?.done ?? 0,
-                                                total: (library.importProgress?.total ?? 0) + results.count)
+        library.beginProgress(results.count)
+        // A long video, or one that is in iCloud, takes minutes; once the iPhone locks, nothing can be stored.
+        let awake = KeepAwake()
+        defer { awake.end() }
 
         await withTaskGroup(of: (Int, PhotoFiles.Stored?).self) { group in
             var nextIndex = 0
@@ -27,7 +28,7 @@ enum PhotoImport {
             }
             while let result = await group.next() {
                 stored[result.0] = result.1
-                library.importProgress?.done += 1
+                library.advanceProgress()
                 if nextIndex < providers.count {
                     let index = nextIndex
                     let provider = providers[index]
@@ -39,11 +40,7 @@ enum PhotoImport {
 
         let imported = stored.compactMap { $0 }
         let saved = library.addPhotos(imported, to: folderID, addedAt: start)
-        if var progress = library.importProgress {
-            progress.done -= results.count
-            progress.total -= results.count
-            library.importProgress = progress.total > 0 ? progress : nil
-        }
+        library.endProgress(results.count)
         // Never delete originals that Library did not keep.
         guard saved else { return }
 
@@ -62,21 +59,29 @@ enum PhotoImport {
 
     /// Copies the picked file (in its current format, e.g. HEIC) into the library.
     nonisolated static func load(_ provider: NSItemProvider) async throws -> PhotoFiles.Stored {
-        let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }
-            ?? UTType.image.identifier
-        return try await withCheckedThrowingContinuation { continuation in
+        let type = MediaFile.type(from: provider) ?? UTType.image.identifier
+        let incoming: URL = try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
                 guard let url else {
                     continuation.resume(throwing: error ?? LibraryError.unreadableImage)
                     return
                 }
+                // The file is only there until this returns.
+                let file = PhotoFiles.incomingURL(like: url)
                 do {
-                    continuation.resume(returning: try PhotoFiles.adopt(url, move: false))
+                    do {
+                        try FileManager.default.moveItem(at: url, to: file)
+                    } catch {
+                        try FileManager.default.copyItem(at: url, to: file)
+                    }
+                    continuation.resume(returning: file)
                 } catch {
                     continuation.resume(throwing: error)
                 }
             }
         }
+        defer { try? FileManager.default.removeItem(at: incoming) }
+        return try await PhotoFiles.adoptMedia(incoming, move: true)
     }
 }
 
@@ -123,7 +128,7 @@ struct PhotoPicker: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> PHPickerViewController {
         var configuration = PHPickerConfiguration(photoLibrary: .shared())
-        configuration.filter = .images
+        configuration.filter = .any(of: [.images, .videos])
         configuration.selectionLimit = 0
         // The default selection: "ordered" numbers the photos but turns off swiping across them to select.
         configuration.preferredAssetRepresentationMode = .current

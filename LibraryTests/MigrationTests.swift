@@ -4,7 +4,8 @@ import XCTest
 
 /// A library saved by an earlier version must still open after the update: SwiftData adds the
 /// new attributes (`Photo.sortIndex` in 1.0.2, `Photo.shuffleIndex` in 1.0.4, `Folder.sortIndex`
-/// and `SlideshowPreset.sortIndex` in 1.0.5) with their default values (lightweight migration).
+/// and `SlideshowPreset.sortIndex` in 1.0.5, the kinds and the online folders in 1.1.0) with their
+/// default values (lightweight migration).
 final class MigrationTests: XCTestCase {
     /// `Photo` exactly as it was stored up to version 1.0.1.
     enum Legacy {
@@ -113,6 +114,101 @@ final class MigrationTests: XCTestCase {
                 self.createdAt = .now
             }
         }
+    }
+
+    /// `Folder` and `Photo` exactly as they were stored in versions 1.0.6 and 1.0.7.
+    enum Legacy107 {
+        @Model
+        final class Folder {
+            @Attribute(.unique) var id: UUID
+            var name: String
+            var createdAt: Date
+            var lastAddedAt: Date?
+            var isSystemInbox: Bool
+            var photoSortRaw: String
+            var sortIndex: Double = 0
+            var coverPhotoID: UUID?
+
+            init(name: String) {
+                self.id = UUID()
+                self.name = name
+                self.createdAt = .now
+                self.lastAddedAt = .now
+                self.isSystemInbox = false
+                self.photoSortRaw = PhotoSort.custom.rawValue
+            }
+        }
+
+        @Model
+        final class Photo {
+            #Index<Photo>([\.folderID, \.addedAt], [\.folderID, \.takenAt], [\.folderID, \.sortIndex], [\.folderID, \.shuffleIndex])
+
+            @Attribute(.unique) var id: UUID
+            var folderID: UUID
+            var fileName: String
+            var editedFileName: String?
+            var editRecipe: Data?
+            var addedAt: Date
+            var takenAt: Date
+            var pixelWidth: Int
+            var pixelHeight: Int
+            var fileSize: Int
+            var revision: Int
+            var sortIndex: Double = 0
+            var shuffleIndex: Double = 0
+
+            init(folderID: UUID, fileName: String, sortIndex: Double) {
+                self.id = UUID()
+                self.folderID = folderID
+                self.fileName = fileName
+                self.editedFileName = nil
+                self.editRecipe = nil
+                self.addedAt = .now
+                self.takenAt = .now
+                self.pixelWidth = 40
+                self.pixelHeight = 30
+                self.fileSize = 1
+                self.revision = 0
+                self.sortIndex = sortIndex
+            }
+        }
+    }
+
+    @MainActor
+    func testLibraryFromBeforeVideosAndOnlineFoldersOpens() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("migration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("Library.store")
+
+        let folderID: UUID
+        let photoIDs: [UUID]
+        do {
+            let schema = Schema([Legacy107.Folder.self, Legacy107.Photo.self, SlideshowPreset.self])
+            let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+            let context = ModelContext(try ModelContainer(for: schema, configurations: [configuration]))
+            let folder = Legacy107.Folder(name: "旅行")
+            let photos = (0..<3).map { Legacy107.Photo(folderID: folder.id, fileName: "\($0).heic", sortIndex: Double($0)) }
+            folder.coverPhotoID = photos[1].id
+            folderID = folder.id
+            photoIDs = photos.map(\.id)
+            context.insert(folder)
+            photos.forEach { context.insert($0) }
+            try context.save()
+        }
+
+        let schema = Schema([Folder.self, Library.Photo.self, SlideshowPreset.self])
+        let configuration = ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)
+        let store = LibraryStore(container: try ModelContainer(for: schema, configurations: [configuration]))
+        let folder = try XCTUnwrap(store.folder(id: folderID))
+        XCTAssertEqual(folder.name, "旅行")
+        XCTAssertTrue(folder.showsImages && folder.showsVideos)
+        XCTAssertNil(folder.source)
+        XCTAssertEqual(folder.count, 3)
+        XCTAssertEqual(folder.cover?.id, photoIDs[1])
+        XCTAssertEqual(store.photos(in: folderID).map(\.id), photoIDs, "all are shown, in their order")
+        XCTAssertTrue(store.photos(in: folderID).allSatisfy { $0.kind == .image && $0.online == nil })
     }
 
     func testFoldersAndSlideshowsFromBeforeTheirOrderOpen() throws {

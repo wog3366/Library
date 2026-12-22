@@ -31,10 +31,12 @@ struct ViewerOverlay: View {
                         .animation(.easeInOut(duration: 0.2), value: session.chromeVisible)
 
                     PhotoPager(
+                        session: session,
                         photos: session.folder.photos,
                         version: session.folder.version,
                         currentID: session.currentID,
                         displayPixelSize: ViewerGeometry.displayPixelSize(for: proxy.size, scale: displayScale),
+                        playsMedia: session.phase == .presented && editingPhoto == nil && app.slideshow == nil,
                         onPageChange: { session.currentID = $0 },
                         onTap: {
                             withAnimation(.easeInOut(duration: 0.2)) { session.chromeVisible.toggle() }
@@ -98,10 +100,11 @@ struct ViewerOverlay: View {
             app.viewer = nil
             return
         }
-        let target = ViewerGeometry.fitRect(aspect: ref.aspectRatio, in: containerFrame)
+        let image = ImagePipeline.shared.bestCachedImage(for: ref)
+        let target = ViewerGeometry.fitRect(aspect: ref.aspectRatio(shownIn: image), in: containerFrame)
         if session.animatedOpen, !reduceMotion,
            let source = session.folder.cellFrame(for: ref.id), containerFrame.intersects(source) {
-            session.transition = .init(purpose: .open, image: ImagePipeline.shared.bestCachedImage(for: ref),
+            session.transition = .init(purpose: .open, image: image,
                                        from: local(source), to: local(target), backgroundColor: backgroundUIColor,
                                        backgroundFrom: 0, backgroundTo: 1, duration: 0.42, dampingRatio: 0.86)
             withAnimation(.easeOut(duration: 0.3)) { session.chromeReveal = 1 }
@@ -128,14 +131,15 @@ struct ViewerOverlay: View {
             app.viewer = nil
             return
         }
-        let start = startFrame ?? ViewerGeometry.fitRect(aspect: ref.aspectRatio, in: containerFrame)
+        let image = image ?? session.freeze() ?? ImagePipeline.shared.bestCachedImage(for: ref)
+        let start = startFrame ?? ViewerGeometry.fitRect(aspect: ref.aspectRatio(shownIn: image), in: containerFrame)
         let target = session.folder.cellFrame(for: ref.id).flatMap { frame in
             !reduceMotion && containerFrame.insetBy(dx: -40, dy: -40).intersects(frame) ? frame : nil
         }
         // The hero view takes over the photo and the background as they are on screen right now.
         let shownBackground = session.backgroundOpacity * (1 - Double(session.dragProgress))
         session.phase = .closing
-        session.transition = .init(purpose: .close, image: image ?? ImagePipeline.shared.bestCachedImage(for: ref),
+        session.transition = .init(purpose: .close, image: image,
                                    from: local(start), to: target.map(local), backgroundColor: backgroundUIColor,
                                    backgroundFrom: shownBackground, backgroundTo: 0,
                                    duration: target == nil ? 0.22 : 0.36, dampingRatio: 0.92)
@@ -173,13 +177,18 @@ struct ViewerOverlay: View {
     // MARK: - Chrome
 
     private var chrome: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 12) {
             topBar
             Spacer(minLength: 0)
+            if let ref = session.current, ref.kind == .video {
+                VideoControls(playback: session.video, ref: ref)
+                    .transition(.opacity)
+            }
             bottomBar
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
+        .animation(.easeInOut(duration: 0.2), value: session.current?.kind)
     }
 
     private var topBar: some View {
@@ -188,9 +197,11 @@ struct ViewerOverlay: View {
                 GlassIconButton(title: "閉じる", systemImage: "chevron.backward") { close() }
                     .accessibilityIdentifier("viewer.close")
                 Spacer(minLength: 4)
-                // The sliders of Photos' edit button; "編集" stays as what VoiceOver reads.
-                GlassIconButton(title: "編集", systemImage: "slider.horizontal.3") { editingPhoto = session.current }
-                    .accessibilityIdentifier("viewer.edit")
+                if session.current?.canBeEdited != false {
+                    // The sliders of Photos' edit button; "編集" stays as what VoiceOver reads.
+                    GlassIconButton(title: "編集", systemImage: "slider.horizontal.3") { editingPhoto = session.current }
+                        .accessibilityIdentifier("viewer.edit")
+                }
             }
         }
     }
@@ -203,16 +214,21 @@ struct ViewerOverlay: View {
                                     symbolLift: GlassIconButton.shareSymbolLift) { export() }
                         .accessibilityIdentifier("viewer.export")
                     Spacer()
-                    GlassIconButton(title: "削除", systemImage: "trash") { confirmingDelete = true }
-                        .accessibilityIdentifier("viewer.delete")
-                        // Attached to the button so the dialog points at it.
-                        .confirmationDialog("この写真を削除しますか？", isPresented: $confirmingDelete,
-                                            titleVisibility: .visible) {
-                            Button("写真を削除", role: .destructive) { deleteCurrent() }
-                            Button("キャンセル", role: .cancel) {}
-                        } message: {
-                            Text("Library から完全に削除されます。この操作は取り消せません。")
-                        }
+                    if session.current?.online != nil {
+                        GlassIconButton(title: "非表示", systemImage: "eye.slash") { removeCurrent() }
+                            .accessibilityIdentifier("viewer.hide")
+                    } else {
+                        GlassIconButton(title: "削除", systemImage: "trash") { confirmingDelete = true }
+                            .accessibilityIdentifier("viewer.delete")
+                            // Attached to the button so the dialog points at it.
+                            .confirmationDialog(currentKind.deleteQuestion, isPresented: $confirmingDelete,
+                                                titleVisibility: .visible) {
+                                Button(currentKind.deleteButton, role: .destructive) { removeCurrent() }
+                                Button("キャンセル", role: .cancel) {}
+                            } message: {
+                                Text("Library から完全に削除されます。この操作は取り消せません。")
+                            }
+                    }
                 }
                 GlassButtonGroup {
                     PlainIconButton(title: "スライドショー", systemImage: "play.fill") { play(shuffle: false) }
@@ -224,11 +240,13 @@ struct ViewerOverlay: View {
         }
     }
 
+    private var currentKind: MediaKind { session.current?.kind ?? .image }
+
     // MARK: - Actions
 
     private func export() {
         guard let ref = session.current else { return }
-        ExportService.share([ref])
+        ExportService.share([ref], library: library)
     }
 
     private func play(shuffle: Bool) {
@@ -236,14 +254,15 @@ struct ViewerOverlay: View {
                            shuffle: shuffle, origin: .viewer(session.folder))
     }
 
-    private func deleteCurrent() {
+    /// Deletes the photo shown, or hides it in an online folder.
+    private func removeCurrent() {
         let photos = session.folder.photos
         guard let index = session.folder.index(of: session.currentID) else { return }
-        let deletingID = session.currentID
+        let removing = photos[index]
         if photos.count > 1 {
             session.currentID = index + 1 < photos.count ? photos[index + 1].id : photos[index - 1].id
         }
-        library.deletePhotos([deletingID])
+        library.deletePhotos([removing.id])
         session.folder.reload(from: library)
         if photos.count <= 1 { dismissWithoutTarget() }
     }

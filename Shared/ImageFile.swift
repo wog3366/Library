@@ -2,13 +2,16 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Facts about an image file, read without decoding its pixels.
+/// Facts about an image (or, from `MediaFile`, a video) file, read without decoding its pixels.
 struct ImageFileInfo: Sendable, Equatable {
     /// Size as displayed (EXIF orientation applied).
     let pixelWidth: Int
     let pixelHeight: Int
     let typeIdentifier: String
     let captureDate: Date?
+    var kind = MediaKind.image
+    /// Length of a video in seconds; 0 for pictures.
+    var duration: Double = 0
 
     var preferredExtension: String { ImageFile.fileExtension(for: typeIdentifier) }
 
@@ -22,6 +25,12 @@ enum ImageFile {
     /// memory would end the app every time its folder is shown.
     static let maxPixelCount = 150_000_000
 
+    /// Types whose several pictures are the frames of an animation. (A HEIC with several holds
+    /// separate pictures.)
+    private static let animatedTypes: Set<String> = [
+        UTType.gif.identifier, UTType.png.identifier, UTType.webP.identifier, "public.heics"
+    ]
+
     /// Returns nil when the file is not an image ImageIO can read.
     static func inspect(_ url: URL) -> ImageFileInfo? {
         let options = [kCGImageSourceShouldCache: false] as CFDictionary
@@ -30,7 +39,8 @@ enum ImageFile {
     }
 
     static func inspect(_ source: CGImageSource) -> ImageFileInfo? {
-        guard CGImageSourceGetCount(source) > 0,
+        let count = CGImageSourceGetCount(source)
+        guard count > 0,
               let type = CGImageSourceGetType(source) as String?,
               let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
@@ -44,7 +54,8 @@ enum ImageFile {
             pixelWidth: swapsSides ? height : width,
             pixelHeight: swapsSides ? width : height,
             typeIdentifier: type,
-            captureDate: captureDate(from: properties)
+            captureDate: captureDate(from: properties),
+            kind: count > 1 && animatedTypes.contains(type) ? .animation : .image
         )
     }
 

@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct LibraryApp: App {
     @State private var library: LibraryStore?
+    @State private var online: OnlineLibrary?
     @State private var startupError: String?
     @State private var app = AppModel()
     @AppStorage(SettingsKeys.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
@@ -21,7 +22,13 @@ struct LibraryApp: App {
             DebugSeeder.seedIfRequested(store)
             #endif
             store.removeUnrecordedFiles()
+            store.findOlderAnimations()
             _library = State(initialValue: store)
+            #if DEBUG
+            _online = State(initialValue: OnlineLibrary(library: store, web: DebugSeeder.isRequested ? FakePages() : WebSheet()))
+            #else
+            _online = State(initialValue: OnlineLibrary(library: store, web: WebSheet()))
+            #endif
         } catch {
             _startupError = State(initialValue: error.localizedDescription)
         }
@@ -30,9 +37,10 @@ struct LibraryApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if let library {
+                if let library, let online {
                     RootView()
                         .environment(library)
+                        .environment(online)
                         .environment(app)
                         .preferredColorScheme(colorScheme)
                 } else {

@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Share extension entry point: saves shared images into the App Group inbox and closes itself.
+/// Share extension entry point: saves shared images and videos into the App Group inbox and closes itself.
 /// Only the glass square shows; the app that shared the images stays visible around it.
 final class ShareViewController: UIViewController {
     private let model = ShareModel()
@@ -42,11 +42,11 @@ final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
 
         let attachments = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        let images = attachments.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        let media = attachments.filter { MediaFile.type(from: $0) != nil }
         // A page shared from Safari arrives as what SharePreprocessor.js found on it.
         let page = attachments.first { $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) }
         model.onFinished = { [weak self] in self?.close() }
-        model.run(images, page: images.isEmpty ? page : nil)
+        model.run(media, page: media.isEmpty ? page : nil)
     }
 
     override func viewIsAppearing(_ animated: Bool) {
@@ -103,7 +103,7 @@ final class ShareModel {
             return
         }
         guard !providers.isEmpty else {
-            phase = .failed(String(localized: "共有された項目に画像がありませんでした。", bundle: AppLanguage.bundle))
+            phase = .failed(String(localized: "共有された項目に画像や動画がありませんでした。", bundle: AppLanguage.bundle))
             return
         }
         phase = .saving(done: 0, total: providers.count)
@@ -152,7 +152,7 @@ final class ShareModel {
     }
 }
 
-/// Copies one shared item into the inbox, preferring the original file over a re-encoded image.
+/// Copies one shared image or video into the inbox, preferring the original file over a re-encoded image.
 enum ShareSaver {
     enum PageError: LocalizedError {
         case noPicture
@@ -178,7 +178,7 @@ enum ShareSaver {
         guard let dataURL = results?["picture"] as? NSString, let data = decode(dataURL: dataURL) else {
             throw PageError.noPicture
         }
-        try SharedInbox.store(data: data)
+        try await SharedInbox.keep(SharedInbox.copy(data))
     }
 
     /// The bytes of a base64 data URL ("data:image/png;base64,…"), decoded a piece at a time: a large
@@ -204,30 +204,24 @@ enum ShareSaver {
     }
 
     static func save(_ provider: NSItemProvider) async throws {
-        let type = provider.registeredTypeIdentifiers.first { UTType($0)?.conforms(to: .image) == true }
-            ?? UTType.image.identifier
+        let type = MediaFile.type(from: provider) ?? UTType.image.identifier
         do {
-            try await saveFileRepresentation(of: provider, type: type)
-        } catch let error as SharedInbox.StoreError where error != .notAnImage {
+            try await SharedInbox.keep(copyOfFile(of: provider, type: type))
+        } catch let error as SharedInbox.StoreError where error != .unreadable {
             throw error
         } catch {
             try await saveLoadedItem(of: provider, type: type)
         }
     }
 
-    private static func saveFileRepresentation(of provider: NSItemProvider, type: String) async throws {
-        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+    /// The file is only there until the closure returns, so it is copied inside it.
+    private static func copyOfFile(of provider: NSItemProvider, type: String) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
             _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-                guard let url else {
-                    continuation.resume(throwing: error ?? SharedInbox.StoreError.notAnImage)
-                    return
-                }
-                do {
-                    try SharedInbox.store(copyOf: url)
-                    continuation.resume()
-                } catch {
-                    continuation.resume(throwing: error)
-                }
+                continuation.resume(with: Result<URL, any Error> {
+                    guard let url else { throw error ?? SharedInbox.StoreError.unreadable }
+                    return try SharedInbox.copy(url)
+                })
             }
         }
     }
@@ -246,16 +240,16 @@ enum ShareSaver {
         case let url as URL where url.isFileURL:
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            try SharedInbox.store(copyOf: url)
+            try await SharedInbox.keep(SharedInbox.copy(url))
         case let data as Data:
-            try SharedInbox.store(data: data)
+            try await SharedInbox.keep(SharedInbox.copy(data))
         case let image as UIImage:
             guard let data = image.heicData() ?? image.jpegData(compressionQuality: 0.92) else {
-                throw SharedInbox.StoreError.notAnImage
+                throw SharedInbox.StoreError.unreadable
             }
-            try SharedInbox.store(data: data)
+            try await SharedInbox.keep(SharedInbox.copy(data))
         default:
-            throw SharedInbox.StoreError.notAnImage
+            throw SharedInbox.StoreError.unreadable
         }
     }
 }

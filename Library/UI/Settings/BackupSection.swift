@@ -195,27 +195,3 @@ final class BackupController {
         return AppAlert(title: String(localized: "バックアップから戻しました"), message: lines.joined(separator: "\n"))
     }
 }
-
-/// Stops auto-lock and asks for time to finish if Library goes to the background.
-@MainActor
-final class KeepAwake {
-    private var backgroundTask: UIBackgroundTaskIdentifier = .invalid
-
-    init() {
-        UIApplication.shared.isIdleTimerDisabled = true
-        backgroundTask = UIApplication.shared.beginBackgroundTask(withName: "Library work") { [weak self] in
-            MainActor.assumeIsolated { self?.endBackgroundTask() }
-        }
-    }
-
-    func end() {
-        UIApplication.shared.isIdleTimerDisabled = false
-        endBackgroundTask()
-    }
-
-    private func endBackgroundTask() {
-        guard backgroundTask != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(backgroundTask)
-        backgroundTask = .invalid
-    }
-}

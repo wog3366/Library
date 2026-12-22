@@ -1,12 +1,13 @@
 import Foundation
-import ImageIO
+import UniformTypeIdentifiers
 
-/// Folder in the App Group where the share extension leaves images for the app.
+/// Folder in the App Group where the share extension leaves images and videos for the app.
 ///
-/// The extension never touches the library database: it only drops validated image files here,
-/// written under a hidden temporary name and renamed when complete. The app imports them into
+/// The extension never touches the library database: it only leaves files here, copied under a hidden
+/// temporary name and renamed once they are known to be images or videos. The app imports them into
 /// the "未分類" folder the next time it becomes active.
 enum SharedInbox {
+    /// For an image. A video may be larger: it is copied without being read into memory.
     static let maxFileSize = 200 * 1024 * 1024
     static let temporaryPrefix = ".tmp-"
 
@@ -17,7 +18,7 @@ enum SharedInbox {
     enum StoreError: LocalizedError, Equatable {
         case unavailable
         case tooLarge
-        case notAnImage
+        case unreadable
 
         var errorDescription: String? {
             switch self {
@@ -25,53 +26,58 @@ enum SharedInbox {
                 return String(localized: "保存先を開けませんでした。SideStore でアプリを入れ直してください。", bundle: AppLanguage.bundle)
             case .tooLarge:
                 return String(localized: "画像が大きすぎます（1枚 200MB・1億5000万画素まで）。", bundle: AppLanguage.bundle)
-            case .notAnImage:
-                return String(localized: "画像として読み込めませんでした。", bundle: AppLanguage.bundle)
+            case .unreadable:
+                return String(localized: "画像や動画として読み込めませんでした。", bundle: AppLanguage.bundle)
             }
         }
     }
 
-    /// Copies an image file into the inbox and returns its final location.
-    @discardableResult
-    static func store(copyOf source: URL) throws -> URL {
-        let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= maxFileSize else { throw StoreError.tooLarge }
-        guard let info = ImageFile.inspect(source) else { throw StoreError.notAnImage }
-        guard !info.isTooLarge else { throw StoreError.tooLarge }
-        let directory = try prepareDirectory()
-        let name = UUID().uuidString + "." + info.preferredExtension
-        let temporary = directory.appendingPathComponent(temporaryPrefix + name)
-        try FileManager.default.copyItem(at: source, to: temporary)
-        return try finish(temporary, as: name, in: directory)
-    }
-
-    /// Writes encoded image data into the inbox and returns its final location.
-    @discardableResult
-    static func store(data: Data) throws -> URL {
-        guard data.count <= maxFileSize else { throw StoreError.tooLarge }
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-              let info = ImageFile.inspect(source) else {
-            throw StoreError.notAnImage
-        }
-        guard !info.isTooLarge else { throw StoreError.tooLarge }
-        let directory = try prepareDirectory()
-        let name = UUID().uuidString + "." + info.preferredExtension
-        let temporary = directory.appendingPathComponent(temporaryPrefix + name)
-        try data.write(to: temporary, options: [.withoutOverwriting, .completeFileProtection])
-        return try finish(temporary, as: name, in: directory)
-    }
-
-    private static func finish(_ temporary: URL, as name: String, in directory: URL) throws -> URL {
-        let destination = directory.appendingPathComponent(name)
+    /// Copies an image or video into the inbox under a hidden name, which the app leaves alone until
+    /// `keep`. A shared file is only there for a moment, and looking into a video can take longer.
+    static func copy(_ source: URL) throws -> URL {
+        let copy = try temporaryURL(extension: source.pathExtension.lowercased())
         do {
-            try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete],
-                                                   ofItemAtPath: temporary.path)
-            try FileManager.default.moveItem(at: temporary, to: destination)
+            try FileManager.default.copyItem(at: source, to: copy)
         } catch {
-            try? FileManager.default.removeItem(at: temporary)
+            try? FileManager.default.removeItem(at: copy)
             throw error
         }
-        return destination
+        // The app takes this date as the one it was added on; a copy has the date of its original.
+        try? FileManager.default.setAttributes([.creationDate: Date.now, .protectionKey: FileProtectionType.complete],
+                                               ofItemAtPath: copy.path)
+        return copy
+    }
+
+    /// `copy` for encoded image data.
+    static func copy(_ data: Data) throws -> URL {
+        let copy = try temporaryURL(extension: "")
+        try data.write(to: copy, options: [.withoutOverwriting, .completeFileProtection])
+        return copy
+    }
+
+    /// Hands a copy to the app when it is an image or a video, and removes it when it is not.
+    @discardableResult
+    static func keep(_ copy: URL) async throws -> URL {
+        do {
+            guard let info = await MediaFile.inspect(copy) else { throw StoreError.unreadable }
+            let size = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard info.kind == .video || (size <= maxFileSize && !info.isTooLarge) else { throw StoreError.tooLarge }
+            let destination = copy.deletingLastPathComponent()
+                .appendingPathComponent(UUID().uuidString + "." + info.preferredExtension)
+            try FileManager.default.moveItem(at: copy, to: destination)
+            return destination
+        } catch {
+            try? FileManager.default.removeItem(at: copy)
+            throw error
+        }
+    }
+
+    /// Images are told by what is in them, but a video only opens under the name of one.
+    private static func temporaryURL(extension fileExtension: String) throws -> URL {
+        let isKnown = MediaFile.movieExtensions.contains(fileExtension)
+            || UTType(filenameExtension: fileExtension)?.conforms(to: .image) == true
+        return try prepareDirectory()
+            .appendingPathComponent(temporaryPrefix + UUID().uuidString + "." + (isKnown ? fileExtension : "mp4"))
     }
 
     private static func prepareDirectory() throws -> URL {
