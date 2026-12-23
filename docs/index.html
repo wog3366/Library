@@ -133,12 +133,44 @@
     <li>「My Apps」で、アプリの右の「◯ DAYS」または「Update」を押します。</li>
   </ol>
   <ul>
-    <li><b>7 日ごとの再署名：</b>無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限の前に、上の手順で「◯ DAYS」を押してください。SideStore をよく開くほど、自動で再署名される機会も増えます。</li>
+    <li><b>7 日ごとの再署名：</b>無料の Apple ID で入れたアプリは 7 日で期限が切れます。期限の前に、上の手順で「◯ DAYS」を押してください。<a href="#auto">自動で更新する</a>こともできます。</li>
     <li><b>期限が切れたら：</b>写真は消えません。同じように再署名すれば、また開けます。</li>
     <li><b>アプリの更新：</b>新しい版が出ると「My Apps」に「Update」が出ます。上の手順で押せば更新され、写真やフォルダはそのまま残ります。</li>
     <li><b>SideStore の通知：</b>オフにしないでください。通知を許可していないと、SideStore 自身の再署名が失敗します。</li>
     <li><b>無料の Apple ID の制限：</b>同時に入れておけるアプリは 3 つまでで、SideStore と Library で 2 つ使います。1 週間に作れる App ID は 10 個までで、Library は本体と共有拡張で 2 個使います。</li>
   </ul>
+</section>
+
+<section id="auto" aria-labelledby="auto-title">
+  <h2 id="auto-title">自動で更新する<span class="where">iPhone</span></h2>
+  <p>「ショートカット」を使うと、iPhone を充電器につなぐたびに自動で更新できます。準備は最初の 1 回だけです。</p>
+
+  <h3>直した SideStore に入れ替える</h3>
+  <p>公式の SideStore 0.7.0-alpha は自動の更新が途中で止まるので、直した版を上書きします。設定と、入れてあるアプリはそのまま残ります。「<a href="#routine">SideStore を使う時の手順</a>」の 1〜3 を行ってから、iPhone の Safari でこのボタンを押します。</p>
+  <a class="btn" href="https://github.com/wog3366/sidestore-auto-refresh/releases/latest/download/SideStore.ipa">直した SideStore をダウンロード <small>SideStore.ipa</small></a>
+  <ol>
+    <li>SideStore の「My Apps」で左上の「＋」を押し、ダウンロードした「SideStore.ipa」を選びます。</li>
+    <li>「App Contains Extensions」と出たら、「Keep App Extensions (Use Main Profile)」を選びます。入らない時だけ、「Keep App Extensions (Register App ID for Each Extension)」でやり直します。</li>
+    <li>ホーム画面に戻ったら SideStore を開きます。「Settings」のいちばん下にある版の終わりに「+ fix 2」とあれば完了です。</li>
+  </ol>
+  <p class="warn">公式でこの不具合が直るまでは、SideStore に「Update」が出ても押さないでください。公式の版に戻り、自動の更新がまた止まります。Library の「Update」は押して構いません。</p>
+
+  <h3>ショートカットを作る</h3>
+  <p>「ショートカット」に、次のオートメーションを作ります。</p>
+  <ul>
+    <li><b>きっかけ：</b>「充電器」につないだ時。「すぐに実行」を選び、「実行時に通知」はオフにします。時刻をきっかけにすると、iPhone を長くロックした後になって失敗しやすくなります。</li>
+    <li><b>動作：</b>
+      <ol>
+        <li>VPN の「SideStore」に接続</li>
+        <li>3 秒待機</li>
+        <li>SideStore の「Refresh All Apps」</li>
+        <li>VPN の「SideStore」から接続解除</li>
+      </ol>
+    </li>
+  </ul>
+  <p>SideStore を閉じ、WireGuard もオフにしてから、一度手で実行します。うまくいった時は何も出ません。SideStore の「My Apps」で、Library の日数が「7&nbsp;DAYS」になっていれば準備は完了です。</p>
+  <p>Wi-Fi がない時は更新されません。iPhone を長くロックした後も、失敗することがあります。どちらも通知が出ますが、7 日のうち 1 回うまくいけば足りるので、そのままで構いません。失敗が続くと、期限の 24 時間前と 6 時間前にも SideStore が通知するので、その時は手で更新します。</p>
+  <p class="note">直した所、確かめた結果、ソースコードは <a href="https://github.com/wog3366/sidestore-auto-refresh">GitHub</a> にあります（SideStore の公式とは関係ありません）。</p>
 </section>
 
 <section id="trouble" aria-labelledby="trouble-title">

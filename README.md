@@ -97,6 +97,9 @@ PC が要るのは SideStore を入れる最初の 1 回だけです。手順は
 - **SideStore の通知**：オフにしないでください。通知が許可されていないと、SideStore 自身の再署名が失敗します。
 - **無料 Apple ID の制限**：同時に入れておけるアプリは 3 つまで（SideStore 自身を含む。SideStore と Library で 2 つ使います）。1 週間に作れる App ID は 10 個まで（Library は本体と共有拡張で 2 個使います）。
 
+### 自動で更新する
+「ショートカット」を使うと、iPhone を充電器につなぐたびに自動で更新できます。公式の SideStore 0.7.0-alpha は途中で止まるので、[直した版](https://github.com/wog3366/sidestore-auto-refresh)に入れ替えて使います。手順は導入ページの「[自動で更新する](https://wog3366.github.io/Library/#auto)」にあります。
+
 ### うまくいかない時
 - サインインできない：「サインインの準備」をもう一度行い、2 で選ぶサーバーを「Lill q」「jkcoxson」「SideStore (Windows ADI)」などに変えて再試行（公式のトラブル対処による）。何度も失敗して Apple ID がロックされたら <https://iforgot.apple.com/> で解除する。
 - 更新すると数秒後に失敗し、通知（notification）のことが書かれている：SideStore に通知の許可がない。**設定 › 通知 › SideStore** で「通知を許可」をオンにして、もう一度押す。
