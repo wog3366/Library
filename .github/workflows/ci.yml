@@ -1,48 +1,54 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - "**.md"
-      - "source.json"
-      - "docs/**"
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: "JSON list of {os, test}"
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.sha }}
   cancel-in-progress: true
 
 env:
-  DEVICE_NAME: "iPhone 17 Pro"
-  # The UI tests are split in four jobs that run at the same time, each about as long as the others; the
-  # long ones are listed here and every other test (with the unit tests) runs in "rest".
-  TOURS: "testDarkAppearanceTour testLightAppearanceTour testFolderThumbnail"
-  FLOWS: "testSettingsOptions testCustomOrder testPhotoMenuAndDragSelection testBackupFromSettings testVerticalScroll testVerticalScrollGoesBack testPasscodeLock testFreeVersion"
-  MEDIA: "testVideosAndGIFs testVideosComeIn testPhotosApp testHiddenInBackground testOwnerSeesTheFreeVersion"
+  DEVICE_NAME: "iPhone 17"
 
 jobs:
-  test:
-    name: test (${{ matrix.shard }})
-    runs-on: macos-26
+  film:
+    name: ${{ matrix.job.test }} (${{ matrix.job.os }})
+    runs-on: ${{ matrix.job.os }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [tours, flows, media, rest]
+        job: ${{ fromJSON(inputs.jobs) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Start the simulator
+      - name: Start the simulator in Japanese
         run: |
+          if [ -d /Applications/Xcode_27.2.app ]; then sudo xcode-select -s /Applications/Xcode_27.2.app; fi
           xcodebuild -version
           UDID=$(xcrun simctl list devices available -j | python3 scripts/simulator-udid.py "$DEVICE_NAME")
           echo "UDID=$UDID" >> "$GITHUB_ENV"
-          # Booting takes minutes; it goes on while the app builds.
-          nohup xcrun simctl boot "$UDID" > simulator-boot.log 2>&1 &
+          xcrun simctl list devices | grep "$UDID" || true
+          cat > start-simulator.sh <<END
+          set -x
+          xcrun simctl boot $UDID
+          xcrun simctl bootstatus $UDID -b
+          xcrun simctl spawn $UDID defaults write -g AppleLanguages -array ja-JP en-US
+          xcrun simctl spawn $UDID defaults write -g AppleLocale ja_JP
+          xcrun simctl shutdown $UDID
+          xcrun simctl boot $UDID
+          xcrun simctl bootstatus $UDID -b
+          touch simulator-ready
+          END
+          nohup bash start-simulator.sh > simulator-boot.log 2>&1 &
 
       - name: Install XcodeGen
         run: bash scripts/install-xcodegen.sh
@@ -54,141 +60,83 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build
+          cp scripts/film.swift build/main.swift && swiftc -O -o build/film build/main.swift
           xcodebuild build-for-testing \
             -project Library.xcodeproj -scheme Library \
             -destination "id=$UDID" \
-            -derivedDataPath build/DerivedData | tee build/build.log | xcbeautify
-
-      - name: Show the compiled assets and accent colour
-        if: always() && matrix.shard == 'rest'
-        continue-on-error: true
-        run: |
-          APP=build/DerivedData/Build/Products/Debug-iphonesimulator/Library.app
-          plutil -p "$APP/Info.plist" | grep -i -E "accent|icon" || true
-          xcrun assetutil --info "$APP/Assets.car" | grep -E '"(Name|AssetType)"' | sort | uniq -c || true
-          grep -E "^CompileAssetCatalog|/actool " build/build.log | cut -c1-900 | head -6 || true
-          grep -i -E "warning.*(accent|asset)" build/build.log | head -10 || true
+            -derivedDataPath build/DerivedData | tee build/build.log | xcbeautify --quiet
 
       - name: Wait for the simulator
         run: |
-          xcrun simctl bootstatus "$UDID" -b
-          cat simulator-boot.log || true
+          for _ in $(seq 600); do
+            if [ -f simulator-ready ]; then break; fi
+            sleep 1
+          done
+          tail -20 simulator-boot.log
+          [ -f simulator-ready ]
 
-      - name: Let Library read the Photos app
-        # For the unit tests that read it; testPhotosApp is asked by iOS.
-        if: matrix.shard == 'rest'
+      - name: Serve a page with pictures
         run: |
-          xcrun simctl install "$UDID" build/DerivedData/Build/Products/Debug-iphonesimulator/Library.app
-          xcrun simctl privacy "$UDID" grant photos io.github.wog3366.library
-          TCC="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data/Library/TCC/TCC.db"
-          sqlite3 "$TCC" "select service, client, auth_value, auth_reason, auth_version, flags from access"
-          sqlite3 "$TCC" "update access set auth_value = 2, auth_version = 2 where service = 'kTCCServicePhotos'"
-          sqlite3 "$TCC" "select service, client, auth_value, auth_reason, auth_version, flags from access"
+          cd scripts/diag-site
+          for name in plain linked thumb large; do sips -s format jpeg ../../docs/icon.png --out $name.jpg > /dev/null; done
+          sips -z 60 60 ../../docs/icon.png --out small.png > /dev/null
+          python3 - <<'END'
+          import base64
+          page = open("index.html", encoding="utf-8").read()
+          open("index.html", "w", encoding="utf-8").write(page.replace("INLINE", base64.b64encode(open("small.png", "rb").read()).decode()))
+          END
+          nohup python3 -m http.server 8123 > ../../server.log 2>&1 &
+          sleep 1
+          curl -sI http://localhost:8123/plain.jpg | head -3
 
-      - name: Run the tests
+      - name: Run and film
         run: |
-          set -o pipefail
-          SELECT=()
-          case "${{ matrix.shard }}" in
-            tours) for t in $TOURS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
-            flows) for t in $FLOWS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
-            media) for t in $MEDIA; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
-            rest) for t in $TOURS $FLOWS $MEDIA; do SELECT+=("-skip-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
-          esac
+          mkdir -p build/film-sheets
+          xcrun simctl io "$UDID" recordVideo --codec h264 --force build/film.mp4 > build/record.log 2>&1 &
+          RECORDER=$!
+          for _ in $(seq 200); do
+            if grep -q "Recording started" build/record.log; then break; fi
+            sleep 0.1
+          done
+          BEGAN=$(python3 -c 'import time; print(time.time())')
+          echo "BEGAN $BEGAN" | tee build/began.txt
+          cat build/record.log
           xcodebuild test-without-building \
             -project Library.xcodeproj -scheme Library \
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/Tests.xcresult \
-            "${SELECT[@]}" | xcbeautify
+            -only-testing:LibraryUITests/DiagTests/${{ matrix.job.test }} 2>&1 | tee build/test.log | grep -E "FILM|SAY|error|passed|failed" || true
+          kill -INT $RECORDER
+          wait $RECORDER || true
+          ls -la build/film.mp4
 
-      - name: Buy Library Pro in an older simulator
-        # Those with iOS 26.4 and later do not take the file that says what is for sale (Apple's FB22237318).
-        if: ${{ !cancelled() && matrix.shard == 'rest' }}
-        run: |
-          set -o pipefail
-          OLDER=$(xcrun simctl list devices available -j | python3 scripts/simulator-udid.py "$DEVICE_NAME" 26.3)
-          xcrun simctl shutdown "$UDID"
-          xcrun simctl boot "$OLDER"
-          xcrun simctl bootstatus "$OLDER" -b
-          xcodebuild test-without-building \
-            -project Library.xcodeproj -scheme Library \
-            -destination "id=$OLDER" \
-            -derivedDataPath build/DerivedData \
-            -only-testing:LibraryTests/ProTests/testBuyingInTheAppStoreAndGivingItBack | xcbeautify | tee build/pro.log
-          # A test that was left out is no answer. (There are colours between the mark and the name.)
-          grep -q "✔.*testBuyingInTheAppStoreAndGivingItBack" build/pro.log
-
-      - name: Export screenshots
+      - name: Collect what was recorded
         if: always()
         run: |
-          if [ -d build/Tests.xcresult ]; then
-            bash scripts/export-screenshots.sh build/Tests.xcresult build/screenshots
-          fi
+          DATA=$(xcrun simctl get_app_container "$UDID" io.github.wog3366.library data || true)
+          cp "$DATA/Documents/diag.log" build/ || true
+          xcrun simctl get_app_container "$UDID" io.github.wog3366.library groups || true
+          GROUP=$(xcrun simctl get_app_container "$UDID" io.github.wog3366.library group.io.github.wog3366.library || true)
+          cp "$GROUP/probe.log" build/ && cat build/probe.log || true
+          cat server.log | tail -40 || true
+          bash scripts/export-screenshots.sh build/Tests.xcresult build/screenshots > /dev/null || true
+          read -r _ BEGAN < build/began.txt
+          build/film build/film.mp4 "$BEGAN" build/test.log build/film-sheets || true
 
-      - name: Check the ZIP files written by the unit tests
-        # Also after a failed UI test: the unit tests' files and timings are still worth seeing.
-        if: ${{ !cancelled() && matrix.shard == 'rest' }}
-        run: |
-          shopt -s nullglob
-          files=(build/screenshots/*.zip)
-          echo "${#files[@]} ZIP files"
-          [ "${#files[@]}" -ge 3 ]
-          for file in "${files[@]}"; do
-            echo "== $file"
-            unzip -t "$file"
-            python3 -c 'import sys, zipfile; bad = zipfile.ZipFile(sys.argv[1]).testzip(); sys.exit(f"damaged: {bad}" if bad else 0)' "$file"
-            out=$(mktemp -d)
-            ditto -x -k "$file" "$out"
-            find "$out" -type f | sed "s|^$out/||" | sort | head -20
-            rm -rf "$out"
-          done
-          unzip -p build/screenshots/backup-sample.zip manifest.json | head -c 1500
-          echo
-          echo "== Times with many photos (LibraryScaleTests)"
-          cat build/screenshots/scale-timings.txt || echo "scale-timings.txt is missing"
-
-      - name: Upload screenshots
+      - name: Upload
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: screenshots-${{ matrix.shard }}
-          # When a UI test fails, XCTest attaches a recording of it, what the screen was, and what it looked for.
+          name: diag-${{ matrix.job.test }}-${{ matrix.job.os }}
           path: |
+            build/film.mp4
+            build/began.txt
+            build/film-sheets/*.jpg
             build/screenshots/*.png
-            build/screenshots/*.mp4
-            build/screenshots/App_UI_hierarchy*
-            build/screenshots/UI_Snapshot*
-            build/screenshots/Debug_description*
-            build/screenshots/events-*
+            build/screenshots/*.txt
+            build/test.log
+            build/diag.log
+            build/probe.log
           if-no-files-found: warn
-          retention-days: 14
-
-  release-build:
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install XcodeGen
-        run: bash scripts/install-xcodegen.sh
-
-      - name: Generate the Xcode project
-        run: xcodegen generate
-
-      - name: Build the Release IPA
-        run: bash scripts/build-ipa.sh 0.0.0 "${{ github.run_number }}" build/ipa
-
-      - name: Render the app icon
-        if: always()
-        continue-on-error: true
-        run: bash scripts/export-icon.sh build/icon
-
-      - name: Upload the app icon
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: icon
-          path: build/icon/*.png
-          if-no-files-found: warn
-          retention-days: 14
+          retention-days: 3

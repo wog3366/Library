@@ -52,6 +52,21 @@ targets:
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
     dependencies:
       - target: LibraryShare
+      - target: Probe
+  Probe:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: DiagProbe
+      - path: Shared/AppGroup.swift
+    settings:
+      base:
+        PRODUCT_NAME: Probe
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.wog3366.library.probe
+        INFOPLIST_FILE: DiagProbe/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: LibraryShare/LibraryShare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
   LibraryShare:
     type: app-extension
     platform: iOS
@@ -91,6 +106,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.wog3366.library.uitests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: Library
+        SWIFT_OBJC_BRIDGING_HEADER: LibraryUITests/Diag-Bridging.h
 schemes:
   Library:
     build:
