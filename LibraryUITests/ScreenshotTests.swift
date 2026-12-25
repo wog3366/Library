@@ -1499,9 +1499,10 @@ final class ScreenshotTests: XCTestCase {
     /// Goes to the home screen. From the app switcher the first press may lead back to Library, which was only covered.
     @MainActor
     private func leaveAppSwitcher() {
-        for _ in 0..<3 where app.state == .runningForeground {
+        for _ in 0..<4 where app.state == .runningForeground {
             XCUIDevice.shared.press(.home)
-            Thread.sleep(forTimeInterval: 1.5)
+            // The home screen of the simulator once stood still for 10 seconds (CI, 2026-12-25).
+            for _ in 0..<12 where app.state == .runningForeground { Thread.sleep(forTimeInterval: 0.5) }
         }
         XCTAssertNotEqual(app.state, .runningForeground, "it is out of sight")
     }

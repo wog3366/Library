@@ -511,8 +511,9 @@ final class DeviceMediaTests: XCTestCase {
             _ = DeviceReader.contents(of: nil, for: other, watchedBy: changes)
             return changes.changedFolders() == [folder]
         }
+        // The other one may be out of date again by now: the Photos app goes on with what came in.
         changes.forget(folder)
-        XCTAssertEqual(changes.changedFolders(), [])
+        XCTAssertFalse(changes.changedFolders().contains(folder))
     }
 
     func testAnAlbumOfThePhotosApp() async throws {
