@@ -451,6 +451,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     override func didMoveToWindow() {
         super.didMoveToWindow()
         swipeBack.follow(self)
+        DiagLog.shared.follow(window == nil ? nil : self)
     }
 
     /// At the left edge a swipe to the right goes back to the grid instead of pulling at the photos.

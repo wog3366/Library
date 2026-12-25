@@ -16,7 +16,11 @@ final class LockWindow: UIWindow {
         func observe(_ name: Notification.Name, _ act: @escaping @MainActor (UIWindowScene) -> Void) {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { notification in
                 MainActor.assumeIsolated {
-                    if let scene = notification.object as? UIWindowScene { act(scene) }
+                    if let scene = notification.object as? UIWindowScene {
+                        DiagLog.shared.note("E \(name.rawValue) \(scene.activationState.rawValue)")
+                        act(scene)
+                        DiagLog.shared.note("e \(name.rawValue) covered \(lock.isCovered) window \(current != nil)")
+                    }
                 }
             }
         }

@@ -20,6 +20,7 @@ struct LibraryApp: App {
         #if DEBUG
         DebugSeeder.resetIfRequested()
         #endif
+        DiagLog.shared.note("start")
         LockWindow.start(.shared)
         // The language may also have been chosen in the Settings app: tell the share extension.
         AppLanguage.share(AppLanguage.fromAppDefaults())

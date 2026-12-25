@@ -108,6 +108,7 @@ struct ReaderView: View {
 
     private func showChrome(_ isVisible: Bool) {
         guard isVisible != chromeVisible else { return }
+        DiagLog.shared.note("C \(isVisible)")
         withAnimation(.easeInOut(duration: 0.2)) { chromeVisible = isVisible }
     }
 
