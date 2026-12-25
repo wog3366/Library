@@ -653,21 +653,25 @@ final class ScreenshotTests: XCTestCase {
         // both once more.
         for (step, (place, hold)) in [(2, 0.4), (0, 2.0), (2, 0.4), (0, 2.0)].enumerated() {
             let target = places[place]
-            waitFor("folder.旅行").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-                .press(forDuration: hold, thenDragTo: origin.withOffset(CGVector(dx: target.midX, dy: target.midY)),
-                       withVelocity: .slow, thenHoldForDuration: 1.0)
-            Thread.sleep(forTimeInterval: 1.5)
-            if step == 0 { snap("light-35-folder-drag", settle: 0) }
-            attachGridEvents("events-folder-drag-\(step + 1)")
-            let menuOpen = app.buttons["名前を変更"].exists
+            var events: [String] = []
+            // Once more if the simulator did not start it, as with the photos (`dragPhoto`).
+            for _ in 0..<2 where !Self.isDragged(events) {
+                waitFor("folder.旅行").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .press(forDuration: hold, thenDragTo: origin.withOffset(CGVector(dx: target.midX, dy: target.midY)),
+                           withVelocity: .slow, thenHoldForDuration: 1.0)
+                Thread.sleep(forTimeInterval: 1.5)
+                if step == 0 { snap("light-35-folder-drag", settle: 0) }
+                attachGridEvents("events-folder-drag-\(step + 1)")
+                events = lastPressEvents()
+                if app.buttons["名前を変更"].exists {
+                    // Closes the menu, so that the next drag starts as usual.
+                    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+                    Thread.sleep(forTimeInterval: 1)
+                }
+            }
             XCTAssertEqual(waitFor("folder.旅行").frame.midX, target.midX, accuracy: 2,
                            "drag \(step + 1) (press \(hold) s) puts 旅行 in place \(place + 2) "
-                               + "(menu still open: \(menuOpen); events: \(element("debug.grid").label))")
-            if menuOpen {
-                // Closes the menu, so that the next drag starts as usual.
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
-                Thread.sleep(forTimeInterval: 1)
-            }
+                               + "(events: \(element("debug.grid").label))")
         }
         XCTAssertEqual(waitFor("folder.猫").frame.midX, places[1].midX, accuracy: 2, "猫 is back in its place")
     }
