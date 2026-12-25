@@ -25,7 +25,7 @@
 ## iOS 26 / Xcode 26 で分かった事（CI で確認済み）
 - アクセント色：アセット（AccentColor）と Info.plist の NSAccentColorName がそろっていても、部品は既定の青になった。`Shared/Palette.swift` の `Color.libraryAccent` を本体・共有拡張のルートの `.tint()` と `UIWindow.appearance().tintColor` に付ける。`Color.accentColor` は使わない（アセットとの一致は `AppearanceTests` で確認）。
 - グリッドのピンチ：ScrollView に付けた SwiftUI のジェスチャー（MagnifyGesture・UIGestureRecognizerRepresentable）は効かなかった。`ScrollViewPinch` で UIScrollView に UIPinchGestureRecognizer を直接付け、同時認識はスクロールの pan だけに限る（写真のタップと同時に認識すると、ピンチで写真が開く）。
-- XCUITest の `pinch`：縮める方向（scale < 1）を画面全体の要素に対して行うと指がバーに乗って効かない。写真のセル（例 `photo.4`）に対して行う。CI のシミュレーターでは 1 回のピンチのうち 3〜7 回分の動きしか届かず、まったく効かなかった回もあった（1.2.0 の CI で 1 回。診断では 84 回中 84 回効いた）。
+- XCUITest の `pinch`：縮める方向（scale < 1）を画面全体の要素に対して行うと指がバーに乗って効かない。写真のセル（例 `photo.4`）に対して行う。縦スクロールでは先にボタンを隠す（指の 1 本がガラスのボタンに乗ると、残りの 1 本でスクロールになった）。CI のシミュレーターでは 1 回のピンチのうち 3〜7 回分の動きしか届かず、まったく効かなかった回もあった（1.2.0 の CI で 1 回。診断では 84 回中 84 回効いた）。
 - XCUITest は操作のたびに待つので、「開始から 2 秒」のような短い表示は、タップの直後にすぐ確かめる。
 - 確認ダイアログ（confirmationDialog）は iOS 26 で吹き出しになり、修飾子を付けたビューを指す。画面全体に付けると尾の位置がおかしくなる（利用者が指摘）。押したボタン・メニューを開いたセルに付ける。吹き出しには「キャンセル」がなく、外側を押すと閉じる（XCUITest では `PopoverDismissRegion` を押す）。
 - XCUITest：シートの子ページで `navigationBars.buttons.element(boundBy: 0)` を押すと、シートの後ろのホームのバーのボタンに当たる。戻るは `buttons["BackButton"]`。
@@ -122,8 +122,8 @@
 - 購入のテストは `SKTestSession` と `LibraryTests/Pro.storekit`（単体テスト）、画面は `-uiTestFree` と `PretendShop`（UI テスト。見本の 38 枚でちょうど一杯）。iOS 26.4 以降のシミュレーターを `xcodebuild` から使うと `Pro.storekit` が届かず、商品が空になる（Apple の不具合 FB22237318。同じテストが 26.2 では通り、26.5 では商品なし）。そのため CI の rest で、26.3 以下のシミュレーターでもう一度走らせる。購入した直後の一覧（`currentEntitlements`）には載っていないことがあるので、購入と返金は知らせの中身で決める（`Pro.learn`）。
 
 ## 1.3.0 で変えた事（2026-12-25）
-- 縦スクロール：縮小は写真が画面の幅いっぱいになる所まで（`smallestZoom = 1`。それより縮めた分は UIScrollView のはね返りで戻る）。ボタンは下へのスクロールで隠れ、上へのスクロールで出る（タップでも）。写真の位置ではなく指の動きで決める（`ScrollDirection`）：端のはね返りやピンチの後の戻りで、勝手に出入りしないようにするため。背景の色は、ボタンを隠しても変えない（向きが変わるたびに写真の間が白黒に入れ替わるため）。
+- 縦スクロール：縮小は写真が画面の幅いっぱいになる所まで（`smallestZoom = 1`。それより縮めた分は UIScrollView のはね返りで戻る）。ボタンは下へのスクロールで隠れ、上へのスクロールで出る（タップでも）。写真の位置ではなく指の動きで決める（`ScrollDirection`）：端のはね返りやピンチの後の戻りで、勝手に出入りしないようにするため。背景の色は、ボタンを隠しても変えない（向きが変わるたびに写真の間が白黒に入れ替わるため）。いちばん上でバーが消える時、指が触れている間に contentInset を詰めると、UIScrollView が写真を新しい端まで一気に動かし、写真が指より約 33pt 先へ跳ねた（動画で確認）。だから、写真がそこを通り過ぎるか止まるまでは余白を残す（`roomOfBar`）。
 - 「バックグラウンドで画面を隠す」（`SettingsKeys.hidesInBackground`、パスコードロックの画面の中）：ロックと同じ `AppLock.cover()` と `LockWindow` で覆い、パスコードがなければ錠前の代わりにアイコンの絵（`LibraryMark`）を出す。パスコードがオンの間はいつも隠れるので、スイッチはオンのまま動かせない。サイドボタンで消した時は直前に覆いが外れるので、`didEnterBackground` でも覆う。
 - 購入の確かめ直し：公開用の版は、起動のたびに App Store の記録を見る（`Pro.start`。入れ直した直後もここで Pro に戻る）。設定と Library Pro の画面の「購入を復元」は `AppStore.sync` で確かめ直し、結果をアラートで知らせる。
-- 利用者の版で無料版を見る：設定 › 情報 の「無料版として表示」。バナー・500 枚の上限・設定の「Library Pro」が、公開用の版と同じに出る。お店は `PretendShop`（お金はかからない。買った記録は UserDefaults）。オンにするたびに Pro の記録だけを消すので、入れ直した直後と同じになり、「購入を復元」を試せる。
+- 利用者の版で無料版を見る：設定 › 情報 の「無料版として表示」。バナー・500 枚の上限・設定の「Library Pro」が、公開用の版と同じに出る。お店は `PretendShop`（お金はかからない。買った記録は UserDefaults）。オンにするたびに Pro の記録だけを消すので、入れ直した直後と同じになり、「購入を復元」を試せる。オンにすると設定の上に行が増えるので、スイッチが画面の外へずれないように送る（`keepInSight`。XCUITest の `isHittable` は、中央が画面の下にはみ出した行でも true だったので、`frame` で確かめる）。
 - Google 連携の後始末（`LibraryStore+Google`）：起動の時に、鍵・設定・読んだ画像と、"google." のフォルダを消す。Library に保存した写真は残る。DB の項目（`isOnline` など）の名前は、開けなくならないように変えていない。

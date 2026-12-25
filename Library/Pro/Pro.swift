@@ -146,8 +146,8 @@ extension LibraryStore {
         (try? context.fetchCount(FetchDescriptor<Photo>(predicate: #Predicate { !$0.isOnline }))) ?? 0
     }
 
-    /// How many more it can keep.
-    var room: Int { photoLimit.map { max(0, $0 - keptPhotos) } ?? .max }
+    /// How many more it can keep, besides those on their way in.
+    var room: Int { photoLimit.map { max(0, $0 - keptPhotos - coming) } ?? .max }
 }
 
 extension AppAlert {

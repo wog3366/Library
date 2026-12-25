@@ -335,8 +335,44 @@ final class DeviceFilesTests: XCTestCase {
         XCTAssertEqual(names, ["a", "b", "c", "b"])
     }
 
-    /// Scrolled away, a file nobody waits for any more is not copied.
+    /// Scrolled away: a file nobody waits for any more is not copied to its end, but one of two waiting may go.
     func testCopyingStopsWhenNobodyWaits() async throws {
+        let (files, log) = (DeviceFiles(), Log())
+        let stopped = expectation(description: "the copy is given up")
+        let only = Task {
+            try await files.file(named: "a.gif") { file in
+                try Data(count: 10).write(to: file)
+                do {
+                    try await Task.sleep(for: .seconds(30))
+                } catch {
+                    stopped.fulfill()
+                    throw error
+                }
+            }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        only.cancel()
+        await fulfillment(of: [stopped], timeout: 10)
+        do {
+            _ = try await only.value
+            XCTFail("it was given up")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "\(error)")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("a.gif").path))
+
+        let first = Task { try await self.copy("b.gif", from: files, log: log, delay: .milliseconds(500)) }
+        try await Task.sleep(for: .milliseconds(100))
+        let second = Task { try await self.copy("b.gif", from: files, log: log) }
+        try await Task.sleep(for: .milliseconds(100))
+        first.cancel()
+        let copy = try await second.value
+        XCTAssertEqual(try Data(contentsOf: copy).count, 4000)
+        let names = await log.names
+        XCTAssertEqual(names, ["b.gif"])
+    }
+
+    func testOnlySoManyWorkAtATime() async throws {
         let turns = Turns(1)
         let first = Task { try await turns.during { try await Task.sleep(for: .seconds(1)) } }
         try await Task.sleep(for: .milliseconds(100))
@@ -424,7 +460,7 @@ final class DeviceMediaTests: XCTestCase {
         await waitUntil("the album") { library.photos(in: shown).count == 3 }
         let photos = library.photos(in: shown)
 
-        // The free version, with room for two: all of them, or none.
+        // The free version, with room for two: all of them, or none. Those on their way have their place already.
         let target = try XCTUnwrap(library.createFolder(named: "アルバム"))
         library.photoLimit = 2
         device.save(Set(photos.map(\.id)), to: target)
@@ -432,8 +468,16 @@ final class DeviceMediaTests: XCTestCase {
         XCTAssertEqual(library.alert?.leadsToPro, true)
         XCTAssertTrue(library.photos(in: target).isEmpty)
         library.alert = nil
+        device.save([photos[1].id, photos[2].id], to: target)
+        XCTAssertNil(library.alert)
+        XCTAssertEqual(library.room, 0)
+        device.save([photos[0].id], to: target)
+        XCTAssertEqual(library.alert?.leadsToPro, true)
+        await waitUntil("two are saved") { library.photos(in: target).count == 2 && library.importProgress == nil }
+        XCTAssertEqual(library.room, 0)
+        library.alert = nil
         library.photoLimit = nil
-        device.save(Set(photos.map(\.id)), to: target)
+        device.save([photos[0].id], to: target)
         await waitUntil("saved") { library.photos(in: target).count == 3 && library.importProgress == nil }
         XCTAssertNil(library.alert)
         let saved = library.photos(in: target)

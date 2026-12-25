@@ -44,6 +44,12 @@ struct RootView: View {
             }
         }
         .animation(.smooth(duration: 0.3), value: library.importProgress == nil)
+        // At the start as well: the App Store may have answered before this was here. Bought, it brings in what was shared
+        // and had no room.
+        .onChange(of: pro.photoLimit, initial: true) { old, limit in
+            library.photoLimit = limit
+            if limit != old { library.importSharedInbox() }
+        }
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 library.importSharedInbox()
@@ -57,11 +63,6 @@ struct RootView: View {
                 slideshow.isTransitioning = true
                 app.finishSlideshow(showing: slideshow.current)
             }
-        }
-        // Bought, it brings in what was shared and had no room.
-        .onChange(of: pro.photoLimit) { _, limit in
-            library.photoLimit = limit
-            library.importSharedInbox()
         }
         .sheet(isPresented: $app.isShowingPro) {
             NavigationStack { ProView(isSheet: true) }

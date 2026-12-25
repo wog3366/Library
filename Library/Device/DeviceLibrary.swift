@@ -182,6 +182,7 @@ final class DeviceLibrary {
             return
         }
         library.beginProgress(photos.count)
+        library.coming += photos.count
         let awake = KeepAwake()
         Task {
             var failed = 0
@@ -214,6 +215,7 @@ final class DeviceLibrary {
                 }
                 let copied = zip(part, copies).compactMap { ref, file in file.map { (id: ref.id, file: $0) } }
                 if !copied.isEmpty { library.keepDevicePhotos(copied, in: folderID) }
+                library.coming -= part.count
             }
             library.endProgress(photos.count)
             awake.end()

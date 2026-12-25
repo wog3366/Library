@@ -45,6 +45,9 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private var movedAt: CFTimeInterval = 0
     /// Which way the finger goes. Nil once there is a second one: they zoom.
     private var direction: ScrollDirection?
+    /// The room of a bar that went while the photos moved. It is kept until they have left it or lie still: taken away
+    /// under a finger, they would jump.
+    private var roomOfBar: CGFloat = 0
     private let swipeBack = SwipeBack()
 
     /// One video plays at a time, silently and over and over: the one nearest the middle of the screen.
@@ -141,6 +144,14 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             // Turned, the photos move along with the screen.
             arrange()
         }
+        if roomOfBar > 0 {
+            if contentOffset.y >= -safeAreaInsets.top {
+                roomOfBar = 0
+                contentInset = insets(at: zoomScale)
+            } else if !isMoving {
+                followBar()
+            }
+        }
         updatePages()
         updatePlace()
         updateEdgeEffect()
@@ -161,6 +172,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     /// Lays the photos out for the size of the screen, with what was in the middle of it there again.
     private func arrange() {
         arrangedSize = bounds.size
+        roomOfBar = 0
         layout = ReaderLayout(shapes: photos.map { shapes[$0.id] ?? $0.aspectRatio }, width: columnWidth)
         let zoom = zoomScale
         let size = CGSize(width: layout.width, height: layout.height)
@@ -190,7 +202,8 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private func insets(at zoom: CGFloat) -> UIEdgeInsets {
         let safe = safeAreaInsets
         let side = max(0, (columnWidth - layout.width * zoom) / 2)
-        return UIEdgeInsets(top: safe.top, left: safe.left + side, bottom: safe.bottom + ReaderLayout.gap, right: safe.right + side)
+        return UIEdgeInsets(top: max(safe.top, roomOfBar), left: safe.left + side,
+                            bottom: safe.bottom + ReaderLayout.gap, right: safe.right + side)
     }
 
     /// The nearest offset that shows nothing beyond the edges.
@@ -206,17 +219,27 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         super.safeAreaInsetsDidChange()
         setNeedsLayout()
         guard layout.count > 0, layout.width == columnWidth, bounds.size == arrangedSize else { return }
-        let wasAtTop = contentOffset.y <= -contentInset.top + 1
-        contentInset = insets(at: zoomScale)
         if startID != nil {
+            contentInset = insets(at: zoomScale)
             goToStart()
-        } else if !isTracking, !isDecelerating {
-            var target = clamped(contentOffset, at: zoomScale)
-            if wasAtTop { target.y = -contentInset.top }
-            guard target != contentOffset else { return }
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-                self.contentOffset = target
-            }
+        } else if isMoving {
+            roomOfBar = contentInset.top
+            contentInset = insets(at: zoomScale)
+        } else {
+            followBar()
+        }
+    }
+
+    private var isMoving: Bool { isDragging || isDecelerating || isZooming || isZoomBouncing }
+
+    private func followBar() {
+        let wasAtTop = contentOffset.y <= -contentInset.top + 1
+        roomOfBar = 0
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.contentInset = self.insets(at: self.zoomScale)
+            var target = self.clamped(self.contentOffset, at: self.zoomScale)
+            if wasAtTop { target.y = -self.contentInset.top }
+            if target != self.contentOffset { self.contentOffset = target }
         }
     }
 
@@ -349,6 +372,14 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         startID = nil
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        setNeedsLayout()
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        setNeedsLayout()
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {

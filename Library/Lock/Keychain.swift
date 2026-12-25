@@ -1,16 +1,12 @@
 import Foundation
 import Security
 
-/// Where a secret is kept: the key to the connected account, the passcode (tests keep them in memory).
+/// Where the passcode is kept (tests keep it in memory).
 protocol SecretStore: Sendable {
     /// Nil when there is nothing. Throws when it cannot be read now, as while the iPhone is locked.
     func load() throws -> Data?
     /// Nil removes it.
     func write(_ data: Data?) throws
-}
-
-extension SecretStore {
-    func read() -> Data? { try? load() }
 }
 
 /// One entry of this iPhone's keychain. It never leaves this iPhone, not even in its backups.

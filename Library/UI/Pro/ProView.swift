@@ -135,13 +135,15 @@ struct ProView: View {
 extension View {
     /// Tells what came of buying Pro or restoring it. Once for a whole sheet, as both the settings and `ProView` do that.
     func proNotice(_ pro: Pro) -> some View {
-        alert(pro.notice?.title ?? "",
-              isPresented: Binding(get: { pro.notice != nil }, set: { if !$0 { pro.notice = nil } }),
-              presenting: pro.notice) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { notice in
-            if !notice.message.isEmpty { Text(notice.message) }
-        }
+        // What came after the last sheet was closed is old news.
+        onAppear { pro.notice = nil }
+            .alert(pro.notice?.title ?? "",
+                   isPresented: Binding(get: { pro.notice != nil }, set: { if !$0 { pro.notice = nil } }),
+                   presenting: pro.notice) { _ in
+                Button("OK", role: .cancel) {}
+            } message: { notice in
+                if !notice.message.isEmpty { Text(notice.message) }
+            }
     }
 }
 

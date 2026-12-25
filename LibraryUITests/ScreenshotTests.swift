@@ -780,11 +780,19 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(photos[1].frame.minY - photos[0].frame.maxY, 8, accuracy: 1, "a little apart")
         snap("light-77-reader", settle: 0.5)
 
-        // The buttons go on the way down, and come back on the way up. The photos do not jump meanwhile.
+        // The buttons go on the way down, and come back on the way up. The photos do not jump meanwhile: they stay under the
+        // finger, which moves them no further than it goes itself (and a little less: it takes some points to begin).
         let scroll = waitFor("reader.scroll")
-        app.swipeUp()
+        let begin = waitFor("reader.photo.1").frame.minY
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
         XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3), "scrolling down hides the buttons")
         XCTAssertFalse(app.buttons["BackButton"].exists)
+        let (moved, finger) = (begin - waitFor("reader.photo.1").frame.minY, app.frame.height * 0.3)
+        XCTAssertLessThanOrEqual(moved, finger + 1)
+        XCTAssertGreaterThan(moved, finger - 40)
+        app.swipeUp()
         app.swipeUp()
         snap("light-78-reader-scrolled-down")
         app.swipeDown(velocity: .slow)
@@ -821,8 +829,10 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(readerPhotos()[0].frame.width, app.frame.width, accuracy: 1, "a double tap brings the normal size back")
         XCTAssertTrue(element("reader.sort").exists, "a double tap does not hide the buttons")
 
-        // Pinched smaller, they are as wide as the screen again once the fingers are gone. On one photo, so that both fingers
-        // start on the photos and not on the bar.
+        // Pinched smaller, they are as wide as the screen again once the fingers are gone. Without the buttons: with one of the
+        // fingers on them, the other scrolls.
+        scroll.tap()
+        XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3))
         let pinched = try middleReaderPhoto()
         waitFor(pinched.identifier).pinch(withScale: 0.4, velocity: -1.5)
         Thread.sleep(forTimeInterval: 1)
@@ -832,6 +842,9 @@ final class ScreenshotTests: XCTestCase {
         }
         XCTAssertTrue(readerPhotos().contains { $0.value == pinched.value }, "it is still there")
         snap("light-80-reader-pinched", settle: 0.3)
+        XCTAssertFalse(element("reader.sort").exists, "zooming does not bring the buttons back")
+        scroll.tap()
+        waitFor("reader.sort")
 
         // Turned, it stays at the photo it was at.
         let before = try middleReaderPhoto().value
@@ -1327,7 +1340,8 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["フォルダへ移動"].firstMatch.tap()
         let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '猫、'")).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '写真、'")).firstMatch.exists)
+        // The photos themselves are called "写真、" and their date.
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label MATCHES '写真、[0-9]+枚'")).firstMatch.exists)
         target.tap()
         XCTAssertTrue(element("photo.5").waitForNonExistence(timeout: 20), "it is stored in Library")
         app.buttons["BackButton"].firstMatch.tap()
@@ -1699,6 +1713,7 @@ final class ScreenshotTests: XCTestCase {
         snap("light-124-shows-free-off", settle: 0.5)
         flip("settings.showsFree")
         snap("light-125-shows-free-on")
+        XCTAssertLessThan(waitFor("settings.showsFree").frame.maxY, app.frame.maxY, "the switch stays in sight")
         waitFor("settings.done").tap()
         waitFor("banner")
         snap("light-126-owner-free-home")

@@ -340,7 +340,7 @@ final class AppLockTests: XCTestCase {
         XCTAssertFalse(open().usesBiometrics)
         try lock.turnOff()
         XCTAssertFalse(lock.isOn)
-        XCTAssertNil(keychain.read())
+        XCTAssertNil(try keychain.load())
         lock.lock()
         XCTAssertFalse(lock.isLocked)
         XCTAssertFalse(open().isLocked)

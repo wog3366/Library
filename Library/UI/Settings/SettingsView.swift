@@ -145,9 +145,12 @@ struct SettingsView: View {
                         LabeledContent("プラン", value: pro.isOn ? "Pro" : String(localized: "無料版"))
                         Toggle("無料版として表示", isOn: Binding(get: { pro.showsFreeVersion }, set: { pro.showFreeVersion($0) }))
                             .accessibilityIdentifier("settings.showsFree")
+                            .id(Self.showsFreeRow)
                     }
                 }
             }
+            // "Library Pro" comes and goes at the top; the switch stays in sight.
+            .keepInSight(Self.showsFreeRow, whenChanged: pro.showsFreeVersion)
             .environment(\.editMode, $editMode)
             .interactiveDismissDisabled(backup.isBusy)
             .navigationTitle("設定")
@@ -180,6 +183,8 @@ struct SettingsView: View {
         }
         .proNotice(pro)
     }
+
+    private static let showsFreeRow = "showsFree"
 
     private var showsDevice: Bool {
         device.canRead && library.folders.contains { $0.source != nil }
@@ -424,5 +429,14 @@ struct PresetEditorView: View {
             library.createPreset(name: name, folderIDs: ordered, shuffle: shuffle, returnsToStart: returnsToStart)
         }
         dismiss()
+    }
+}
+
+private extension View {
+    /// When rows above it come or go, the row `id` of this list stays in sight.
+    func keepInSight(_ id: String, whenChanged value: some Equatable) -> some View {
+        ScrollViewReader { list in
+            onChange(of: value) { list.scrollTo(id) }
+        }
     }
 }

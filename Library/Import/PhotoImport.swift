@@ -14,6 +14,7 @@ enum PhotoImport {
         let providers = results.map(\.itemProvider)
         var stored = [PhotoFiles.Stored?](repeating: nil, count: results.count)
         library.beginProgress(results.count)
+        library.coming += results.count
         // A long video, or one that is in iCloud, takes minutes; once the iPhone locks, nothing can be stored.
         let awake = KeepAwake()
         defer { awake.end() }
@@ -40,6 +41,7 @@ enum PhotoImport {
 
         let imported = stored.compactMap { $0 }
         let saved = library.addPhotos(imported, to: folderID, addedAt: start)
+        library.coming -= results.count
         library.endProgress(results.count)
         // Never delete originals that Library did not keep.
         guard saved else { return }

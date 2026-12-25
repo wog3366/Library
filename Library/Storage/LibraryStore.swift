@@ -109,6 +109,8 @@ final class LibraryStore {
     var alert: AppAlert?
     /// How many photos can be kept (`Pro`); nil for any number.
     var photoLimit: Int?
+    /// Photos that are being copied in and are not recorded yet: they have their place already.
+    @ObservationIgnored var coming = 0
     /// How many shared files had no room when that was last told.
     @ObservationIgnored private var toldWaiting = 0
     @ObservationIgnored private(set) var isImportingInbox = false
