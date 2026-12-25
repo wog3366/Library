@@ -16,8 +16,8 @@ struct FolderSummary: Identifiable, Hashable {
     let photoSort: PhotoSort
     /// Place in the folder order "カスタム".
     let sortIndex: Double
-    /// Set for an online folder, and for one that shows the Photos app.
-    var source: OnlineSource?
+    /// Set for a folder that shows the Photos app.
+    var source: DeviceSource?
     var showsImages = true
     var showsVideos = true
     /// Every photo in the folder, also those of a kind it does not show.
@@ -29,27 +29,17 @@ struct FolderSummary: Identifiable, Hashable {
     var isReading = false
 
     /// Shown in place of the cover while there is none.
-    var emptySymbol: String {
-        if isInbox { return "tray" }
-        return source.map { $0.isDevice } ?? true ? "photo.on.rectangle.angled" : "cloud"
-    }
+    var emptySymbol: String { isInbox ? "tray" : "photo.on.rectangle.angled" }
 
     /// In front of the name of a folder that is not one of the person's own.
     var markSymbol: String? {
         if isInbox { return "tray.fill" }
-        return source.map { $0.isDevice ? "photo.fill" : "cloud.fill" }
-    }
-
-    /// The name under its tile on the home screen, which has little room and marks a Google folder with a
-    /// cloud: without "Google", behind which the rest was cut off.
-    var tileTitle: String {
-        guard let source, !source.isDevice else { return name }
-        return name.replacingOccurrences(of: "Google", with: "").trimmingCharacters(in: .whitespaces)
+        return source == nil ? nil : "photo.fill"
     }
 
     /// The orders it can have: the photos of the Photos app are not arranged by hand here.
     var photoSorts: [PhotoSort] {
-        source?.isDevice == true ? PhotoSort.allCases.filter { $0 != .custom } : PhotoSort.allCases
+        source == nil ? PhotoSort.allCases : PhotoSort.allCases.filter { $0 != .custom }
     }
 
     /// On the home screen: every folder that has something to show, and "未分類" while it has photos (images
@@ -130,11 +120,13 @@ final class LibraryStore {
     init(container: ModelContainer) {
         self.container = container
         ensureInboxFolder()
+        removeGoogleFolders()
         reload()
     }
 
     static func open() throws -> LibraryStore {
         try LibraryPaths.prepare()
+        forgetGoogleAccount()
         let schema = Schema([Folder.self, Photo.self, SlideshowPreset.self])
         let configuration = ModelConfiguration(schema: schema, url: LibraryPaths.store, cloudKitDatabase: .none)
         let container = try ModelContainer(for: schema, configurations: [configuration])
@@ -147,7 +139,7 @@ final class LibraryStore {
 
     // MARK: - Progress
 
-    /// Photos on their way in (or out, from an account) are counted together on one badge: a job adds
+    /// Photos on their way in (or out of the Photos app) are counted together on one badge: a job adds
     /// its photos, advances once for each of them, and takes them off when it is done.
     func beginProgress(_ count: Int) {
         importProgress = ImportProgress(done: importProgress?.done ?? 0, total: (importProgress?.total ?? 0) + count)
@@ -177,11 +169,10 @@ final class LibraryStore {
         folders = all.map { folder in
             let id = folder.id
             let sort = PhotoSort(rawValue: folder.photoSortRaw) ?? .addedNewest
-            let source = OnlineSource(rawValue: folder.sourceRaw)
-            if let source, source.isDevice { return deviceSummary(of: folder, source: source) }
+            if let source = DeviceSource(rawValue: folder.sourceRaw) { return deviceSummary(of: folder, source: source) }
             let (images, videos) = (folder.showsImages, folder.showsVideos)
             @MainActor func count(images: Bool, videos: Bool) -> Int {
-                let shown = Self.shown(in: id, images: images, videos: videos, online: source != nil)
+                let shown = Self.shown(in: id, images: images, videos: videos)
                 return (try? context.fetchCount(FetchDescriptor<Photo>(predicate: shown))) ?? 0
             }
             let shownCount = count(images: images, videos: videos)
@@ -191,40 +182,36 @@ final class LibraryStore {
                 var descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.id == pinnedID && $0.folderID == id })
                 descriptor.fetchLimit = 1
                 pinned = (try? context.fetch(descriptor))?.first.flatMap { photo in
-                    let isShown = !photo.isHidden && (photo.kindRaw == MediaKind.image.rawValue ? images : videos)
-                    return isShown ? PhotoRef(photo, source: source, updatedAt: folder.lastAddedAt) : nil
+                    (photo.kindRaw == MediaKind.image.rawValue ? images : videos) ? PhotoRef(photo) : nil
                 }
             }
             var cover = pinned
             if cover == nil {
                 var coverDescriptor = FetchDescriptor<Photo>(
-                    predicate: Self.shown(in: id, images: images, videos: videos, online: source != nil), sortBy: sort.descriptors)
+                    predicate: Self.shown(in: id, images: images, videos: videos), sortBy: sort.descriptors)
                 coverDescriptor.fetchLimit = 1
-                cover = (try? context.fetch(coverDescriptor))?.first.map {
-                    PhotoRef($0, source: source, updatedAt: folder.lastAddedAt)
-                }
+                cover = (try? context.fetch(coverDescriptor))?.first.map { PhotoRef($0) }
             }
-            // "未分類" and the online folders are named in the language shown, whatever they were
-            // called when they were made.
-            let name = folder.isSystemInbox ? String(localized: "未分類") : (source?.title ?? folder.name)
+            // "未分類" is named in the language shown, whatever it was called when it was made.
+            let name = folder.isSystemInbox ? String(localized: "未分類") : folder.name
             return FolderSummary(id: id, name: name, createdAt: folder.createdAt,
                                  lastAddedAt: folder.lastAddedAt, isInbox: folder.isSystemInbox,
                                  count: shownCount, cover: cover, hasPinnedCover: pinned != nil,
-                                 photoSort: sort, sortIndex: folder.sortIndex, source: source,
+                                 photoSort: sort, sortIndex: folder.sortIndex,
                                  showsImages: images, showsVideos: videos,
                                  totalCount: images && videos ? shownCount : count(images: true, videos: true))
         }
     }
 
-    /// The photos a folder shows: of the kinds chosen for it, and in an online folder not hidden.
+    /// The photos a folder shows, of the kinds chosen for it.
     /// The plain folder of all kinds, the usual one, is asked for with its index alone.
-    private static func shown(in id: UUID, images: Bool, videos: Bool, online: Bool) -> Predicate<Photo> {
-        if images && videos && !online { return #Predicate<Photo> { $0.folderID == id } }
+    private static func shown(in id: UUID, images: Bool, videos: Bool) -> Predicate<Photo> {
+        if images && videos { return #Predicate<Photo> { $0.folderID == id } }
         // `MediaKind`: 0 is a picture, 1 and 2 move. From 1 to 0 there is nothing.
         let first = images ? 0 : 1
         let last = videos ? 2 : 0
         return #Predicate<Photo> {
-            $0.folderID == id && $0.kindRaw >= first && $0.kindRaw <= last && $0.isHidden == false
+            $0.folderID == id && $0.kindRaw >= first && $0.kindRaw <= last
         }
     }
 
@@ -240,15 +227,11 @@ final class LibraryStore {
     /// Photos of one folder, in the folder's chosen order unless another one is asked for.
     func photos(in folderID: UUID, sort: PhotoSort? = nil) -> [PhotoRef] {
         let folder = folder(id: folderID)
-        let source = folder?.source
-        let shown = Self.shown(in: folderID, images: folder?.showsImages ?? true, videos: folder?.showsVideos ?? true,
-                               online: source != nil)
         let order = sort ?? folder?.photoSort ?? .addedNewest
-        if let source, source.isDevice { return devicePhotos(in: folderID, source: source, sort: order) }
+        if folder?.source != nil { return devicePhotos(in: folderID, sort: order) }
+        let shown = Self.shown(in: folderID, images: folder?.showsImages ?? true, videos: folder?.showsVideos ?? true)
         let descriptor = FetchDescriptor<Photo>(predicate: shown, sortBy: order.descriptors)
-        return ((try? context.fetch(descriptor)) ?? []).map {
-            PhotoRef($0, source: source, updatedAt: folder?.lastAddedAt)
-        }
+        return ((try? context.fetch(descriptor)) ?? []).map { PhotoRef($0) }
     }
 
     /// Photos of several folders, folder by folder (used by custom slideshows).
@@ -330,7 +313,7 @@ final class LibraryStore {
     /// until then, so the photos stay where they are until they are moved by hand.
     func setPhotoSort(_ sort: PhotoSort, for folderID: UUID) {
         guard let folder = folderModel(folderID), sort == .random || folder.photoSortRaw != sort.rawValue else { return }
-        if OnlineSource(rawValue: folder.sourceRaw)?.isDevice == true {
+        if !folder.sourceRaw.isEmpty {
             guard sort != .custom else { return }
             // Nothing is recorded photo by photo here: the random order follows from a number.
             if sort == .random {
@@ -360,8 +343,8 @@ final class LibraryStore {
         commit()
     }
 
-    /// Deletes a folder, its photos and their files. "未分類" cannot be deleted, and an online folder
-    /// only goes when it is turned off in Settings (`removeOnlineFolder`).
+    /// Deletes a folder, its photos and their files. "未分類" cannot be deleted, and a folder of the Photos app
+    /// only goes when it is turned off in Settings (`removeDeviceFolder`).
     func deleteFolder(_ id: UUID) {
         guard let folder = folderModel(id), !folder.isSystemInbox, folder.sourceRaw.isEmpty else { return }
         delete(folder)
@@ -423,15 +406,13 @@ final class LibraryStore {
         }
     }
 
-    /// Deletes photos and their files. Those of online folders are not stored here: they are only hidden
+    /// Deletes photos and their files. Those of the Photos app are not stored here: they are only hidden
     /// ("非表示"), until their folder is updated.
     func deletePhotos(_ ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
-        let all = photoModels(ids)
-        for photo in all where photo.isOnline { photo.isHidden = true }
         hideDevicePhotos(ids)
         device.shown = [:]
-        let models = all.filter { !$0.isOnline }
+        let models = photoModels(ids)
         let files = models.map { RemovedFile($0) }
         releaseCovers(of: models)
         models.forEach { context.delete($0) }
@@ -439,14 +420,14 @@ final class LibraryStore {
         reload()
     }
 
-    /// Moves photos stored in Library to another folder (`OnlineLibrary.save` moves the others).
+    /// Moves photos stored in Library to another folder (`DeviceLibrary.save` copies those of the Photos app).
     func movePhotos(_ ids: Set<UUID>, to folderID: UUID) {
         guard !ids.isEmpty, let target = folderModel(folderID), target.sourceRaw.isEmpty else { return }
         // Moved photos are new to the target folder, so they come first in its "カスタム" and
         // "ランダム" orders.
         let front = lowest(\.sortIndex, in: target.id)
         let shuffleFront = lowest(\.shuffleIndex, in: target.id)
-        let moving = photoModels(ids).filter { $0.folderID != target.id && !$0.isOnline }
+        let moving = photoModels(ids).filter { $0.folderID != target.id }
             .sorted { $0.addedAt < $1.addedAt }
         releaseCovers(of: moving)
         for (offset, photo) in moving.enumerated() {
@@ -569,7 +550,7 @@ final class LibraryStore {
     /// photo, so the app calls it off the main thread; what is not saved yet is not in it.
     nonisolated static func backupManifest(of container: ModelContainer, appVersion: String) throws -> BackupManifest {
         let context = ModelContext(container)
-        // Online folders are not stored here, so they are not in it.
+        // What is in the Photos app is not stored here, so it is not in it.
         let folders = try context.fetch(FetchDescriptor<Folder>(predicate: #Predicate<Folder> { $0.sourceRaw == "" },
                                                                 sortBy: [SortDescriptor(\Folder.createdAt)]))
         let photos = try context.fetch(FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.isOnline == false },
@@ -822,11 +803,9 @@ final class LibraryStore {
         let name: String
         let edited: String?
         let revision: Int
-        let isOnline: Bool
 
         init(_ photo: Photo) {
             id = photo.id
-            isOnline = photo.isOnline
             name = photo.fileName
             edited = photo.editedFileName
             revision = photo.revision
@@ -838,11 +817,7 @@ final class LibraryStore {
         guard !files.isEmpty else { return }
         Task.detached(priority: .utility) {
             for file in files {
-                if file.isOnline {
-                    OnlineMedia.removeFiles(named: file.name)
-                } else {
-                    PhotoFiles.remove(fileName: file.name, editedFileName: file.edited)
-                }
+                PhotoFiles.remove(fileName: file.name, editedFileName: file.edited)
                 ImagePipeline.shared.removeDiskThumbnails(for: file.id, upToRevision: file.revision)
             }
         }

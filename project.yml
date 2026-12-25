@@ -28,7 +28,7 @@ settings:
     DEAD_CODE_STRIPPING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: NO
     SWIFT_EMIT_LOC_STRINGS: NO
-    # "personal": the owner's own Library, always Pro. "store": the one for the App Store (Library/Pro/Pro.swift).
+    # "personal": the owner's own Library, which is Pro. "store": the one for the App Store (Library/Pro/Pro.swift).
     LIBRARY_EDITION: personal
   configs:
     Release:

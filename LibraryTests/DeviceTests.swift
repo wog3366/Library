@@ -11,21 +11,21 @@ final class DeviceFolderTests: XCTestCase {
     /// A higher `number` came in later.
     private func photo(_ number: Int, taken: Int? = nil, kind: MediaKind = .image, in folderID: UUID) -> DevicePhoto {
         let identifier = String(format: "%08X-0000-4000-8000-000000000000/L0/001", number)
-        return DevicePhoto(id: DevicePhoto.id(of: identifier, in: folderID), key: OnlineItem.devicePrefix + identifier,
+        return DevicePhoto(id: DevicePhoto.id(of: identifier, in: folderID), key: DevicePhoto.keyPrefix + identifier,
                            addedAt: start + Double(number), takenAt: start + Double(taken ?? number),
                            pixelWidth: 40, pixelHeight: 30, kind: kind, duration: kind == .video ? 5 : 0, revision: 0)
     }
 
     private func numbers(_ photos: [PhotoRef]) -> [Int] {
-        photos.compactMap { $0.online.flatMap { Int(OnlineItem.name(in: $0.key).prefix(8), radix: 16) } }
+        photos.compactMap { $0.device.flatMap { Int(DevicePhoto.identifier(in: $0.key).prefix(8), radix: 16) } }
     }
 
     /// A folder of the Photos app with the photos `numbers`, the last one added first.
-    private func fill(_ source: OnlineSource = .device(album: nil), name: String? = nil, of store: LibraryStore,
+    private func fill(_ source: DeviceSource = .everything, name: String? = nil, of store: LibraryStore,
                       with numbers: [Int]) throws -> UUID {
         store.setDeviceAccess(true)
-        store.addOnlineFolder(source, name: name)
-        let folder = try XCTUnwrap(store.onlineFolder(source)).id
+        store.addDeviceFolder(source, name: name)
+        let folder = try XCTUnwrap(store.deviceFolder(source)).id
         store.setDevicePhotos(numbers.map { photo($0, in: folder) }, title: name, in: folder)
         return folder
     }
@@ -38,11 +38,13 @@ final class DeviceFolderTests: XCTestCase {
     func testTheFolderShowsThePhotosApp() throws {
         let store = try makeMemoryStore()
         store.setDeviceAccess(true)
-        store.addOnlineFolder(.device(album: nil))
-        var folder = try XCTUnwrap(store.onlineFolder(.device(album: nil)))
+        store.addDeviceFolder(.everything)
+        store.addDeviceFolder(.everything)
+        XCTAssertEqual(store.folders.filter { $0.source != nil }.count, 1)
+        var folder = try XCTUnwrap(store.deviceFolder(.everything))
         XCTAssertTrue(folder.isReading, "nothing is known yet")
         XCTAssertTrue(folder.isShownOnHome)
-        XCTAssertEqual(folder.name, "写真アプリ")
+        XCTAssertEqual(folder.name, "写真")
         XCTAssertEqual(folder.markSymbol, "photo.fill")
         XCTAssertFalse(folder.photoSorts.contains(.custom), "photos of the Photos app are not arranged here")
 
@@ -97,7 +99,7 @@ final class DeviceFolderTests: XCTestCase {
 
         // Photos that came in after it was shuffled come first, the latest in front.
         let late = [2, 1].map { number in
-            DevicePhoto(id: UUID(), key: OnlineItem.devicePrefix + String(format: "%08X", 100 + number), addedAt: .now + Double(number),
+            DevicePhoto(id: UUID(), key: DevicePhoto.keyPrefix + String(format: "%08X", 100 + number), addedAt: .now + Double(number),
                         takenAt: .now, pixelWidth: 4, pixelHeight: 3, kind: .image, duration: 0, revision: 0)
         }
         store.setDevicePhotos(late + (1...60).reversed().map { photo($0, in: folder) }, title: nil, in: folder)
@@ -134,35 +136,57 @@ final class DeviceFolderTests: XCTestCase {
         let store = try makeMemoryStore()
         let album = try XCTUnwrap(store.createFolder(named: "アルバム"))
         let everything = try fill(of: store, with: [3, 2, 1])
-        let favorites = try fill(.device(album: DeviceAlbum.favorites), of: store, with: [2, 1])
+        let favorites = try fill(.favorites, of: store, with: [2, 1])
         XCTAssertNotEqual(store.photos(in: everything)[1].id, store.photos(in: favorites)[0].id, "each folder has its own")
 
         let moved = store.photos(in: favorites)[0]
-        XCTAssertTrue(store.keepOnline([(id: moved.id, file: file("moved.jpg"))], in: album))
+        XCTAssertTrue(store.keepDevicePhotos([(id: moved.id, file: file("moved.jpg"))], in: album))
         XCTAssertEqual(numbers(store.photos(in: everything)), [3, 1])
         XCTAssertEqual(numbers(store.photos(in: favorites)), [1])
         let saved = store.photos(in: album)
         XCTAssertEqual(saved.map(\.takenAt), [moved.takenAt])
-        XCTAssertNil(saved[0].online)
+        XCTAssertFalse(saved[0].isOnDevice)
         // Saved already: it is not saved twice.
-        XCTAssertTrue(store.keepOnline([(id: moved.id, file: file("again.jpg"))], in: album))
+        XCTAssertTrue(store.keepDevicePhotos([(id: moved.id, file: file("again.jpg"))], in: album))
         XCTAssertEqual(store.photos(in: album).count, 1)
 
         store.deletePhotos([saved[0].id])
         XCTAssertEqual(numbers(store.photos(in: everything)), [3, 2, 1])
         XCTAssertEqual(numbers(store.photos(in: favorites)), [2, 1])
 
-        // Folders of the Photos app take nothing in.
-        store.movePhotos([store.photos(in: everything)[0].id], to: favorites)
-        XCTAssertEqual(numbers(store.photos(in: favorites)), [2, 1])
-        store.removeOnlineFolder(.device(album: DeviceAlbum.favorites))
-        XCTAssertNil(store.onlineFolder(.device(album: DeviceAlbum.favorites)))
+        store.removeDeviceFolder(.favorites)
+        XCTAssertNil(store.deviceFolder(.favorites))
         XCTAssertEqual(numbers(store.photos(in: everything)), [3, 2, 1])
+    }
+
+    /// What is in the Photos app is not Library's own: it is not moved, renamed or backed up, and takes nothing in.
+    func testAFolderOfThePhotosAppIsNoPlaceForPhotos() throws {
+        let store = try makeMemoryStore()
+        let album = try XCTUnwrap(store.createFolder(named: "アルバム"))
+        let folder = try fill(of: store, with: [2, 1])
+        XCTAssertTrue(store.addPhotos([file("own.jpg")], to: album))
+        let own = store.photos(in: album)[0].id
+
+        store.movePhotos([own], to: folder)
+        XCTAssertEqual(store.photos(in: album).map(\.id), [own])
+        store.movePhotos(Set(store.photos(in: folder).map(\.id)), to: album)
+        XCTAssertEqual(numbers(store.photos(in: folder)), [2, 1], "that takes copies of the files (`DeviceLibrary.save`)")
+        store.renameFolder(folder, to: "名前")
+        store.deleteFolder(folder)
+        XCTAssertEqual(store.folder(id: folder)?.name, "写真")
+        UserDefaults.standard.set(folder.uuidString, forKey: SettingsKeys.shareDestination)
+        defer { UserDefaults.standard.removeObject(forKey: SettingsKeys.shareDestination) }
+        XCTAssertNil(store.shareDestination)
+
+        store.deletePhotos([store.photos(in: folder)[0].id])
+        let manifest = try LibraryStore.backupManifest(of: store.container, appVersion: "1.3.0")
+        XCTAssertEqual(manifest.photos.map(\.id), [own], "nor what is hidden there")
+        XCTAssertFalse(manifest.folders.contains { $0.id == folder })
     }
 
     func testOnlyWithFullAccess() throws {
         let store = try makeMemoryStore()
-        let album = OnlineSource.device(album: "ABC/L0/040")
+        let album = DeviceSource(album: "ABC/L0/040")
         let folder = try fill(album, name: "旅", of: store, with: [2, 1])
         store.setPhotoSort(.addedOldest, for: folder)
         XCTAssertEqual(store.folder(id: folder)?.name, "旅")
@@ -196,8 +220,26 @@ final class DeviceFolderTests: XCTestCase {
         XCTAssertEqual(store.folder(id: folder)?.count, 1)
         XCTAssertEqual(store.folder(id: folder)?.totalCount, 3)
         store.setShownKinds(images: false, videos: true, for: folder)
-        XCTAssertEqual(numbers(store.photos(in: folder)), [3, 1])
+        XCTAssertEqual(numbers(store.photos(in: folder)), [3, 1], "a GIF moves: it goes with the videos")
         XCTAssertEqual(store.folder(id: folder)?.cover?.kind, .video)
+        store.setShownKinds(images: false, videos: false, for: folder)
+        XCTAssertTrue(store.photos(in: folder).isEmpty)
+        XCTAssertNil(store.folder(id: folder)?.cover)
+
+        // The same in a folder of Library.
+        let album = try XCTUnwrap(store.createFolder(named: "アルバム"))
+        for kind in MediaKind.allCases {
+            let photo = Photo(folderID: album, fileName: "\(kind)", addedAt: .now, takenAt: .now, pixelWidth: 4, pixelHeight: 3, fileSize: 1)
+            photo.kindRaw = kind.rawValue
+            store.context.insert(photo)
+        }
+        try store.context.save()
+        store.setShownKinds(images: false, videos: true, for: album)
+        XCTAssertEqual(Set(store.photos(in: album).map(\.kind)), [.animation, .video])
+        XCTAssertEqual(store.folder(id: album)?.count, 2)
+        store.setShownKinds(images: true, videos: false, for: album)
+        XCTAssertEqual(store.photos(in: album).map(\.kind), [.image])
+        XCTAssertEqual(store.folder(id: album)?.totalCount, 3)
     }
 
     func testAPhotoIsTheSameAtEveryStart() {
@@ -212,12 +254,104 @@ final class DeviceFolderTests: XCTestCase {
 
     /// The folders are recorded with it.
     func testSourcesAreReadAsTheyWereWritten() {
-        let sources = OnlineSource.google + [.device(album: nil), .device(album: DeviceAlbum.favorites), .device(album: "A:B/L0/040")]
-        for source in sources { XCTAssertEqual(OnlineSource(rawValue: source.rawValue), source) }
-        XCTAssertEqual(OnlineSource(rawValue: "device"), .device(album: nil))
-        XCTAssertNil(OnlineSource(rawValue: ""))
-        XCTAssertNil(OnlineSource(rawValue: "x.bookmarks"))
-        XCTAssertNil(OnlineSource.device(album: "A").title, "an album is called what it is called in the Photos app")
+        for source in [DeviceSource.everything, .favorites, DeviceSource(album: "A:B/L0/040")] {
+            XCTAssertEqual(DeviceSource(rawValue: source.rawValue), source)
+        }
+        // As 1.2.0 wrote them.
+        XCTAssertEqual(DeviceSource(rawValue: "device"), .everything)
+        XCTAssertEqual(DeviceSource(rawValue: "device:favorites"), .favorites)
+        XCTAssertNil(DeviceSource(rawValue: ""))
+        XCTAssertNil(DeviceSource(rawValue: "google.drive"))
+        XCTAssertNil(DeviceSource(album: "A").title, "an album is called what it is called in the Photos app")
+    }
+}
+
+/// The copies of files in the Photos app, which are kept for a while. The files are made up here.
+final class DeviceFilesTests: XCTestCase {
+    private let directory = LibraryPaths.device
+
+    override func setUp() async throws {
+        try? FileManager.default.removeItem(at: directory)
+        try LibraryPaths.prepare()
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Which files were copied, in their order.
+    private actor Log {
+        private(set) var names: [String] = []
+        func add(_ name: String) { names.append(name) }
+    }
+
+    private func copy(_ name: String, from files: DeviceFiles, log: Log, delay: Duration = .zero) async throws -> URL {
+        try await files.file(named: name) { file in
+            await log.add(name)
+            try await Task.sleep(for: delay)
+            try Data(count: 4000).write(to: file)
+        }
+    }
+
+    func testAFileIsCopiedOnceForEverybodyWaiting() async throws {
+        let (files, log) = (DeviceFiles(), Log())
+        let copies = try await withThrowingTaskGroup(of: URL.self) { group in
+            for _ in 0..<4 { group.addTask { try await self.copy("a.gif", from: files, log: log, delay: .milliseconds(300)) } }
+            return try await group.reduce(into: Set<URL>()) { $0.insert($1) }
+        }
+        XCTAssertEqual(copies.map(\.lastPathComponent), ["a.gif"])
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(copies.first)).count, 4000)
+        _ = try await copy("a.gif", from: files, log: log)
+        let names = await log.names
+        XCTAssertEqual(names, ["a.gif"], "it is still there")
+    }
+
+    func testAFileThatCannotBeCopied() async throws {
+        let (files, log) = (DeviceFiles(), Log())
+        do {
+            _ = try await files.file(named: "a.gif") { _ in throw CocoaError(.fileReadUnknown) }
+            XCTFail("it says why")
+        } catch {
+            XCTAssertEqual((error as? CocoaError)?.code, .fileReadUnknown)
+        }
+        _ = try await copy("a.gif", from: files, log: log)
+        let names = await log.names
+        XCTAssertEqual(names, ["a.gif"], "it is tried again")
+    }
+
+    func testWhatWasUsedLastIsKept() async throws {
+        // Room for two; making room for a third leaves three quarters of it.
+        let (files, log) = (DeviceFiles(limit: 11_000), Log())
+        for name in ["a", "b", "a", "c"] {
+            _ = try await copy(name, from: files, log: log)
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        // The third did not fit: the one that was not looked at again made room.
+        for name in ["a", "c"] { _ = try await copy(name, from: files, log: log) }
+        var names = await log.names
+        XCTAssertEqual(names, ["a", "b", "c"])
+        _ = try await copy("b", from: files, log: log)
+        names = await log.names
+        XCTAssertEqual(names, ["a", "b", "c", "b"])
+    }
+
+    /// Scrolled away, a file nobody waits for any more is not copied.
+    func testCopyingStopsWhenNobodyWaits() async throws {
+        let turns = Turns(1)
+        let first = Task { try await turns.during { try await Task.sleep(for: .seconds(1)) } }
+        try await Task.sleep(for: .milliseconds(100))
+        let second = Task { try await turns.during { XCTFail("it was given up") } }
+        try await Task.sleep(for: .milliseconds(100))
+        second.cancel()
+        do {
+            try await second.value
+            XCTFail("it was given up")
+        } catch {
+            XCTAssertTrue(error is CancellationError)
+        }
+        try await first.value
+        let third = try await turns.during { 3 }
+        XCTAssertEqual(third, 3)
     }
 }
 
@@ -254,9 +388,9 @@ final class DeviceMediaTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: SettingsKeys.devicePhotosOff)
         let library = try makeMemoryStore()
         let device = DeviceLibrary(library: library)
-        XCTAssertNil(library.onlineFolder(.device(album: nil)))
+        XCTAssertNil(library.deviceFolder(.everything))
         device.refresh()
-        let folder = try XCTUnwrap(library.onlineFolder(.device(album: nil))).id
+        let folder = try XCTUnwrap(library.deviceFolder(.everything)).id
         await waitUntil("the photos there are") { library.hasReadDevice(folder) }
         let before = library.photos(in: folder)
 
@@ -265,11 +399,55 @@ final class DeviceMediaTests: XCTestCase {
         await waitUntil("the new photos") { library.photos(in: folder).count == before.count + 3 }
         XCTAssertEqual(library.folder(id: folder)?.totalCount, before.count + 3)
 
-        device.setShown(true, for: .device(album: album.id), name: album.title)
-        let shown = try XCTUnwrap(library.onlineFolder(.device(album: album.id))).id
+        let source = DeviceSource(album: album.id)
+        device.setShown(true, for: source, name: album.title)
+        let shown = try XCTUnwrap(library.deviceFolder(source)).id
         await waitUntil("the album") { library.photos(in: shown).count == 3 }
-        device.setShown(false, for: .device(album: album.id))
-        XCTAssertNil(library.onlineFolder(.device(album: album.id)))
+        device.setShown(false, for: source)
+        XCTAssertNil(library.deviceFolder(source))
+    }
+
+    /// Moved into a folder of Library, photos of the Photos app are stored there, and shown only there while they are.
+    @MainActor
+    func testSavingPhotosOfThePhotosApp() async throws {
+        UserDefaults.standard.set(true, forKey: SettingsKeys.devicePhotosOff)
+        defer { UserDefaults.standard.removeObject(forKey: SettingsKeys.devicePhotosOff) }
+        let gif = SampleMedia.gif(size: CGSize(width: 60, height: 40), frames: 5, hue: 0.9)
+        let album = try await makeAlbum("検査 \(UUID().uuidString.prefix(8))", gif: gif)
+        let library = try makeMemoryStore()
+        let device = DeviceLibrary(library: library)
+        device.refresh()
+        XCTAssertTrue(library.folders.allSatisfy { $0.source == nil }, "everything was turned off")
+        let source = DeviceSource(album: album.id)
+        device.setShown(true, for: source, name: album.title)
+        let shown = try XCTUnwrap(library.deviceFolder(source)).id
+        await waitUntil("the album") { library.photos(in: shown).count == 3 }
+        let photos = library.photos(in: shown)
+
+        // The free version, with room for two: all of them, or none.
+        let target = try XCTUnwrap(library.createFolder(named: "アルバム"))
+        library.photoLimit = 2
+        device.save(Set(photos.map(\.id)), to: target)
+        XCTAssertNil(library.importProgress)
+        XCTAssertEqual(library.alert?.leadsToPro, true)
+        XCTAssertTrue(library.photos(in: target).isEmpty)
+        library.alert = nil
+        library.photoLimit = nil
+        device.save(Set(photos.map(\.id)), to: target)
+        await waitUntil("saved") { library.photos(in: target).count == 3 && library.importProgress == nil }
+        XCTAssertNil(library.alert)
+        let saved = library.photos(in: target)
+        XCTAssertEqual(saved.map(\.kind), photos.map(\.kind), "in the order they had")
+        XCTAssertEqual(saved.map(\.takenAt), photos.map(\.takenAt))
+        XCTAssertTrue(saved.allSatisfy { !$0.isOnDevice && FileManager.default.fileExists(atPath: $0.fileURL.path) })
+        XCTAssertEqual(try Data(contentsOf: saved[1].fileURL), gif)
+        XCTAssertTrue(library.photos(in: shown).isEmpty)
+
+        device.update(source)
+        await waitUntil("updated") { !device.isUpdating(source) }
+        XCTAssertTrue(library.photos(in: shown).isEmpty, "what is saved does not come back")
+        library.deletePhotos(Set(saved.map(\.id)))
+        XCTAssertEqual(library.photos(in: shown).map(\.id), photos.map(\.id), "deleted here, it is shown there again")
     }
 
     /// iOS tells that something changed; which folders were read before that is in the history of the Photos app.
@@ -312,7 +490,7 @@ final class DeviceMediaTests: XCTestCase {
         XCTAssertNil(DeviceReader.contents(of: "gone/L0/040", for: folder, watchedBy: changes))
         XCTAssertNotNil(DeviceReader.contents(of: DeviceAlbum.favorites, for: UUID(), watchedBy: DeviceChanges {}))
 
-        let refs = contents.photos.map { PhotoRef($0, folderID: folder, source: .device(album: album.id), updatedAt: nil) }
+        let refs = contents.photos.map { PhotoRef($0, folderID: folder, updatedAt: nil) }
         let device = DeviceMedia.shared
         for ref in refs {
             let thumbnail = await Task.detached { device.localThumbnail(of: ref, side: 30) }.value
@@ -333,8 +511,8 @@ final class DeviceMediaTests: XCTestCase {
         XCTAssertEqual(duration, 2, accuracy: 0.2)
 
         // The files, as they are shared, saved, and played in the case of a GIF.
-        let media = OnlineMedia(api: .stub { _ in .json("", status: 500) })
-        let copies = try await [media.file(for: refs[0]), media.file(for: refs[1]), media.file(for: refs[2])]
+        let files = DeviceFiles()
+        let copies = try await [files.file(for: refs[0]), files.file(for: refs[1]), files.file(for: refs[2])]
         XCTAssertEqual(try Data(contentsOf: copies[1]), gif)
         XCTAssertEqual(copies.map(\.pathExtension), ["mp4", "gif", "jpeg"])
         for copy in copies { try? FileManager.default.removeItem(at: copy) }

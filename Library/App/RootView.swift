@@ -3,7 +3,7 @@ import SwiftUI
 struct RootView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(AppModel.self) private var app
-    @Environment(OnlineLibrary.self) private var online
+    @Environment(DeviceLibrary.self) private var device
     @Environment(Pro.self) private var pro
     @Environment(\.scenePhase) private var scenePhase
 
@@ -47,7 +47,7 @@ struct RootView: View {
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 library.importSharedInbox()
-                online.device.refresh()
+                device.refresh()
             }
             // Out of sight a slideshow would only use the battery: its clock waits while the app is
             // not in front, and leaving the app ends it on its photo, as swiping down does.
@@ -65,6 +65,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $app.isShowingPro) {
             NavigationStack { ProView(isSheet: true) }
+                .proNotice(pro)
         }
         .alert(library.alert?.title ?? "",
                isPresented: Binding(get: { library.alert != nil }, set: { if !$0 { library.alert = nil } }),
@@ -79,7 +80,7 @@ struct RootView: View {
     }
 }
 
-/// Small glass capsule at the bottom while photos are being imported, or read from an online folder.
+/// Small glass capsule at the bottom while photos are being imported, or copied from the Photos app.
 struct ImportProgressBadge: View {
     let progress: ImportProgress
     /// How far it is from the bottom: above the buttons there, and in the viewer above the controls of a video.

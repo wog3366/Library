@@ -7,7 +7,7 @@ import UIKit
 /// "カスタム" (`ScrollViewGridInteractions`, as in the photo grid).
 struct HomeView: View {
     @Environment(LibraryStore.self) private var library
-    @Environment(OnlineLibrary.self) private var online
+    @Environment(DeviceLibrary.self) private var device
     @Environment(AppModel.self) private var app
     @AppStorage(SettingsKeys.folderSort) private var folderSortRaw = FolderSort.createdNewest.rawValue
     @AppStorage(SettingsKeys.homeColumns) private var storedColumns = 4
@@ -72,7 +72,7 @@ struct HomeView: View {
                             open(folder)
                         } label: {
                             FolderTile(folder: folder, columns: columns, coverHidden: menuFolderID == folder.id,
-                                       isUpdating: folder.source.map { online.isUpdating($0) } ?? false) {
+                                       isUpdating: folder.source.map { device.isUpdating($0) } ?? false) {
                                 tileFrames.covers[folder.id] = $0
                             }
                         }
@@ -160,13 +160,13 @@ struct HomeView: View {
     }
 
     /// The long-press menu of a folder: its thumbnail, and for folders other than "未分類" the name
-    /// and deleting. An online folder is updated here; it goes when it is turned off in Settings.
+    /// and deleting. A folder of the Photos app is updated here; it goes when it is turned off in Settings.
     private func folderMenuItems(_ id: UUID) -> [GridMenuItem] {
         guard let folder = library.folder(id: id) else { return [] }
         var items: [GridMenuItem] = []
         if let source = folder.source {
             items.append(GridMenuItem(title: String(localized: "更新"), systemImage: "arrow.clockwise") {
-                online.update(source)
+                device.update(source)
             })
         }
         if folder.count > 0 {
@@ -328,7 +328,7 @@ struct FolderTile: View {
     let columns: Int
     /// While its menu is open, the cover steps aside for the menu's lifted copy.
     var coverHidden = false
-    /// An online folder that is being read again.
+    /// A folder of the Photos app that is being read again.
     var isUpdating = false
     /// Where the cover is (window coordinates), for the long press and dragging on the home screen.
     var onCoverFrame: ((CGRect) -> Void)?
@@ -367,7 +367,7 @@ struct FolderTile: View {
                         .foregroundStyle(.secondary)
                         .symbolEffect(.rotate, options: .repeat(.continuous), isActive: isUpdating)
                 }
-                Text(folder.tileTitle)
+                Text(folder.name)
                     .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
                     .lineLimit(1)
             }

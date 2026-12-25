@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Shows the lock screen over everything of Library, also over its sheets and alerts and the pages of others in it.
+/// Shows the lock screen, or the cover, over everything of Library, also over its sheets and alerts and the pages of
+/// others in it.
 @MainActor
 final class LockWindow: UIWindow {
     private static var current: LockWindow?
@@ -26,7 +27,11 @@ final class LockWindow: UIWindow {
             update(lock)
         }
         observe(UIScene.willDeactivateNotification) { _ in lock.cover() }
-        observe(UIScene.didEnterBackgroundNotification) { _ in lock.lock() }
+        observe(UIScene.didEnterBackgroundNotification) { _ in
+            lock.lock()
+            // Without a passcode: with the side button, the cover was just taken off again (`appeared`).
+            lock.cover()
+        }
         // It was in the background, whether iOS said so or not.
         observe(UIScene.willEnterForegroundNotification) { _ in lock.lock() }
         observe(UIScene.didActivateNotification) { _ in lock.appeared() }
@@ -62,13 +67,13 @@ final class LockWindow: UIWindow {
         window.windowLevel = .alert + 1
         window.overrideUserInterfaceStyle = .dark
         window.tintColor = .white
-        // First only a color, on the screen at once. To draw the lock screen takes longer, the first time up to 7 seconds in a
+        // First only a color, on the screen at once. To draw the rest takes longer, the first time up to 7 seconds in a
         // simulator (CI, 2026-12-22), and for so long the app switcher would show what is under it.
         window.backgroundColor = UIColor(red: 0.17, green: 0.13, blue: 0.40, alpha: 1)
         window.rootViewController = UIViewController()
         window.isHidden = false
         CATransaction.flush()
-        let screen = UIHostingController(rootView: LockScreen(lock: lock))
+        let screen = UIHostingController(rootView: LockScreen(lock: lock, onlyHides: !lock.isLocked && !lock.isOn))
         screen.view.backgroundColor = .clear
         // For VoiceOver there is nothing behind it.
         screen.view.accessibilityViewIsModal = true

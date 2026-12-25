@@ -3,26 +3,26 @@ import UIKit
 /// Hands photos to the system share sheet (save to Photos, AirDrop, other apps…).
 @MainActor
 enum ExportService {
-    /// `completion` runs when the share sheet has closed (or could not open). The files of online photos
-    /// are read first; those that cannot be are left out, and the user is told.
+    /// `completion` runs when the share sheet has closed (or could not open). The files of photos in the Photos app
+    /// are copied first; those that cannot be are left out, and the user is told.
     static func share(_ refs: [PhotoRef], library: LibraryStore, completion: (() -> Void)? = nil) {
-        guard refs.contains(where: { $0.online != nil }) else {
+        guard refs.contains(where: \.isOnDevice) else {
             present(prepareFiles(refs), completion: completion)
             return
         }
         Task {
-            let online = refs.filter { $0.online != nil }
+            let onDevice = refs.filter(\.isOnDevice)
             var files: [UUID: URL] = [:]
-            library.beginProgress(online.count)
+            library.beginProgress(onDevice.count)
             await withTaskGroup(of: (UUID, URL?).self) { group in
-                for ref in online { group.addTask { (ref.id, await read(ref)) } }
+                for ref in onDevice { group.addTask { (ref.id, await copy(ref)) } }
                 for await (id, file) in group {
                     files[id] = file
                     library.advanceProgress()
                 }
             }
-            library.endProgress(online.count)
-            let urls = prepareFiles(refs.filter { $0.online == nil || files[$0.id] != nil }, online: files)
+            library.endProgress(onDevice.count)
+            let urls = prepareFiles(refs.filter { !$0.isOnDevice || files[$0.id] != nil }, copies: files)
             for file in files.values { try? FileManager.default.removeItem(at: file) }
             // The alert waits for the sheet to close: behind it, it would not be shown.
             present(urls) {
@@ -34,10 +34,10 @@ enum ExportService {
         }
     }
 
-    /// The file of an online photo under a name of its own: `OnlineMedia` may let go of it to make room
+    /// The file of a photo in the Photos app under a name of its own: `DeviceFiles` may let go of its copy to make room
     /// for the next ones.
-    private nonisolated static func read(_ ref: PhotoRef) async -> URL? {
-        guard let file = try? await OnlineMedia.shared.file(for: ref) else { return nil }
+    private nonisolated static func copy(_ ref: PhotoRef) async -> URL? {
+        guard let file = try? await DeviceFiles.shared.file(for: ref) else { return nil }
         let own = PhotoFiles.incomingURL(like: file)
         do {
             try FileManager.default.linkItem(at: file, to: own)
@@ -67,9 +67,9 @@ enum ExportService {
         presenter.present(controller, animated: true)
     }
 
-    /// Links (or copies) the files under readable names in a temporary folder. `online` has the files
-    /// read for photos that are not stored in Library.
-    static func prepareFiles(_ refs: [PhotoRef], online: [UUID: URL] = [:]) -> [URL] {
+    /// Links (or copies) the files under readable names in a temporary folder. `copies` has the files of the
+    /// photos that are not stored in Library.
+    static func prepareFiles(_ refs: [PhotoRef], copies: [UUID: URL] = [:]) -> [URL] {
         let directory = LibraryPaths.exports.appendingPathComponent(UUID().uuidString, isDirectory: true)
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -82,7 +82,7 @@ enum ExportService {
         /// The number for the next photo of the same second and type.
         var next: [String: Int] = [:]
         return refs.compactMap { ref in
-            let file = online[ref.id] ?? ref.fileURL
+            let file = copies[ref.id] ?? ref.fileURL
             let ext = file.pathExtension.isEmpty ? "jpg" : file.pathExtension
             let base = "Library_" + formatter.string(from: ref.takenAt)
             let plain = base + "." + ext

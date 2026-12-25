@@ -1,11 +1,12 @@
 import Photos
 import SwiftUI
 
-/// Settings, in this order: Library Pro (not in the owner's own Library), 表示, ライブラリ, 連携, パスコードロック, カスタムスライドショー, スライドショー (a page
-/// of its own, so that its sliders are not touched by mistake while scrolling), バックアップ, 情報.
+/// Settings, in this order: Library Pro (in the owner's own Library only with "無料版として表示"), 表示, ライブラリ, 連携,
+/// パスコードロック, カスタムスライドショー, スライドショー (a page of its own, so that its sliders are not touched by mistake
+/// while scrolling), バックアップ, 情報.
 struct SettingsView: View {
     @Environment(LibraryStore.self) private var library
-    @Environment(OnlineLibrary.self) private var online
+    @Environment(DeviceLibrary.self) private var device
     @Environment(AppLock.self) private var lock
     @Environment(Pro.self) private var pro
     @Environment(\.dismiss) private var dismiss
@@ -23,7 +24,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if !pro.isPersonal {
+                if pro.isForSale {
                     Section {
                         NavigationLink {
                             ProView()
@@ -35,6 +36,11 @@ struct SettingsView: View {
                             }
                         }
                         .accessibilityIdentifier("settings.pro")
+                        if !pro.isOn {
+                            Button("購入を復元") { Task { await pro.restore() } }
+                                .disabled(pro.isBusy)
+                                .accessibilityIdentifier("settings.restore")
+                        }
                     }
                     .task { await pro.loadPrice() }
                 }
@@ -68,22 +74,16 @@ struct SettingsView: View {
                         }
                     }
                     .accessibilityIdentifier("settings.shareDestination")
-                    Toggle("読み込み後に写真アプリから削除", isOn: deleteBinding)
+                    Toggle("読み込み後に「写真」から削除", isOn: deleteBinding)
                 }
 
                 Section("連携") {
                     NavigationLink {
                         DeviceSettingsView()
                     } label: {
-                        LabeledContent("写真アプリ", value: showsDevice ? String(localized: "連携中") : "")
+                        LabeledContent("写真", value: showsDevice ? String(localized: "連携中") : "")
                     }
                     .accessibilityIdentifier("settings.device")
-                    NavigationLink {
-                        GoogleSettingsView()
-                    } label: {
-                        LabeledContent("Google", value: online.scopes == nil ? "" : String(localized: "連携中"))
-                    }
-                    .accessibilityIdentifier("settings.google")
                 }
 
                 Section {
@@ -141,7 +141,11 @@ struct SettingsView: View {
 
                 Section("情報") {
                     LabeledContent("バージョン", value: Self.versionString)
-                    if pro.isPersonal { LabeledContent("プラン", value: "Pro") }
+                    if pro.isPersonal {
+                        LabeledContent("プラン", value: pro.isOn ? "Pro" : String(localized: "無料版"))
+                        Toggle("無料版として表示", isOn: Binding(get: { pro.showsFreeVersion }, set: { pro.showFreeVersion($0) }))
+                            .accessibilityIdentifier("settings.showsFree")
+                    }
                 }
             }
             .environment(\.editMode, $editMode)
@@ -174,22 +178,14 @@ struct SettingsView: View {
                 Text(permissionMessage ?? "")
             }
         }
-        .alert(online.alert?.title ?? "",
-               isPresented: Binding(get: { online.alert != nil }, set: { if !$0 { online.alert = nil } }),
-               presenting: online.alert) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { alert in
-            Text(alert.message)
-        }
-        .onAppear { online.isSettingsOpen = true }
-        .onDisappear { online.isSettingsOpen = false }
+        .proNotice(pro)
     }
 
     private var showsDevice: Bool {
-        online.device.canRead && library.folders.contains { $0.source?.isDevice == true }
+        device.canRead && library.folders.contains { $0.source != nil }
     }
 
-    /// The folders photos can be put in: online folders only show what is in the account.
+    /// The folders photos can be put in: those of the Photos app only show what is there.
     private var storedFolders: [FolderSummary] {
         (FolderSort(rawValue: folderSortRaw) ?? .createdNewest).sorted(library.folders.filter { $0.source == nil })
     }

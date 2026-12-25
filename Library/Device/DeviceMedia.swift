@@ -22,11 +22,11 @@ final class DeviceMedia: @unchecked Sendable {
     }()
 
     private func asset(of ref: PhotoRef) -> PHAsset? {
-        guard let origin = ref.online else { return nil }
+        guard let origin = ref.device else { return nil }
         // A `PHAsset` stays as it was when the photo is edited, so the revision is part of the key.
         let key = "\(origin.key)-\(ref.revision)" as NSString
         if let known = assets.object(forKey: key) { return known }
-        let identifier = OnlineItem.name(in: origin.key)
+        let identifier = DevicePhoto.identifier(in: origin.key)
         guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject else { return nil }
         assets.setObject(asset, forKey: key)
         return asset

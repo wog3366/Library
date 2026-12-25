@@ -1,9 +1,11 @@
 import SwiftUI
 
-/// Settings › パスコードロック: turning it on and off, the passcode, and whether Face ID can answer in its place.
+/// Settings › パスコードロック: turning it on and off, the passcode, and whether Face ID can answer in its place. Also
+/// whether Library is hidden while something else is in front, which it always is with a passcode.
 struct LockSettingsView: View {
     @Environment(AppLock.self) private var lock
     @Environment(\.openURL) private var openURL
+    @AppStorage(SettingsKeys.hidesInBackground) private var hidesInBackground = false
     @State private var purpose: PasscodeSheet.Purpose?
     /// Where the switch is while Face ID is being asked.
     @State private var wantsBiometrics: Bool?
@@ -31,6 +33,11 @@ struct LockSettingsView: View {
                 } footer: {
                     Text("パスコードを忘れると、Library を開けなくなります。")
                 }
+            }
+            Section {
+                Toggle("バックグラウンドで画面を隠す", isOn: lock.isOn ? .constant(true) : $hidesInBackground)
+                    .disabled(lock.isOn)
+                    .accessibilityIdentifier("lock.hides")
             }
         }
         .animation(.default, value: lock.isOn)

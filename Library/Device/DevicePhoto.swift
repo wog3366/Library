@@ -20,6 +20,12 @@ struct DevicePhoto: Identifiable, Hashable, Sendable {
 }
 
 extension DevicePhoto {
+    /// In front of the name the Photos app has for a photo, in its `key`.
+    static let keyPrefix = "device:"
+
+    /// `PHAsset.localIdentifier` of the photo with this `key`.
+    static func identifier(in key: String) -> String { String(key.dropFirst(keyPrefix.count)) }
+
     /// Nil for what is neither a picture nor a video.
     init?(_ asset: PHAsset, in folderID: UUID) {
         let kind: MediaKind
@@ -31,7 +37,7 @@ extension DevicePhoto {
         let added = asset.addedDate
         let taken = asset.creationDate ?? added ?? .distantPast
         self.init(id: Self.id(of: asset.localIdentifier, in: folderID),
-                  key: OnlineItem.devicePrefix + asset.localIdentifier,
+                  key: Self.keyPrefix + asset.localIdentifier,
                   addedAt: added ?? taken, takenAt: taken,
                   pixelWidth: asset.pixelWidth, pixelHeight: asset.pixelHeight,
                   kind: kind, duration: kind == .video ? asset.duration : 0,
@@ -121,17 +127,12 @@ extension DevicePhoto {
 }
 
 extension PhotoRef {
-    /// Where its file is kept is only known once it is read (`OnlineMedia`).
-    private static let notRead = PhotoFiles.onlineURL("device")
-
     /// `updatedAt` is when its folder was updated.
-    init(_ photo: DevicePhoto, folderID: UUID, source: OnlineSource, updatedAt: Date?) {
-        self.init(id: photo.id, folderID: folderID, fileURL: Self.notRead, originalURL: Self.notRead,
+    init(_ photo: DevicePhoto, folderID: UUID, updatedAt: Date?) {
+        // It has no file here (`DeviceFiles` makes a copy when one is needed).
+        self.init(id: photo.id, folderID: folderID, fileURL: LibraryPaths.device, originalURL: LibraryPaths.device,
                   revision: photo.revision, pixelWidth: photo.pixelWidth, pixelHeight: photo.pixelHeight,
                   addedAt: photo.addedAt, takenAt: photo.takenAt, hasEdit: false, kind: photo.kind,
-                  duration: photo.duration, online: OnlineOrigin(source: source, key: photo.key, updatedAt: updatedAt))
+                  duration: photo.duration, device: DeviceOrigin(key: photo.key, updatedAt: updatedAt))
     }
-
-    /// In the Photos app of this iPhone.
-    var isOnDevice: Bool { online?.source.isDevice == true }
 }

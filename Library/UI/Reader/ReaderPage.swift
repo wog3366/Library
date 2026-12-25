@@ -9,7 +9,7 @@ final class ReaderPage: UIView {
     let imageView = MediaImageView()
     private(set) var ref: PhotoRef?
     var index = 0
-    /// Told the shape of an online photo once its picture is there.
+    /// Told the shape of a photo in the Photos app once its picture is there.
     var onShape: (UUID, CGFloat) -> Void = { _, _ in }
     /// On the screen, not only near it: a GIF runs, and a picture that could not be read is tried again.
     var isOnScreen = false {
@@ -28,8 +28,8 @@ final class ReaderPage: UIView {
     private var hasPicture = false
     private var hasFailed = false
     private var loading: Task<Void, Never>?
-    /// Online photos only, once one has to be waited for.
-    private var status: OnlineStatusView?
+    /// Photos of the Photos app only, once one has to be waited for.
+    private var status: DeviceStatusView?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -67,7 +67,7 @@ final class ReaderPage: UIView {
         guard let ref, size > pictureSize, !hasFailed else { return }
         pictureSize = size
         loading?.cancel()
-        showStatus(ref.online != nil && imageView.image == nil ? .loading : .none)
+        showStatus(ref.isOnDevice && imageView.image == nil ? .loading : .none)
         loading = Task { [weak self] in
             if self?.imageView.image == nil {
                 let thumbnail = await ImagePipeline.shared.thumbnail(for: ref, pixelSide: Self.thumbnailSide)
@@ -86,7 +86,7 @@ final class ReaderPage: UIView {
             } else {
                 pictureSize = 0
                 hasFailed = true
-                showStatus(ref.online != nil && imageView.image == nil ? .failed : .none)
+                showStatus(ref.isOnDevice && imageView.image == nil ? .failed : .none)
             }
         }
     }
@@ -100,7 +100,7 @@ final class ReaderPage: UIView {
     private func set(_ image: UIImage, for ref: PhotoRef) {
         setImage(image)
         showStatus(.none)
-        if ref.online != nil { onShape(ref.id, ref.aspectRatio(shownIn: image)) }
+        if ref.isOnDevice { onShape(ref.id, ref.aspectRatio(shownIn: image)) }
     }
 
     /// The place of a picture still to come is grey; behind one that is there nothing shows, as it may
@@ -115,9 +115,9 @@ final class ReaderPage: UIView {
         imageView.startFrames(maxPixel: min(pictureSize, Self.largestFrame))
     }
 
-    private func showStatus(_ state: OnlineStatusView.State) {
+    private func showStatus(_ state: DeviceStatusView.State) {
         guard state != .none || status != nil else { return }
-        let view = status ?? OnlineStatusView()
+        let view = status ?? DeviceStatusView()
         if status == nil {
             view.frame = bounds
             addSubview(view)

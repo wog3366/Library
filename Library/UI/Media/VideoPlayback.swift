@@ -44,7 +44,7 @@ final class VideoPlayback {
     @ObservationIgnored private var subscriptions = Set<AnyCancellable>()
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var orientation = UIImage.Orientation.up
-    /// An online video is played while it is being read; if that fails, it is read whole first.
+    /// A video of the Photos app is played while it still comes from iCloud; if that fails, it is copied whole first.
     @ObservationIgnored private var isStreaming = false
     @ObservationIgnored private var isScrubbing = false
     @ObservationIgnored private var isSeeking = false
@@ -87,9 +87,9 @@ final class VideoPlayback {
         loading = Task { [weak self] in
             await PlaybackAudio.use(sound: !muted)
             guard !Task.isCancelled else { return }
-            if ref.online == nil {
+            if !ref.isOnDevice {
                 self?.open(AVURLAsset(url: ref.fileURL))
-            } else if let asset = await OnlineMedia.shared.stream(of: ref) {
+            } else if let asset = await DeviceMedia.shared.video(of: ref) {
                 guard !Task.isCancelled else { return }
                 self?.isStreaming = (asset as? AVURLAsset)?.url.isFileURL != true
                 self?.open(asset)
@@ -129,7 +129,7 @@ final class VideoPlayback {
         updateEnd()
     }
 
-    /// Starts over a video that could not be played (an online one, when the network is back).
+    /// Starts over a video that could not be played (one in iCloud, when the network is back).
     func retry() {
         guard let ref, let layer else { return }
         stop()
@@ -177,10 +177,10 @@ final class VideoPlayback {
         player.preventsDisplaySleepDuringVideoPlayback = !goesRound
     }
 
-    /// Reads an online video to its end before playing it.
+    /// Copies a video of the Photos app whole before playing it.
     private func openWhole(_ ref: PhotoRef) async {
         do {
-            let file = try await OnlineMedia.shared.file(for: ref)
+            let file = try await DeviceFiles.shared.file(for: ref)
             guard photoID == ref.id, !Task.isCancelled else { return }
             open(AVURLAsset(url: file))
         } catch {

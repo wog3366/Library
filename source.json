@@ -13,7 +13,7 @@
       "bundleIdentifier": "io.github.wog3366.library",
       "developerName": "Personal",
       "subtitle": "オフラインの写真フォルダとスライドショー",
-      "localizedDescription": "写真アプリとは別に、端末の中だけで写真・GIF・動画をフォルダに整理して眺めるアプリです。写真アプリからの読み込み、Safari や X の共有からの保存、ズームできる詳細表示、間隔を選べるスライドショー（順番・シャッフル・フォルダを組み合わせたカスタム）、切り取り・回転・明るさなどの編集ができます。Google と連携すると、Google フォトと Google ドライブの写真も見られます。通信は Google と連携した時だけ行います。",
+      "localizedDescription": "iPhone の「写真」とは別に、端末の中だけで写真・GIF・動画をフォルダに整理して眺めるアプリです。「写真」からの読み込み、Safari や X の共有からの保存、ズームできる詳細表示、縦スクロール、間隔を選べるスライドショー（順番・シャッフル・フォルダを組み合わせたカスタム）、切り取り・回転・明るさなどの編集ができます。「写真」にある写真を、保存せずに見ることもできます。Library は通信しません（iCloud にだけある写真は iOS が取り寄せます）。",
       "iconURL": "https://raw.githubusercontent.com/wog3366/Library/main/docs/icon.png",
       "tintColor": "5E57E1",
       "category": "photo-video",
@@ -23,8 +23,8 @@
         ],
         "privacy": {
           "NSFaceIDUsageDescription": "Library のロックを解除するときに使います。",
-          "NSPhotoLibraryAddUsageDescription": "書き出した写真を写真アプリに保存するときに使います。",
-          "NSPhotoLibraryUsageDescription": "写真アプリの写真を Library で見るためと、「読み込み後に写真アプリから削除」をオンにしたときに、読み込んだ元の写真を削除するために使います。"
+          "NSPhotoLibraryAddUsageDescription": "書き出した写真を「写真」に保存するときに使います。",
+          "NSPhotoLibraryUsageDescription": "「写真」にある写真を Library で見るためと、「読み込み後に『写真』から削除」をオンにしたときに、読み込んだ元の写真を削除するために使います。"
         }
       },
       "versions": [

@@ -33,8 +33,7 @@ enum DebugSeeder {
         let fileManager = FileManager.default
         try? fileManager.removeItem(at: LibraryPaths.root)
         try? fileManager.removeItem(at: LibraryPaths.thumbnails)
-        try? fileManager.removeItem(at: LibraryPaths.online)
-        try? GoogleAccount.keychain.write(nil)
+        try? fileManager.removeItem(at: LibraryPaths.device)
         try? AppLock.keychain.write(nil)
         if let domain = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: domain)

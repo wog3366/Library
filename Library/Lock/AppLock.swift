@@ -2,7 +2,8 @@ import Foundation
 import Observation
 
 /// The passcode lock (Settings › パスコードロック). The passcode is Library's own, not that of the iPhone, and is asked
-/// for whenever Library was out of sight; Face ID can answer in its place.
+/// for whenever Library was out of sight; Face ID can answer in its place. Without a passcode, Library can still be hidden
+/// while something else is in front ("バックグラウンドで画面を隠す").
 @MainActor
 @Observable
 final class AppLock {
@@ -29,8 +30,8 @@ final class AppLock {
 
     private var record: Record?
     private(set) var isLocked = false
-    /// Library is not in front but may still be seen, as in the app switcher: the lock screen is over it, though it is
-    /// not locked yet. Waiting for the background would be too late: iOS showed the photos there.
+    /// Library is not in front but may still be seen, as in the app switcher: the lock screen is over it (without a
+    /// passcode, a cover), though it is not locked. Waiting for the background would be too late: iOS showed the photos there.
     private(set) var isCovered = false
     /// Whether the lock screen shows its keys: not before Face ID was tried, nor in the app switcher.
     private(set) var asksPasscode = false
@@ -54,6 +55,8 @@ final class AppLock {
     }
 
     var isOn: Bool { record != nil }
+    /// "バックグラウンドで画面を隠す", which counts while there is no passcode: with one, Library is always hidden.
+    private var hidesInBackground: Bool { defaults.bool(forKey: SettingsKeys.hidesInBackground) }
     /// How many digits the passcode has.
     var length: Int { record?.passcode.length ?? 6 }
     var failures: Int { record?.failures ?? 0 }
@@ -83,7 +86,7 @@ final class AppLock {
     /// Something else comes to the front, or Library is about to go out of sight. Not when Library itself asks for
     /// Face ID, which is also something else.
     func cover() {
-        guard record != nil, !isLocked, !isCovered, !isAskingBiometrics else { return }
+        guard isOn || hidesInBackground, !isLocked, !isCovered, !isAskingBiometrics else { return }
         asksPasscode = false
         isCovered = true
         onChange()

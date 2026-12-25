@@ -331,8 +331,8 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
     let scrollView = UIScrollView()
     let imageView = MediaImageView()
     private(set) var ref: PhotoRef?
-    /// Online photos only, once one has to be waited for.
-    private var status: OnlineStatusView?
+    /// Photos of the Photos app only, once one has to be waited for.
+    private var status: DeviceStatusView?
     private var displayPixelSize = 2048
     private var loadTask: Task<Void, Never>?
     private var detailTask: Task<Void, Never>?
@@ -395,27 +395,27 @@ final class ZoomCell: UICollectionViewCell, UIScrollViewDelegate {
 
     private func load(_ ref: PhotoRef) {
         loadTask?.cancel()
-        showStatus(ref.online != nil && imageView.image == nil ? .loading : .none)
+        showStatus(ref.isOnDevice && imageView.image == nil ? .loading : .none)
         let maxPixel = displayPixelSize
         loadTask = Task { @MainActor [weak self] in
             let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: maxPixel)
             guard let self, self.ref == ref, !Task.isCancelled else { return }
-            showStatus(ref.online != nil && imageView.image == nil && image == nil ? .failed : .none)
+            showStatus(ref.isOnDevice && imageView.image == nil && image == nil ? .failed : .none)
             guard let image, !hasDetail, !imageView.showsFrames else { return }
             imageView.image = image
-            // What the account says about the size of an online photo may be wrong; the picture is right.
-            if ref.online != nil, isAtMinimumZoom { layoutImage() }
+            // What the Photos app says about the size of a photo may be wrong; the picture is right.
+            if ref.isOnDevice, isAtMinimumZoom { layoutImage() }
         }
     }
 
-    /// Shown again: an online photo that could not be read is tried once more.
+    /// Shown again: a photo that could not be read from iCloud is tried once more.
     func retryIfFailed() {
         if let ref, status?.state == .failed { load(ref) }
     }
 
-    private func showStatus(_ state: OnlineStatusView.State) {
+    private func showStatus(_ state: DeviceStatusView.State) {
         guard state != .none || status != nil else { return }
-        let view = status ?? OnlineStatusView()
+        let view = status ?? DeviceStatusView()
         if status == nil {
             view.frame = contentView.bounds
             contentView.addSubview(view)

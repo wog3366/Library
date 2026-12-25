@@ -19,7 +19,7 @@ final class SlideshowSession {
         case vertical
     }
 
-    /// How long an online photo or video that has not been read yet keeps the slideshow waiting.
+    /// How long a photo or video that still comes from iCloud keeps the slideshow waiting.
     static let longestWait: Double = 15
 
     private(set) var photos: [PhotoRef]
@@ -50,7 +50,7 @@ final class SlideshowSession {
     @ObservationIgnored var isZoomed = false
     /// False while the app is not in front (the app switcher, Control Center): the clock waits.
     @ObservationIgnored var isAppActive = true
-    /// The photo shown is an online one that is not there yet: the clock waits a while for it.
+    /// The photo shown is one of the Photos app that is not there yet: the clock waits a while for it.
     @ObservationIgnored var isLoading = false
     @ObservationIgnored private var waited: Double = 0
     /// The buttons over the photo, as in the viewer: hidden at the start, shown and hidden by a tap,

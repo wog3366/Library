@@ -134,6 +134,34 @@ final class AppLockTests: XCTestCase {
         XCTAssertTrue(lock.isCovered)
     }
 
+    /// "バックグラウンドで画面を隠す", without a passcode: it is covered in the same way, and there is nothing to open.
+    func testItCanBeHiddenWithoutAPasscode() async throws {
+        defaults.set(true, forKey: SettingsKeys.hidesInBackground)
+        let lock = open()
+        XCTAssertFalse(lock.isCovered, "not while it starts")
+        var seen: [Bool] = []
+        lock.onChange = { seen.append(lock.isCovered) }
+        lock.cover()
+        lock.lock()
+        lock.cover()
+        XCTAssertFalse(lock.isLocked)
+        XCTAssertFalse(lock.isOn)
+        lock.lock()
+        await lock.appeared().value
+        XCTAssertFalse(lock.asksPasscode)
+        XCTAssertEqual(seen, [true, false])
+
+        // The side button: Library was in front for a moment, and is covered again before it goes out of sight.
+        lock.lock()
+        lock.cover()
+        XCTAssertEqual(seen, [true, false, true])
+        await lock.appeared().value
+
+        defaults.removeObject(forKey: SettingsKeys.hidesInBackground)
+        lock.cover()
+        XCTAssertFalse(lock.isCovered)
+    }
+
     func testAfterManyWrongPasscodesItWaits() async throws {
         let lock = try await openWithPasscode()
         lock.lock()

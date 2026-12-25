@@ -1,4 +1,4 @@
-/* The look of the pages in docs/ (index.html and connect.html). */
+/* The look of index.html. */
 :root {
   --bg: #F2F2F7;
   --card: #FFFFFF;
@@ -95,10 +95,6 @@ li { margin: 6px 0; }
   border: 0; border-radius: var(--r-ctl); background: var(--soft); color: var(--accent);
   font: inherit; font-size: 15px; font-weight: 600; cursor: pointer;
 }
-/* In a list there is less room: the button goes below, so that a short text stays on one line. */
-li .copy { flex-wrap: wrap; }
-li .copy code { flex: 99 1 240px; }
-li .copy button { flex: 1 0 100px; min-height: 42px; }
 .addr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight: 600; }
 footer { padding: 6px 4px; font-size: 14px; color: var(--sub); }
 footer ul { padding-left: 1.2em; }

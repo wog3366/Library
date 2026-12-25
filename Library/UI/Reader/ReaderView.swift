@@ -59,8 +59,8 @@ final class ReaderModel: Hashable {
 }
 
 /// "縦スクロール": the photos of a folder in one column, whole and a little apart, to scroll and zoom like a
-/// page in a browser. A tap hides the buttons and brings them back; a swipe to the right goes back to
-/// the grid. The order chosen here, or shuffled, lasts until then.
+/// page in a browser. The buttons go on the way down and come back on the way up, and at a tap; a swipe to the
+/// right goes back to the grid. The order chosen here, or shuffled, lasts until then.
 struct ReaderView: View {
     let model: ReaderModel
     @Environment(LibraryStore.self) private var library
@@ -69,11 +69,11 @@ struct ReaderView: View {
     @State private var chromeVisible = true
 
     var body: some View {
-        ReaderPhotos(model: model, version: model.version) {
-            withAnimation(.easeInOut(duration: 0.2)) { chromeVisible.toggle() }
-        }
+        ReaderPhotos(model: model, version: model.version,
+                     onTap: { showChrome(!chromeVisible) }, onScroll: { showChrome($0) })
         .ignoresSafeArea()
-        .background(chromeVisible ? Color(.systemBackground) : .black, ignoresSafeAreaEdges: .all)
+        // The same without the buttons: between the photos it would flicker with every turn of the scrolling.
+        .background(Color(.systemBackground), ignoresSafeAreaEdges: .all)
         .navigationTitle(library.folder(id: model.grid.folderID)?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
@@ -106,6 +106,11 @@ struct ReaderView: View {
         }
     }
 
+    private func showChrome(_ isVisible: Bool) {
+        guard isVisible != chromeVisible else { return }
+        withAnimation(.easeInOut(duration: 0.2)) { chromeVisible = isVisible }
+    }
+
     private var sorts: [PhotoSort] { library.folder(id: model.grid.folderID)?.photoSorts ?? PhotoSort.allCases }
 
     private func sortToggle(_ sort: PhotoSort) -> some View {
@@ -118,6 +123,7 @@ private struct ReaderPhotos: UIViewRepresentable {
     let model: ReaderModel
     let version: Int
     let onTap: () -> Void
+    let onScroll: (Bool) -> Void
 
     final class Coordinator {
         var version: Int?
@@ -135,6 +141,7 @@ private struct ReaderPhotos: UIViewRepresentable {
 
     func updateUIView(_ view: ReaderScrollView, context: Context) {
         view.onTap = onTap
+        view.onScroll = onScroll
         let shown = context.coordinator
         guard shown.version != version else { return }
         if shown.version == nil {

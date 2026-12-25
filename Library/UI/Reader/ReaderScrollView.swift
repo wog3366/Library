@@ -4,13 +4,14 @@ import UIKit
 /// them all along like the pictures of a page in a browser. There are pages only for the photos on the
 /// screen and up to a screen away from it.
 final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-    static let smallestZoom: CGFloat = 0.3
+    /// The photos as wide as the screen. Pinched smaller they follow the fingers a little, and spring back.
+    static let smallestZoom: CGFloat = 1
     static let largestZoom: CGFloat = 5
     private static let doubleTapZoom: CGFloat = 2
-    /// How far the time reaches from the side of the screen.
-    private static let statusBarSide: CGFloat = 96
 
     var onTap: () -> Void = {}
+    /// A finger scrolls up the photos (true), or down.
+    var onScroll: (Bool) -> Void = { _ in }
     /// The photo in the middle of the screen, each time it is another one.
     var onCurrent: (UUID) -> Void = { _ in }
 
@@ -26,7 +27,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private let strip = UIView()
     private(set) var photos: [PhotoRef] = []
     private(set) var layout = ReaderLayout(shapes: [], width: 0)
-    /// What online photos turned out to look like, where their account said otherwise.
+    /// What photos of the Photos app turned out to look like, where it had said otherwise.
     private var shapes: [UUID: CGFloat] = [:]
     private var pages: [UUID: ReaderPage] = [:]
     private var sparePages: [ReaderPage] = []
@@ -38,10 +39,12 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private var currentID: UUID?
     private var arrangedSize = CGSize.zero
     private var isZoomingByTap = false
-    /// The shape of an online photo came to light while zooming: room is made for it afterwards.
+    /// The shape of a photo came to light while zooming: room is made for it afterwards.
     private var hasNewShapes = false
     /// When the photos moved last: a tap that only stops them is not one for the buttons.
     private var movedAt: CFTimeInterval = 0
+    /// Which way the finger goes. Nil once there is a second one: they zoom.
+    private var direction: ScrollDirection?
     private let swipeBack = SwipeBack()
 
     /// One video plays at a time, silently and over and over: the one nearest the middle of the screen.
@@ -68,6 +71,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             addGestureRecognizer(tap)
         }
         swipeBack.mayBegin = { [weak self] in self?.isAtLeftEdge ?? false }
+        panGestureRecognizer.addTarget(self, action: #selector(followFinger))
     }
 
     required init?(coder: NSCoder) {
@@ -143,11 +147,10 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         chooseVideo()
     }
 
-    /// Over dark photos iOS darkens all there is under the bar, also the white page beside them. It does so for the
-    /// status bar, which is not shown in landscape, and is on the page alone once the photos are narrow enough.
+    /// Over dark photos iOS darkens all there is under the bar, in landscape also the white page beside them. It does so
+    /// for the status bar, which is not shown there.
     private func updateEdgeEffect() {
-        let page = (bounds.width - layout.width * zoomScale) / 2
-        let hides = page > Self.statusBarSide || traitCollection.verticalSizeClass == .compact
+        let hides = traitCollection.verticalSizeClass == .compact
         if topEdgeEffect.isHidden != hides { topEdgeEffect.isHidden = hides }
     }
 
@@ -183,7 +186,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         contentOffset = clamped(CGPoint(x: -contentInset.left, y: top), at: zoomScale)
     }
 
-    /// Clear of the bar, the status bar and the home indicator; and in the middle while narrower than the screen.
+    /// Clear of the bar, the status bar and the home indicator; and in the middle while pinched narrower than the screen.
     private func insets(at zoom: CGFloat) -> UIEdgeInsets {
         let safe = safeAreaInsets
         let side = max(0, (columnWidth - layout.width * zoom) / 2)
@@ -236,7 +239,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             let page = pages[ref.id] ?? addPage(for: ref, at: index)
             page.isOnScreen = shown.contains(index)
             // What is only near is read for the normal size; what is on the screen, as sharp as it shows.
-            let width = screenWidth * (page.isOnScreen ? zoom : min(zoom, 1))
+            let width = screenWidth * (page.isOnScreen ? max(zoom, 1) : 1)
             if !isPinching || page.pictureSize == 0 {
                 page.load(size: ReaderPicture.longSide(shape: ref.aspectRatio, width: width,
                                                        available: max(ref.pixelWidth, ref.pixelHeight)))
@@ -275,7 +278,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         sparePages.append(page)
     }
 
-    /// An online photo has come and is not of the shape its account gave: the others make room.
+    /// A photo of the Photos app has come and is not of the shape it was said to be: the others make room.
     private func found(_ shape: CGFloat, of id: UUID) {
         guard shape.isFinite, shape > 0, let page = pages[id], page.index < layout.count else { return }
         let height = layout.frame(at: page.index).height
@@ -350,7 +353,23 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         startID = nil
+        onScroll(true)
         return true
+    }
+
+    /// By the finger, not by where the photos are: they also move back by themselves, at the ends and after a pinch.
+    @objc private func followFinger(_ pan: UIPanGestureRecognizer) {
+        switch pan.state {
+        case .began, .changed:
+            if pan.state == .began { direction = ScrollDirection() }
+            if pan.numberOfTouches > 1 { direction = nil }
+            if let isUp = direction?.move(to: pan.translation(in: superview).y) { onScroll(isUp) }
+        case .ended:
+            if direction != nil, let isUp = ScrollDirection.flick(pan.velocity(in: superview)) { onScroll(isUp) }
+            direction = nil
+        default:
+            direction = nil
+        }
     }
 
     func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {

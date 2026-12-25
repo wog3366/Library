@@ -1,7 +1,7 @@
 import UIKit
 
-/// In the middle of an online photo that is not there yet: it is being read, or could not be.
-final class OnlineStatusView: UIView {
+/// In the middle of a photo of the Photos app that is not there yet: it is being read (from iCloud), or could not be.
+final class DeviceStatusView: UIView {
     enum State {
         case none
         case loading

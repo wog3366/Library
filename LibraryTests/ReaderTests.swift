@@ -194,12 +194,43 @@ final class ReaderTests: XCTestCase {
                 XCTAssertEqual(page.isOnScreen, page.frame.intersects(reader.bounds))
             }
         }
-        // Zoomed out, there are more of them.
-        reader.show(photos, from: photos[200].id)
-        reader.zoomScale = ReaderScrollView.smallestZoom
-        reader.layoutIfNeeded()
-        XCTAssertGreaterThan(pages(of: reader).filter(\.isOnScreen).count, 4)
-        XCTAssertLessThan(pages(of: reader).count, 24)
+    }
+
+    /// Smaller than the screen is wide, the photos are only while two fingers hold them there.
+    @MainActor
+    func testTheNormalSizeIsTheSmallest() throws {
+        let (reader, window) = try makeReader(refs(50), from: 20)
+        defer { window.isHidden = true }
+        XCTAssertTrue(reader.bouncesZoom)
+        for (zoom, expected) in [(0.4, 1.0), (3, 3), (0.99, 1), (20, ReaderScrollView.largestZoom)] {
+            reader.zoomScale = zoom
+            reader.layoutIfNeeded()
+            XCTAssertEqual(reader.zoomScale, expected, accuracy: 0.001, "\(zoom)")
+            XCTAssertEqual(reader.contentSize.width, 402 * expected, accuracy: 0.5, "\(zoom)")
+            XCTAssertEqual(reader.contentInset.left, 0, "\(zoom)")
+        }
+    }
+
+    // MARK: - The buttons
+
+    func testWhichWayAFingerScrolls() {
+        var direction = ScrollDirection()
+        XCTAssertNil(direction.move(to: -12))
+        XCTAssertNil(direction.move(to: 5), "a little to and fro")
+        XCTAssertNil(direction.move(to: -14))
+        XCTAssertEqual(direction.move(to: -15), false, "20 points up from the lowest: down the photos")
+        XCTAssertNil(direction.move(to: -30))
+        XCTAssertEqual(direction.move(to: -200), false)
+        // It turns around, wherever it is by then.
+        XCTAssertNil(direction.move(to: -181))
+        XCTAssertEqual(direction.move(to: -180), true)
+        XCTAssertEqual(direction.move(to: 0), true)
+        XCTAssertEqual(direction.move(to: -20), false)
+
+        XCTAssertEqual(ScrollDirection.flick(CGPoint(x: 0, y: -900)), false)
+        XCTAssertEqual(ScrollDirection.flick(CGPoint(x: 100, y: 400)), true)
+        XCTAssertNil(ScrollDirection.flick(CGPoint(x: 0, y: 100)), "slowly")
+        XCTAssertNil(ScrollDirection.flick(CGPoint(x: 900, y: 400)), "sideways")
     }
 
     /// When the screen is turned, or photos above it come, go or change, it stays where it is.

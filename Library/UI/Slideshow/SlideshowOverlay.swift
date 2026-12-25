@@ -96,7 +96,7 @@ struct SlideshowOverlay: View {
                                     symbolLift: GlassIconButton.shareSymbolLift) { share() }
                         .accessibilityIdentifier("slideshow.share")
                     Spacer()
-                    if session.current.online != nil {
+                    if session.current.isOnDevice {
                         GlassIconButton(title: "非表示", systemImage: "eye.slash") { deleteCurrent() }
                             .accessibilityIdentifier("slideshow.hide")
                     } else {
@@ -187,7 +187,7 @@ struct SlideshowOverlay: View {
         ExportService.share([session.current], library: library) { session.setHeld(false) }
     }
 
-    /// Deletes the photo shown (hides it, from an online folder) and goes on with the next one; the
+    /// Deletes the photo shown (hides it, in a folder of the Photos app) and goes on with the next one; the
     /// last photo ends the slideshow.
     private func deleteCurrent() {
         let deleting = session.current

@@ -146,7 +146,7 @@ struct PhotoThumbnailView: View {
     let ref: PhotoRef
     let pixelSide: Int
     @State private var image: UIImage?
-    /// The picture of an online photo could not be read.
+    /// The picture of a photo in the Photos app could not be read.
     @State private var isMissing = false
 
     init(ref: PhotoRef, pixelSide: Int) {
@@ -178,13 +178,13 @@ struct PhotoThumbnailView: View {
                 let loaded = await ImagePipeline.shared.thumbnail(for: ref, pixelSide: pixelSide)
                 guard !Task.isCancelled else { return }
                 if let loaded { image = loaded }
-                isMissing = loaded == nil && ref.online != nil
+                isMissing = loaded == nil && ref.isOnDevice
             }
     }
 
-    /// Once an online folder is updated, what could not be read is tried again.
+    /// Once a folder of the Photos app is updated, what could not be read is tried again.
     private var loadID: String {
-        let updatedAt = ref.online?.updatedAt?.timeIntervalSinceReferenceDate ?? 0
+        let updatedAt = ref.device?.updatedAt?.timeIntervalSinceReferenceDate ?? 0
         return "\(ref.cacheKey)-\(ImagePipeline.bucket(forPixelSide: pixelSide))-\(updatedAt)"
     }
 }

@@ -5,8 +5,8 @@ import SwiftData
 /// The free version of Library shows a banner below the folders and the photos, and keeps 500 photos. Pro, which is
 /// bought once, has neither.
 ///
-/// The build setting LIBRARY_EDITION says which Library is built. "personal" is the owner's own: it is always Pro and
-/// never asks the App Store. "store" is the one for the App Store.
+/// The build setting LIBRARY_EDITION says which Library is built. "personal" is the owner's own: it is Pro and never asks
+/// the App Store, but can show itself as others have it ("無料版として表示"). "store" is the one for the App Store.
 @MainActor
 @Observable
 final class Pro {
@@ -15,6 +15,10 @@ final class Pro {
     nonisolated static let freePhotos = 500
 
     private(set) var isOn: Bool
+    /// The owner's own Library.
+    let isPersonal: Bool
+    /// "無料版として表示" in it.
+    private(set) var showsFreeVersion: Bool
     /// As the App Store writes it, once it has answered.
     private(set) var price: String?
     private(set) var isLoadingPrice = false
@@ -22,46 +26,60 @@ final class Pro {
     private(set) var isBusy = false
     /// It is bought as soon as someone else agrees (Ask to Buy).
     private(set) var isAwaitingApproval = false
-    /// What went wrong, until it was read.
-    var problem: AppAlert?
+    /// What came of it, until it was read (`proNotice`).
+    var notice: AppAlert?
 
     /// It was bought since Library was started. The App Store's list of what is owned may not have it yet.
     @ObservationIgnored private var isBoughtNow = false
-    @ObservationIgnored private let shop: ProShop?
+    @ObservationIgnored private let shop: ProShop
     @ObservationIgnored private let freePhotos: Int
     @ObservationIgnored private let defaults: UserDefaults
 
-    /// Without a shop it is the owner's own Library.
-    init(shop: ProShop?, freePhotos: Int = Pro.freePhotos, defaults: UserDefaults = .standard) {
+    init(shop: ProShop, isPersonal: Bool = false, freePhotos: Int = Pro.freePhotos, defaults: UserDefaults = .standard) {
         self.shop = shop
+        self.isPersonal = isPersonal
         self.freePhotos = freePhotos
         self.defaults = defaults
+        let showsFreeVersion = isPersonal && defaults.bool(forKey: SettingsKeys.showsFreeVersion)
+        self.showsFreeVersion = showsFreeVersion
         // What the App Store said last, until it answers.
-        isOn = shop == nil || defaults.bool(forKey: SettingsKeys.pro)
+        isOn = isPersonal && !showsFreeVersion || defaults.bool(forKey: SettingsKeys.pro)
     }
 
     static func make() -> Pro {
         #if DEBUG
-        if let freePhotos = DebugSeeder.freePhotos { return Pro(shop: FakeShop(), freePhotos: freePhotos) }
+        if let freePhotos = DebugSeeder.freePhotos { return Pro(shop: PretendShop(), freePhotos: freePhotos) }
         #endif
-        return Pro(shop: edition == "personal" ? nil : AppStoreShop())
+        let isPersonal = edition == "personal"
+        return Pro(shop: isPersonal ? PretendShop() : AppStoreShop(), isPersonal: isPersonal)
     }
 
     static var edition: String? { Bundle.main.object(forInfoDictionaryKey: "LibraryEdition") as? String }
 
-    var isPersonal: Bool { shop == nil }
+    /// Whether there is anything to buy, or to restore.
+    var isForSale: Bool { !isPersonal || showsFreeVersion }
     /// How many photos can be kept; nil for any number.
     var photoLimit: Int? { isOn ? nil : freePhotos }
 
+    /// Turned on, it is each time as if Library had just been installed: Pro that was bought before has to be restored.
+    func showFreeVersion(_ shows: Bool) {
+        guard isPersonal, shows != showsFreeVersion else { return }
+        showsFreeVersion = shows
+        defaults.set(shows, forKey: SettingsKeys.showsFreeVersion)
+        defaults.removeObject(forKey: SettingsKeys.pro)
+        isBoughtNow = false
+        isOn = !shows
+    }
+
     /// Follows what is bought and given back, also outside of Library, for as long as it runs.
     func start() {
-        guard let shop else { return }
+        guard !isPersonal else { return }
         Task { for await isOwned in shop.changes() { learn(isOwned: isOwned) } }
         Task { await refresh() }
     }
 
     func loadPrice() async {
-        guard let shop, price == nil, !isLoadingPrice else { return }
+        guard price == nil, !isLoadingPrice else { return }
         isLoadingPrice = true
         price = try? await shop.price()
         isLoadingPrice = false
@@ -77,29 +95,31 @@ final class Pro {
         }
     }
 
+    /// Usually the App Store has already said by itself that Pro was bought, also after Library was installed again
+    /// (`start`). This asks it once more.
     func restore() async {
         let title = String(localized: "購入を復元できませんでした")
         await work(orSay: title) { shop in
             guard try await shop.restore() else { return }
             await self.refresh()
-            guard !self.isOn else { return }
-            self.problem = AppAlert(title: title, message: String(localized: "この Apple Account で Library Pro を購入した記録はありませんでした。"))
+            self.notice = self.isOn
+                ? AppAlert(title: String(localized: "購入を復元しました"), message: "")
+                : AppAlert(title: title, message: String(localized: "この Apple Account で Library Pro を購入した記録はありませんでした。"))
         }
     }
 
     private func work(orSay title: String, _ work: (ProShop) async throws -> Void) async {
-        guard let shop, !isBusy else { return }
+        guard !isBusy else { return }
         isBusy = true
         do {
             try await work(shop)
         } catch {
-            problem = AppAlert(title: title, message: error.localizedDescription)
+            notice = AppAlert(title: title, message: error.localizedDescription)
         }
         isBusy = false
     }
 
     private func refresh() async {
-        guard let shop else { return }
         let isOwned = await shop.isOwned()
         if isOwned || !isBoughtNow { set(isOwned) }
     }
@@ -121,7 +141,7 @@ final class Pro {
 // MARK: - The free version's limit
 
 extension LibraryStore {
-    /// How many photos Library keeps. Those of linked folders are only shown, and do not count.
+    /// How many photos Library keeps. Those of the Photos app are only shown, and do not count.
     var keptPhotos: Int {
         (try? context.fetchCount(FetchDescriptor<Photo>(predicate: #Predicate { !$0.isOnline }))) ?? 0
     }

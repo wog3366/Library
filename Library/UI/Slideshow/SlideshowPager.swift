@@ -763,7 +763,7 @@ final class SlidePageView: UIView {
     /// How far the photo's centre is moved from the page's centre.
     private(set) var pan: CGPoint = .zero
     let imageView = MediaImageView()
-    /// An online photo that is not there yet; `onLoaded` is called once it is, or cannot be read.
+    /// A photo of the Photos app that is not there yet; `onLoaded` is called once it is, or cannot be read.
     private(set) var isLoading = false
     var onLoaded: (() -> Void)?
     private var maxPixel = 0
@@ -849,7 +849,7 @@ final class SlidePageView: UIView {
         self.maxPixel = maxPixel
         setNeedsLayout()
         loading?.cancel()
-        isLoading = ref.online != nil
+        isLoading = ref.isOnDevice
         loading = Task { [weak self] in
             let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: maxPixel)
             guard let self, !Task.isCancelled, self.ref == ref, self.maxPixel == maxPixel else { return }
@@ -857,8 +857,8 @@ final class SlidePageView: UIView {
             onLoaded?()
             guard let image, !hasDetail, !imageView.showsFrames else { return }
             imageView.image = image
-            // The shape of an online photo is only certain now.
-            if ref.online != nil { setNeedsLayout() }
+            // The shape of a photo in the Photos app is only certain now.
+            if ref.isOnDevice { setNeedsLayout() }
         }
     }
 

@@ -4,17 +4,17 @@
 報告は短く：手順などの中身はページや README に書き、チャットでは URL と要点だけを伝える（2026-12-21 の利用者の指摘「URLを提示するだけでよかった」）。
 
 ## 何か
-- SideStore で配布する完全個人用の iOS 26 アプリ（審査なし）。写真・GIF・動画をアプリ内に保存し、フォルダ・詳細表示・スライドショー・編集を行う。Google フォト・Google ドライブの物（1.1.0）と写真アプリの物（1.2.0）も、保存せずに同じ形で見られる。
+- SideStore で配布する完全個人用の iOS 26 アプリ（審査なし）。写真・GIF・動画をアプリ内に保存し、フォルダ・詳細表示・スライドショー・編集を行う。iOS の「写真」にある物（1.2.0）も、保存せずに同じ形で見られる。画面の文では「写真アプリ」と書かず「写真」と書く（利用者の指示、2026-12-25）。
 - 共有拡張（LibraryShare）は Safari や X の共有から画像と動画を App Group の Inbox に置くだけ。本体が起動時・前面に来た時に「未分類」へ取り込む。
-- ネットワークのコードは Google 連携（`Library/Online`）だけ。ほかの所と共有拡張では通信しない（例外は iOS に任せる 2 つ：iCloud にだけある写真の読み込みと、公開用の版の購入）。使う間にお金がかかる物は入れない（利用者の希望）。X との連携は、公式の API が従量課金なので利用者がやめた（2026-12-22）。
+- 通信のコードはない（iOS に任せる 2 つだけ：iCloud にだけある写真の読み込みと、公開用の版の購入）。使う間にお金がかかる物は入れない（利用者の希望）。外のサービスとの連携は足さない：X は公式の API が従量課金なので利用者がやめ（2026-12-22）、Google（1.1.0）は自分の Google Cloud を用意する手順が複雑すぎるので 1.3.0 でなくした（利用者の判断。コードは v1.2.0 のタグにある）。
 - ゴミ箱など、頼まれていない機能は足さない（ロックは 1.2.0 で利用者が頼んだ）。
 - デザイン（利用者の希望、2026-12-21 に変更）：ボタンや操作部品は完全に丸める（Liquid Glass のカプセル形・円形）。一度頼まれた「丸みを控えめに」（コミット bebdcac）は取り消された。四角い面（フォルダのタイルなど）は角丸を大きめにする。ナビゲーションバー・シート・メニューなどシステムが描く部品は iOS 標準のまま。詳細表示に日時は出さない。使い方を説明するだけの文言は画面に出さない（利用者が順に消すよう頼んだ）。
 
 ## 構成
 - `project.yml`（XcodeGen）から `Library.xcodeproj` を生成する。xcodeproj はコミットしない。
-- `Library/`：本体（App・Model・Storage・Import・Online・Device・Lock・Pro・UI・Debug）。`Shared/`：本体と拡張の共通。`LibraryShare/`：共有拡張。
+- `Library/`：本体（App・Model・Storage・Import・Device・Lock・Pro・UI・Debug）。`Shared/`：本体と拡張の共通。`LibraryShare/`：共有拡張。
 - `LibraryTests/`：単体テスト。`LibraryUITests/`：見本データ（起動引数 `-uiTestSeed`、DEBUG のみ）で画面を回りスクリーンショットを添付。
-- データ：SwiftData（Application Support/Library/Library.store）＋写真ファイル（Originals・Edited、完全保護）。サムネイルは Caches。オンラインのフォルダの写真は記録だけが DB にあり、読んだ画像は Caches/Online（500MB まで）。
+- データ：SwiftData（Application Support/Library/Library.store）＋写真ファイル（Originals・Edited、完全保護）。サムネイルは Caches。「写真」のフォルダの物は DB に入れず、GIF と共有のために写したファイルを Caches/Device に置く（500MB まで）。
 - 編集は非破壊：元ファイルは変えず、`EditRecipe` を DB に、描画結果を Edited/<id>-r<rev>.heic に保存。プレビューの回転は `EditRecipe.imageOrientation`（傾きは rotationEffect）、保存は `EditRenderer.geometry`（両者の一致は単体テストで確認）。
 
 ## ビルド・確認（Mac なし）
@@ -47,8 +47,10 @@
 - `git tag v1.2.3 && git push origin v1.2.3`（または Actions の Release を手動実行）。release.yml が IPA を作り GitHub Release に置き、`source.json` の versions 先頭に追加して main に push する。
 - バンドル ID：本体 `io.github.wog3366.library`、拡張 `.share`、App Group `group.io.github.wog3366.library`（SideStore が実機でチーム ID を付けて書き換える。`AppGroup.swift` が実際の ID を探す）。
 - 権限を増やしたら `source.json` の `appPermissions`（entitlements と Info.plist の NS*UsageDescription）も必ず同じにする。食い違うと SideStore が導入を拒む。
-- 導入ページ：`docs/index.html` と、Google とつなぐ準備の `docs/connect.html`（設定の「準備の手順」が開く）を GitHub Pages（main の `/docs`）で https://wog3366.github.io/Library/ に公開（外部の読み込みなし・noindex。見た目と動きは共通の `page.css`・`page.js`）。ソースの追加は `sidestore://source?url=<エンコードした source.json の URL>`（SideStore 0.6.3〜0.7.0 のコードで確認）。SideStore の手順が変わったら README と一緒に直す。
+- 導入ページ：`docs/index.html` を GitHub Pages（main の `/docs`）で https://wog3366.github.io/Library/ に公開（外部の読み込みなし・noindex）。ソースの追加は `sidestore://source?url=<エンコードした source.json の URL>`（SideStore 0.6.3〜0.7.0 のコードで確認）。SideStore の手順が変わったら README と一緒に直す。利用者に読ませる手順は GitHub の README ではなくこのページに書く：利用者の PC の Chrome は GitHub のページを自動翻訳し、日本語の文まで訳して意味が逆になる（README の中の `lang="ja"` は効かず、`<code>` の中だけ残る。このページは訳されない。2026-12-23 に確認）。
 - LocalDevVPN は 2026-12 に App Store から削除された（どの国でも入手できない）。導入ページと README は WireGuard ＋ SideStore の EMProxy で案内している：Settings › User Customizations の「Export WireGuard Config」と「EMProxy (WireGuard) Server」（0.6.4・0.7.0 のコードで確認）。Developer Options の「Start EMProxy」（Settings を 3 本指で上へ 3 回スワイプすると出る）は、うまくいかない時の対処にだけ書いている。
+- 代わりの VPN アプリは勧めない（2026-12-23 に利用者の質問で調べた。望みは「管理せず、継続して、問題なく」）：折り返しの機能（`loopback-address`）を持つアプリは Apple の締め出しの対象と見られ、sing-box は 1.14.9 で App Store 版からこの機能を外した。Clash Mi はまだ使えるが、VPN をつなぐ部品が非公開で、つないだ後に圏外になる報告（KaringX/clashmi#658）もある。手を離したい時の選択肢は、有料の Apple Developer Program（期限が 365 日になる。年 99 米ドル）。更新用アプリを一から自作する案も勧めない：無料の Apple ID で署名したアプリには VPN の機能（Network Extensions）を付けられない（Apple の「Supported capabilities (iOS)」）ので WireGuard は要るままで、サインインと署名を Apple の変更に合わせ続ける仕事だけが増える。
+- 自動更新（ショートカットの「Refresh All Apps」）：公式の 0.7.0-alpha では止まるので、直した版を https://github.com/wog3366/sidestore-auto-refresh に作った（利用者の承認。入れ方・直した所・確かめた事はその README）。v1 も v2 も 2026-12-23 に利用者の iPhone で成功した。v2 は、うまくいった時に何も出さない版（利用者の希望）：成功の知らせは、ショートカットが表示する答え（`ProvidesDialog`）と、27 秒を過ぎた時・ウィジェットから更新した時の通知の 2 か所から出ていた。オートメーションの「実行時に通知」は iOS が出すので、SideStore からは消せない。止まる原因は 3 つで、どれも `DeviceEndpointNotInitialized` などと出る。①起動した直後：「Connection Config」の「Device IP」が空だと、WireGuard の握手を待たずに進む。②裏で眠っていた後：iOS が EMProxy の通信口（UDP）を取り上げても、em_proxy は作り直さない（SideStore/SideStore#1839。直す案の SideStore/em_proxy#5 は未マージ）。③②だけを直しても、握手の後に iPhone の番地を探し直さないので届かない（minimuxer と SideStore の Swift の直しも要る）。ほかに、まれに失敗する所を 2 つ直した：em_proxy は 10 回握手すると、その後はつながるまで毎回約 5 秒遅れる（boringtun の `RateLimiter` の数え直しを呼んでいない）。更新の直前の確かめは 0.25 秒を 1 回待つだけで、起動の直後で忙しいと、つながっていても全部失敗する。iOS 27 の rppairing では長くロックした後は失敗する（SideStore/SideStore#1723。アプリでは直せない）ので、きっかけは時刻より充電器がよい。更新に成功しても SideStore は裏に残り、ショートカットから閉じる手段はない。利用者の iPhone は iOS 27 以降と見られる（オートメーションがショートカットの中にある画面だった）。VPN をつないだまま SideStore だけを開き直すと、WireGuard が前の接続を約 15 秒使い続け、その間は届かない（em_proxy の記録に `NoCurrentSession`）。ショートカットは最後に VPN を切るので、ふだんは起きない。利用者に読ませる手順は導入ページの `#auto` に書き、直した版の README と一緒に直す。
 - iloader の「Install SideStore (Stable)」は GitHub の latest リリース（2026-12 時点で 0.7.0-alpha）を入れる。
 - 2026-11 から、SideStore の既定の On-Device Anisette（既定でオン）ではサインインできない（Apple 側の変更。-45063 など）。導入ページと README は、公式のトラブル対処「Login Errors」と同じ手順を、サインインの前に案内している：On-Device Anisette をオフ → Anisette Servers で SideStore (New)・Enable Auto Rotation をオフ → Anisette Client Configuration で Fetch → Save as Overrides → Reset adi.pb（Keep header customizations）。Anisette Servers の行は On-Device Anisette がオフの時だけ Settings に出る（0.7.0-alpha のコードで確認）。
 - SideStore 0.7.0-alpha は自分の更新（7 DAYS）の最後に期限切れ前の通知を予約する（`PipelineRunner` の `ScheduleExpirationWarningNotificationOperation`）。通知が許可されていないとそこで投げ、「更新に失敗」と出る（2026-12-21 に利用者が遭遇）。導入ページで通知の許可と、やり直しの手順（`#routine`：Wi-Fi → WireGuard → SideStore を開き直す → ◯ DAYS／Update）を案内している。EMProxy は「EMProxy (WireGuard) Server」がオンなら SideStore の起動時に自動で始まる（`AppBootManager.startMinimuxer`）。
@@ -106,20 +108,22 @@
 - 読み込みと共有：渡す側が先に挙げた画像か動画を取る（`MediaFile.type(from:)`。動画にサムネイルの画像も付けるアプリでは動画、Live Photos は画像）。共有拡張は `SharedInbox.copy`（渡されている間に、隠れた名前で写す）→ `keep`（中身を確かめて本体へ渡す）。写しの日付は今にする（`copyItem` は元の日付を引き継ぎ、本体はそれを追加日にするので、古い動画が一覧の下の方に入る）。URL だけの共有には出さない（すべてのリンクの共有に Library が出てしまうため）。
 - 再生：GIF は `FrameAnimator`（1 コマずつ読む。長くてもメモリは増えない）、動画は `VideoPlayback`（AVPlayer。詳細とスライドショーで 1 つずつ）を、`MediaImageView` の中で動かす（拡大・移動が写真と同じになる）。閉じる動きやフェードの前に `freeze()` で今のコマを画像にする（AVPlayerLayer は一時停止中だけコマを渡すので、先に止める）。始めは消音で、ほかのアプリの音楽を止めない。音のトラックがない 1 分までの動画は詳細でも繰り返す（X の GIF は音のない動画なので、GIF と同じにする。`goesRound`）。詳細のページは、画面の向きが変わると別のセルに移ることがあるので、並べ直した後に `updatePlayback` でつなぎ直す（動画は続きから）。画面外に出たページの GIF は `didEndDisplaying` で止める。
 - 表示する種類（`Folder.showsImages`・`showsVideos`、写真一覧の並び順のメニュー）は、一覧・枚数・表紙・詳細・スライドショーのすべてに効く。
-- オンラインのフォルダ：`Folder.sourceRaw`（`OnlineSource`）と `Photo.isOnline`・`sourceKey`（"drive:<ID>"・"photos:<ID>"）・`isHidden`。更新は `LibraryStore.applyOnline`：消えた物を外し、非表示を戻し、Library に保存してある物は出さない（消せばまた出る）。移動すると `OnlineLibrary.save` がファイルを読んでから `keepOnline` で記録する。バックアップ・移動先・保存先・名前の変更・削除からは外している。
-- 利用者は更新のボタンを「右下（本来＋がある部分）」と書いたが、＋は左下にある。＋の場所に置いた。
-- Google フォトは API が一覧を許さない（2025-03 に廃止）。更新のたびに Google の画面（Picker）で選び、選んだ物に置き換わる。画像の住所は 60 分で切れ、選んだ物の一覧（session）を読み直して取り直す（`PhotosChoice`）。session にも期限があり、切れたら選び直す。
-- 認証：利用者が自分の Google Cloud で作ったクライアントID を設定に入れる（公開リポジトリには書かない）。OAuth の Personal mode（本人だけ・審査なし・7 日で切れない）を案内している。鍵は Keychain（この iPhone だけ、バックアップに入らない。署名のないシミュレーターでも使えるので、UI テストも本物の Keychain を使い、見本データの起動のたびに消す）。バンドル ID は Google 側に `io.github.wog3366.library` で登録する。
-- Google の画面は `WebPages`（本物は `WebSheet` の ASWebAuthenticationSession。Safari のログインを使える）。見本データで起動した時は `FakeGoogle`（通信の返事）と `FakePages`（画面の答え）に替わり、テストは本物の Google につながない。
 - 見本データに `-uiTestMedia` を足すと、GIF・動画のフォルダを作る（`SampleMedia` がその場で作る）。
 
 ## 1.2.0 で足した事（2026-12-22）
 - 縦スクロール（`UI/Reader`）：「写真だけを表示」の代わりに、写真一覧の右下のボタンから開く（利用者の指示）。並び順・シャッフル・拡大はこの画面の間だけで、フォルダの設定は変えない。「自動で写真を拡大する」は効かない。フォルダ名は出さず、並び順のメニューに「ランダム」はない（シャッフルのボタンに任せる）。
-- 写真アプリのフォルダ（`Library/Device`）：写真は DB に入れず、PhotoKit から直接読む（`OnlineSource.device(album:)`）。だから並び順「カスタム」はなく、バックアップにも入らない。フルアクセスの時だけ出し（「選択した写真のみ」ではアルバムを読めない）、起動時に許可を求めない。許可がまだの時に PhotoKit に触ると、iOS が許可のダイアログを出してしまう。
+- 写真アプリのフォルダ（`Library/Device`。`Folder.sourceRaw` が `DeviceSource`）：写真は DB に入れず、PhotoKit から直接読む。だから並び順「カスタム」はなく、バックアップ・移動先・保存先・名前の変更・削除からも外している。DB にあるのは非表示の記録だけ（`Photo.isOnline`・`isHidden`。更新すると消える）。移動すると `DeviceLibrary.save` がファイルを写し、`sourceKey` を付けて記録する：Library に保存してある物はこのフォルダに出さない（消せばまた出る）。更新のボタンは＋の場所（左下。利用者は「右下（本来＋がある部分）」と書いた）。フルアクセスの時だけ出し（「選択した写真のみ」ではアルバムを読めない）、起動時に許可を求めない。許可がまだの時に PhotoKit に触ると、iOS が許可のダイアログを出してしまう。
 - 写真アプリの変化（`DeviceChanges`）：`photoLibraryDidChange` は毎回届いても、`changeDetails(for:)` がどの変化にも nil を返す起動がある（CI の記録で、ある起動では 24 回とも nil、別の起動では毎回返った。足した写真が時々フォルダに映らない原因だった）。だから知らせは合図としてだけ使い、フォルダを読む前に覚えた `currentChangeToken` の後に履歴（`fetchPersistentChanges`）があるかで、読み直すフォルダを決める。前面に来た時にも見る。
 - CI で写真アプリを読む単体テスト：`simctl privacy grant photos` だけでは `.authorized` にならない。TCC.db の `auth_version` を 2 にすると読める（ci.yml の「Let Library read the Photos app」）。
 - ロック（`Library/Lock`）：別の UIWindow（`LockWindow`）で全部を覆い、アプリが裏に回った時にロックする。覆うのは、その前の操作を受けなくなる時（`willDeactivate`）から：裏に回ってから覆うと、App スイッチャーに写真が映った（画面写真で見つけた）。覆いは、まず無地の色だけを出してすぐ画面へ送り（`CATransaction.flush()`。CI で 0.1〜0.4 秒）、そのあと錠前の画面を描く：初めて描く時は Metal と記号の画像の読み込みで遅く（CI で 0.3〜2 秒、背景の MeshGradient だけで 7 秒の回もあった）、その間は中身が映っていた。設定の値と Keychain の両方がある時だけ有効（入れ直しや別の iPhone への復元で開けなくならないように）。Keychain には塩と PBKDF2 の値・間違えた回数・待つ時刻だけを置く。iOS は iPhone のロック中にアプリを裏で起動することがあり、その間は Keychain も DB も読めないので、読めない間はロックのままにし、`LibraryApp` は開いた時にもう一度だけ DB を開く。iPhone に顔が足されたら（`domainState` が変わったら）、パスコードを 1 回求める。
 - Face ID の UI テスト：シミュレーターの顔の登録と、合う・合わないは Darwin の通知で起こす（`SimulatedFaceID`）。1.2.0 の CI で 1 回、スイッチを押してもオフのままだった（同じ操作を 52 回繰り返しても再現せず、原因は未確認）。スイッチは尋ねている間もオンなので、オンにならない時だけ押し直す。
 - XCUITest：App スイッチャーを開いて `press(.home)` すると、ホームではなく Library に戻ることがある（裏に回らないので、ロックもされない）。裏に回すテストは、`app.state` が前面でなくなるまで押す。シミュレーターが最初のスワイプを遅れて処理し、アプリへの知らせも数秒遅れることがあるので、覆いは時間を決めずに待って確かめる（`isCoveredInAppSwitcher`）。
-- 無料版と Pro（`Library/Pro`・`UI/Pro`）：`project.yml` の `LIBRARY_EDITION` が `personal`（利用者の版。いつも Pro で、App Store に触れない）か `store`（公開用）。枚数の上限は `LibraryStore.photoLimit`・`room` で、読み込み・共有・連携フォルダからの移動・復元の 4 か所で効く。Pro でなくなっても写真は消さず、足せなくなるだけ。広告の SDK は入れていない（契約と新しい依存が要る）。公開の時に残っている事は README の「App Store で公開する時に残っていること」。
-- 購入のテストは `SKTestSession` と `LibraryTests/Pro.storekit`（単体テスト）、画面は `-uiTestFree` と `FakeShop`（UI テスト。見本の 38 枚でちょうど一杯）。iOS 26.4 以降のシミュレーターを `xcodebuild` から使うと `Pro.storekit` が届かず、商品が空になる（Apple の不具合 FB22237318。同じテストが 26.2 では通り、26.5 では商品なし）。そのため CI の rest で、26.3 以下のシミュレーターでもう一度走らせる。購入した直後の一覧（`currentEntitlements`）には載っていないことがあるので、購入と返金は知らせの中身で決める（`Pro.learn`）。
+- 無料版と Pro（`Library/Pro`・`UI/Pro`）：`project.yml` の `LIBRARY_EDITION` が `personal`（利用者の版。Pro で、App Store に触れない）か `store`（公開用）。枚数の上限は `LibraryStore.photoLimit`・`room` で、読み込み・共有・連携フォルダからの移動・復元の 4 か所で効く。Pro でなくなっても写真は消さず、足せなくなるだけ。広告の SDK は入れていない（契約と新しい依存が要る）。公開の時に残っている事は README の「App Store で公開する時に残っていること」。
+- 購入のテストは `SKTestSession` と `LibraryTests/Pro.storekit`（単体テスト）、画面は `-uiTestFree` と `PretendShop`（UI テスト。見本の 38 枚でちょうど一杯）。iOS 26.4 以降のシミュレーターを `xcodebuild` から使うと `Pro.storekit` が届かず、商品が空になる（Apple の不具合 FB22237318。同じテストが 26.2 では通り、26.5 では商品なし）。そのため CI の rest で、26.3 以下のシミュレーターでもう一度走らせる。購入した直後の一覧（`currentEntitlements`）には載っていないことがあるので、購入と返金は知らせの中身で決める（`Pro.learn`）。
+
+## 1.3.0 で変えた事（2026-12-25）
+- 縦スクロール：縮小は写真が画面の幅いっぱいになる所まで（`smallestZoom = 1`。それより縮めた分は UIScrollView のはね返りで戻る）。ボタンは下へのスクロールで隠れ、上へのスクロールで出る（タップでも）。写真の位置ではなく指の動きで決める（`ScrollDirection`）：端のはね返りやピンチの後の戻りで、勝手に出入りしないようにするため。背景の色は、ボタンを隠しても変えない（向きが変わるたびに写真の間が白黒に入れ替わるため）。
+- 「バックグラウンドで画面を隠す」（`SettingsKeys.hidesInBackground`、パスコードロックの画面の中）：ロックと同じ `AppLock.cover()` と `LockWindow` で覆い、パスコードがなければ錠前の代わりにアイコンの絵（`LibraryMark`）を出す。パスコードがオンの間はいつも隠れるので、スイッチはオンのまま動かせない。サイドボタンで消した時は直前に覆いが外れるので、`didEnterBackground` でも覆う。
+- 購入の確かめ直し：公開用の版は、起動のたびに App Store の記録を見る（`Pro.start`。入れ直した直後もここで Pro に戻る）。設定と Library Pro の画面の「購入を復元」は `AppStore.sync` で確かめ直し、結果をアラートで知らせる。
+- 利用者の版で無料版を見る：設定 › 情報 の「無料版として表示」。バナー・500 枚の上限・設定の「Library Pro」が、公開用の版と同じに出る。お店は `PretendShop`（お金はかからない。買った記録は UserDefaults）。オンにするたびに Pro の記録だけを消すので、入れ直した直後と同じになり、「購入を復元」を試せる。
+- Google 連携の後始末（`LibraryStore+Google`）：起動の時に、鍵・設定・読んだ画像と、"google." のフォルダを消す。Library に保存した写真は残る。DB の項目（`isOnline` など）の名前は、開けなくならないように変えていない。

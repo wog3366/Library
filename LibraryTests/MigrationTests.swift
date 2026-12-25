@@ -4,7 +4,7 @@ import XCTest
 
 /// A library saved by an earlier version must still open after the update: SwiftData adds the
 /// new attributes (`Photo.sortIndex` in 1.0.2, `Photo.shuffleIndex` in 1.0.4, `Folder.sortIndex`
-/// and `SlideshowPreset.sortIndex` in 1.0.5, the kinds and the online folders in 1.1.0, the random order
+/// and `SlideshowPreset.sortIndex` in 1.0.5, the kinds and what a folder shows in 1.1.0, the random order
 /// of folders of the Photos app in 1.2.0) with their default values (lightweight migration).
 final class MigrationTests: XCTestCase {
     /// `Photo` exactly as it was stored up to version 1.0.1.
@@ -175,7 +175,7 @@ final class MigrationTests: XCTestCase {
     }
 
     @MainActor
-    func testLibraryFromBeforeVideosAndOnlineFoldersOpens() throws {
+    func testLibraryFromBeforeVideosOpens() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("migration-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -208,7 +208,7 @@ final class MigrationTests: XCTestCase {
         XCTAssertEqual(folder.count, 3)
         XCTAssertEqual(folder.cover?.id, photoIDs[1])
         XCTAssertEqual(store.photos(in: folderID).map(\.id), photoIDs, "all are shown, in their order")
-        XCTAssertTrue(store.photos(in: folderID).allSatisfy { $0.kind == .image && $0.online == nil })
+        XCTAssertTrue(store.photos(in: folderID).allSatisfy { $0.kind == .image && !$0.isOnDevice })
         let model = try XCTUnwrap(store.container.mainContext.fetch(FetchDescriptor<Folder>()).first { $0.id == folderID })
         XCTAssertEqual(model.shuffleSeed, 0)
         XCTAssertNil(model.shuffledAt)
@@ -244,6 +244,55 @@ final class MigrationTests: XCTestCase {
         XCTAssertEqual(presets.map(\.name), ["旅行の写真"])
         XCTAssertEqual(presets.first?.folderIDs, [folderID])
         XCTAssertEqual(presets.first?.sortIndex, 0)
+    }
+
+    /// 1.1.0 and 1.2.0 could show a Google account. Its folders are gone; what was saved from them stays.
+    @MainActor
+    func testTheFoldersOfAGoogleAccountAreGone() throws {
+        let schema = Schema([Folder.self, Library.Photo.self, SlideshowPreset.self])
+        let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)])
+        let context = container.mainContext
+        let album = Folder(name: "旅行"), drive = Folder(name: "Googleドライブ"), device = Folder(name: "")
+        drive.sourceRaw = "google.drive"
+        device.sourceRaw = "device"
+        [album, drive, device].forEach { context.insert($0) }
+        func photo(_ key: String, in folder: Folder, isOnline: Bool, isHidden: Bool = false) -> UUID {
+            let photo = Library.Photo(folderID: folder.id, fileName: key + ".jpg", addedAt: .now, takenAt: .now,
+                                      pixelWidth: 4, pixelHeight: 3, fileSize: 1)
+            photo.sourceKey = key
+            photo.isOnline = isOnline
+            photo.isHidden = isHidden
+            context.insert(photo)
+            return photo.id
+        }
+        _ = photo("drive:a", in: drive, isOnline: true)
+        _ = photo("drive:b", in: drive, isOnline: true, isHidden: true)
+        let hidden = photo("device:c", in: device, isOnline: true, isHidden: true)
+        let saved = photo("drive:d", in: album, isOnline: false)
+        context.insert(SlideshowPreset(name: "ぜんぶ", folderIDs: [drive.id, album.id], shuffle: false))
+        try context.save()
+
+        let store = LibraryStore(container: container)
+        XCTAssertNil(store.folder(id: drive.id))
+        XCTAssertEqual(store.allPhotoIDs(), [saved, hidden])
+        XCTAssertEqual(store.photos(in: album.id).map(\.id), [saved])
+        XCTAssertEqual(store.presets.first?.folderIDs, [album.id])
+        XCTAssertEqual(store.deviceFolder(.everything)?.id, device.id, "the Photos app is still shown")
+    }
+
+    /// So are the key to the account, its settings and what was read from it.
+    @MainActor
+    func testTheGoogleAccountIsForgotten() throws {
+        let key = KeychainEntry(name: "google")
+        try key.write(Data("key".utf8))
+        UserDefaults.standard.set("1-a.apps.googleusercontent.com", forKey: "googleClientID")
+        let directory = URL.cachesDirectory.appendingPathComponent("Online", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        LibraryStore.forgetGoogleAccount()
+        XCTAssertNil(try key.load())
+        XCTAssertNil(UserDefaults.standard.object(forKey: "googleClientID"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        LibraryStore.forgetGoogleAccount()
     }
 
     /// Saves one photo with an old `Photo`, then opens the store with today's models.

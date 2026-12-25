@@ -750,8 +750,9 @@ final class ScreenshotTests: XCTestCase {
         (0..<count).map { waitFor("reader.photo.\($0)").value as? String ?? "" }
     }
 
-    /// "縦スクロール": the photos of a folder in one column, whole and a little apart. A tap hides the buttons
-    /// and brings them back, zooming takes all the photos along, and the order chosen there is only its own.
+    /// "縦スクロール": the photos of a folder in one column, whole and a little apart. The buttons go on the way down the
+    /// photos and come back on the way up, and a tap does both. Zooming takes all the photos along, but leaves none
+    /// narrower than the screen. The order chosen there is only its own.
     @MainActor
     func testVerticalScroll() throws {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
@@ -779,36 +780,38 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(photos[1].frame.minY - photos[0].frame.maxY, 8, accuracy: 1, "a little apart")
         snap("light-77-reader", settle: 0.5)
 
-        // A tap hides the buttons, another brings them back.
+        // The buttons go on the way down, and come back on the way up. The photos do not jump meanwhile.
         let scroll = waitFor("reader.scroll")
         app.swipeUp()
+        XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3), "scrolling down hides the buttons")
+        XCTAssertFalse(app.buttons["BackButton"].exists)
         app.swipeUp()
-        snap("light-78-reader-scrolled")
+        snap("light-78-reader-scrolled-down")
+        app.swipeDown(velocity: .slow)
+        waitFor("reader.sort", timeout: 3)
+        snap("light-78b-reader-scrolled-up")
+
+        // A tap hides them, another brings them back. The photos stay where they are.
+        let place = try middleReaderPhoto()
         scroll.tap()
         XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3), "the buttons are hidden")
         XCTAssertFalse(app.buttons["BackButton"].exists)
         snap("light-79-reader-photos-only", settle: 0.7)
+        XCTAssertEqual(try middleReaderPhoto().frame.minY, place.frame.minY, accuracy: 0.5)
         scroll.tap()
         waitFor("reader.sort")
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(try middleReaderPhoto().frame.minY, place.frame.minY, accuracy: 0.5)
 
-        // Zooming takes all the photos along.
-        // On one photo, so that both fingers start on the photos and not on the bar. Once more if nothing came of it: only
-        // 3 to 7 steps of a pinch arrive in the simulator of the CI, and once it was none (2026-12-22; 84 others worked).
-        for _ in 0..<2 where readerPhotos()[0].frame.width > app.frame.width * 0.95 {
-            waitFor(try middleReaderPhoto().identifier).pinch(withScale: 0.5, velocity: -1.5)
+        // Zooming takes all the photos along. Once more if nothing came of it: only 3 to 7 steps of a pinch arrive in the
+        // simulator of the CI, and once it was none (2026-12-22; 84 others worked).
+        for _ in 0..<2 where readerPhotos()[0].frame.width < app.frame.width * 1.3 {
+            scroll.pinch(withScale: 5, velocity: 4)
             Thread.sleep(forTimeInterval: 1)
         }
         photos = readerPhotos()
-        let widths = photos.map(\.frame.width)
-        XCTAssertLessThan(widths[0], app.frame.width * 0.8)
-        XCTAssertEqual(widths.min()!, widths.max()!, accuracy: 1, "all the photos are zoomed")
-        XCTAssertEqual(photos[0].frame.midX, app.frame.midX, accuracy: 2, "in the middle while they are narrower")
-        snap("light-80-reader-small", settle: 0.3)
-        scroll.pinch(withScale: 5, velocity: 4)
-        Thread.sleep(forTimeInterval: 1)
-        photos = readerPhotos()
         XCTAssertGreaterThan(photos[0].frame.width, app.frame.width * 1.3)
-        XCTAssertEqual(photos.map(\.frame.width).min()!, photos.map(\.frame.width).max()!, accuracy: 1)
+        XCTAssertEqual(photos.map(\.frame.width).min()!, photos.map(\.frame.width).max()!, accuracy: 1, "all the photos are zoomed")
         snap("light-81-reader-large", settle: 0.3)
         // While there is more to see on the left, a swipe to the right goes there.
         app.swipeRight(velocity: .slow)
@@ -817,6 +820,18 @@ final class ScreenshotTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(readerPhotos()[0].frame.width, app.frame.width, accuracy: 1, "a double tap brings the normal size back")
         XCTAssertTrue(element("reader.sort").exists, "a double tap does not hide the buttons")
+
+        // Pinched smaller, they are as wide as the screen again once the fingers are gone. On one photo, so that both fingers
+        // start on the photos and not on the bar.
+        let pinched = try middleReaderPhoto()
+        waitFor(pinched.identifier).pinch(withScale: 0.4, velocity: -1.5)
+        Thread.sleep(forTimeInterval: 1)
+        for photo in readerPhotos() {
+            XCTAssertEqual(photo.frame.width, app.frame.width, accuracy: 1, "\(photo.identifier) is as wide as the screen")
+            XCTAssertEqual(photo.frame.minX, 0, accuracy: 1, "\(photo.identifier) begins at its edge")
+        }
+        XCTAssertTrue(readerPhotos().contains { $0.value == pinched.value }, "it is still there")
+        snap("light-80-reader-pinched", settle: 0.3)
 
         // Turned, it stays at the photo it was at.
         let before = try middleReaderPhoto().value
@@ -860,16 +875,17 @@ final class ScreenshotTests: XCTestCase {
         }
         XCTAssertFalse(element("photo.11").exists && element("photo.11").isHittable, "the last photo is below the screen")
         waitFor("grid.reader").tap()
-        let scroll = waitFor("reader.scroll")
+        waitFor("reader.scroll")
         for _ in 0..<12 where !(element("reader.photo.11").exists && element("reader.photo.11").frame.midY < app.frame.maxY) {
             app.swipeUp(velocity: .fast)
         }
+        XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3), "scrolling down hides the buttons")
         snap("dark-84-reader-end")
-        scroll.tap()
-        XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3))
-        snap("dark-85-reader-photos-only", settle: 0.7)
         app.swipeDown(velocity: .slow)
+        waitFor("reader.sort", timeout: 3)
+        snap("dark-85-reader-scrolled-up")
         app.swipeUp(velocity: .slow)
+        XCTAssertTrue(element("reader.sort").waitForNonExistence(timeout: 3))
         XCTAssertFalse(element("grid.reader").exists, "scrolling does not go back")
         XCTAssertTrue(goesBack(to: "grid.reader") { app.swipeRight() }, "also while the buttons are hidden")
         Thread.sleep(forTimeInterval: 1)
@@ -1047,7 +1063,7 @@ final class ScreenshotTests: XCTestCase {
         waitFor("viewer.close")
     }
 
-    // MARK: - GIFs, videos and Google (1.1.0)
+    // MARK: - GIFs and videos (1.1.0)
 
     /// Opens a folder of the home screen, scrolling to it when it is below the screen.
     @MainActor
@@ -1196,22 +1212,6 @@ final class ScreenshotTests: XCTestCase {
         snap("light-76-video-came-in", settle: 0)
     }
 
-    /// Opens Settings › Google and connects the account (`FakeGoogle` answers for Google).
-    @MainActor
-    private func connectGoogle(prefix: String) {
-        waitFor("home.settings", timeout: 20).tap()
-        waitFor("settings.done")
-        reveal("settings.google", label: "Google").tap()
-        let clientID = waitFor("google.clientID")
-        XCTAssertFalse(waitFor("google.connect").isEnabled, "there is nothing to connect with yet")
-        snap("\(prefix)-63-google-connect")
-        clientID.tap()
-        clientID.typeText("1-a.apps.googleusercontent.com\n")
-        waitFor("google.connect").tap()
-        // In a simulator that has just been started this took more than 10 seconds (CI, 2026-12-22).
-        waitFor("google.source.google.drive", timeout: 60)
-    }
-
     /// From a page of the settings back to the home screen.
     @MainActor
     private func leaveSettings() {
@@ -1234,10 +1234,10 @@ final class ScreenshotTests: XCTestCase {
         XCUIApplication().resetAuthorizationStatus(for: .photos)
         launch(dark: false, arguments: ["-uiTestDevicePhotos"])
         waitFor("home.settings", timeout: 20)
-        XCTAssertFalse(element("folder.写真アプリ").exists, "not before Library is allowed to")
+        XCTAssertFalse(element("folder.写真").exists, "not before Library is allowed to")
         waitFor("home.settings").tap()
         waitFor("settings.done")
-        reveal("settings.device", label: "写真アプリ").tap()
+        reveal("settings.device", label: "写真").tap()
         let access = waitFor("device.allow")
         snap("light-87-device-access", settle: 0.5)
         access.tap()
@@ -1257,7 +1257,7 @@ final class ScreenshotTests: XCTestCase {
         waitForLabel("旅のアルバム、6枚", of: waitFor("folder.旅のアルバム"))
         waitForLabel("お気に入り、1枚", of: waitFor("folder.お気に入り"))
         // The six that were just added are among everything; the simulator came with six of its own.
-        let everything = waitFor("folder.写真アプリ")
+        let everything = waitFor("folder.写真")
         var all = 0
         for _ in 0..<60 {
             all = Int(everything.label.filter(\.isNumber)) ?? 0
@@ -1294,17 +1294,44 @@ final class ScreenshotTests: XCTestCase {
         waitFor("grid.update").tap()
         waitFor("photo.5", timeout: 20)
 
+        // Several at once, and one with a long press.
+        waitFor("grid.select").tap()
+        waitFor("photo.0").tap()
+        waitFor("photo.1").tap()
+        XCTAssertFalse(element("grid.delete").exists)
+        snap("light-92b-device-selection", settle: 0.5)
+        waitFor("grid.hide").tap()
+        XCTAssertTrue(element("photo.4").waitForNonExistence(timeout: 5), "two of the six are hidden")
+        waitFor("photo.0").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["非表示"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["削除"].exists)
+        snap("light-92c-device-menu", settle: 0.5)
+        tapInMenu("非表示")
+        XCTAssertTrue(element("photo.3").waitForNonExistence(timeout: 5), "three of the six are hidden")
+        app.buttons["BackButton"].firstMatch.tap()
+
+        // The home screen: "更新" in the folder's menu, which offers no renaming or deleting.
+        waitForLabel("旅のアルバム、3枚", of: waitFor("folder.旅のアルバム"))
+        waitFor("folder.旅のアルバム").press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["更新"].firstMatch.waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["削除"].exists)
+        snap("light-92d-device-folder-menu", settle: 0.5)
+        tapInMenu("更新")
+        waitForLabel("旅のアルバム、6枚", of: waitFor("folder.旅のアルバム"))
+
         // Moved into a folder of Library, it is stored there and shown only there.
+        openFolder("旅のアルバム")
+        waitFor("photo.5")
         waitFor("grid.select").tap()
         waitFor("photo.3").tap()
         app.buttons["フォルダへ移動"].firstMatch.tap()
         let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '猫、'")).firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '写真アプリ、'")).firstMatch.exists)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH '写真、'")).firstMatch.exists)
         target.tap()
         XCTAssertTrue(element("photo.5").waitForNonExistence(timeout: 20), "it is stored in Library")
         app.buttons["BackButton"].firstMatch.tap()
-        waitForLabel("写真アプリ、\(all - 1)枚", of: waitFor("folder.写真アプリ"))
+        waitForLabel("写真、\(all - 1)枚", of: waitFor("folder.写真"))
 
         // Deleted there, it is shown here again: it never left the Photos app.
         openFolder("猫")
@@ -1322,7 +1349,7 @@ final class ScreenshotTests: XCTestCase {
 
         // The next start shows everything by itself. Turned off, it is gone.
         launch(dark: true, arguments: ["-uiTestDevicePhotos"])
-        openFolder("写真アプリ")
+        openFolder("写真")
         waitFor("photo.5", timeout: 30)
         snap("dark-93-device-everything", settle: 1.5)
         waitFor("grid.reader").tap()
@@ -1333,10 +1360,10 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["BackButton"].firstMatch.tap()
         waitFor("home.settings").tap()
         waitFor("settings.done")
-        reveal("settings.device", label: "写真アプリ").tap()
+        reveal("settings.device", label: "写真").tap()
         flip("device.all")
         leaveSettings()
-        XCTAssertTrue(element("folder.写真アプリ").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element("folder.写真").waitForNonExistence(timeout: 5))
     }
 
     // MARK: - Passcode lock (1.2.0)
@@ -1380,18 +1407,15 @@ final class ScreenshotTests: XCTestCase {
         waitForLabel("新しいパスコードを確認", of: element("passcode.title"))
         typePasscode("123456")
         let change = waitFor("lock.change")
+        XCTAssertEqual(waitFor("lock.hides").value as? String, "1", "with a passcode Library is always hidden")
+        XCTAssertFalse(element("lock.hides").isEnabled)
         snap("light-98-lock-on")
 
         // In the app switcher only the lock is seen, straight from Library and later; back again, it is over the settings.
         for start in ["Library", "the home screen"] {
             XCTAssertTrue(try isCoveredInAppSwitcher(), "from \(start)")
             snap(start == "Library" ? "light-99-app-switcher" : "light-99b-app-switcher-later")
-            // From the app switcher this may lead back to Library, which was only covered and goes on.
-            for _ in 0..<3 where app.state == .runningForeground {
-                XCUIDevice.shared.press(.home)
-                Thread.sleep(forTimeInterval: 1.5)
-            }
-            XCTAssertNotEqual(app.state, .runningForeground, "it is out of sight")
+            leaveAppSwitcher()
         }
         app.activate()
         waitForLabel("パスコードを入力", of: waitFor("passcode.title"))
@@ -1423,6 +1447,45 @@ final class ScreenshotTests: XCTestCase {
         waitForLabel("1分後にやり直してください", of: element("passcode.message"))
         XCTAssertFalse(element("passcode.key.1").exists)
         snap("light-102-lock-waits", settle: 0.5)
+    }
+
+    /// "バックグラウンドで画面を隠す", without a passcode: in the app switcher Library is not to be seen, and in front again it
+    /// goes on where it was.
+    @MainActor
+    func testHiddenInBackground() throws {
+        launch(dark: false)
+        waitFor("home.settings", timeout: 20).tap()
+        waitFor("settings.done")
+        reveal("settings.lock", label: "パスコードロック").tap()
+        let passcode = waitFor("lock.turnOn")
+        XCTAssertFalse(try isCoveredInAppSwitcher(), "it is off at first")
+        snap("light-120-app-switcher-not-hidden", settle: 0)
+        leaveAppSwitcher()
+        app.activate()
+        waitFor("lock.hides")
+        flip("lock.hides")
+        snap("light-121-hidden-in-background", settle: 0.5)
+
+        for start in ["Library", "the home screen"] {
+            XCTAssertTrue(try isCoveredInAppSwitcher(), "from \(start)")
+            snap(start == "Library" ? "light-122-app-switcher-hidden" : "light-122b-app-switcher-hidden-later")
+            leaveAppSwitcher()
+        }
+        app.activate()
+        XCTAssertTrue(element("lock.cover").waitForNonExistence(timeout: 5))
+        XCTAssertFalse(element("lock.screen").exists, "there is nothing to open")
+        XCTAssertTrue(passcode.isHittable, "it goes on where it was")
+        snap("light-123-in-front-again")
+    }
+
+    /// Goes to the home screen. From the app switcher the first press may lead back to Library, which was only covered.
+    @MainActor
+    private func leaveAppSwitcher() {
+        for _ in 0..<3 where app.state == .runningForeground {
+            XCUIDevice.shared.press(.home)
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        XCTAssertNotEqual(app.state, .runningForeground, "it is out of sight")
     }
 
     /// Opens the app switcher from the settings and waits for their white page to be covered. The simulator takes up to
@@ -1522,8 +1585,30 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertFalse(element("lock.screen").exists)
     }
 
+    /// Buys Library Pro on its page. What stands in for the App Store (`PretendShop`) asks first.
+    @MainActor
+    private func buyPro(snapped name: String? = nil) {
+        waitForLabel("¥500で購入（買い切り）", of: waitFor("pro.buy"))
+        waitFor("pro.buy").tap()
+        let buy = app.alerts.buttons["購入"].firstMatch
+        XCTAssertTrue(buy.waitForExistence(timeout: 5))
+        if let name { snap(name, settle: 0.5) }
+        buy.tap()
+        waitFor("pro.owned")
+    }
+
+    /// Waits for an alert, and closes it.
+    @MainActor
+    private func closeAlert(_ title: String, snapped name: String, file: StaticString = #filePath, line: UInt = #line) {
+        let alert = app.alerts[title]
+        XCTAssertTrue(alert.waitForExistence(timeout: 10), "“\(title)” did not appear", file: file, line: line)
+        snap(name, settle: 0.5)
+        alert.buttons["OK"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), file: file, line: line)
+    }
+
     /// The free version: its banner, the photos it keeps, and Library Pro, which is bought from a stand-in for the
-    /// App Store (`FakeShop`). It is full with the sample photos.
+    /// App Store. It is full with the sample photos.
     @MainActor
     func testFreeVersion() {
         launch(dark: false, arguments: ["-uiTestFree"])
@@ -1558,14 +1643,14 @@ final class ScreenshotTests: XCTestCase {
         alert.buttons["Library Pro を見る"].tap()
         waitForLabel("¥500で購入（買い切り）", of: waitFor("pro.buy"))
         snap("light-113-pro")
+        waitFor("pro.restore").tap()
+        closeAlert("購入を復元できませんでした", snapped: "light-113b-nothing-to-restore")
         waitFor("pro.close").tap()
         XCTAssertTrue(element("pro.close").waitForNonExistence(timeout: 5))
 
         // The banner leads there, too. Bought, there is no banner and no limit.
         waitFor("banner").tap()
-        waitForLabel("¥500で購入（買い切り）", of: waitFor("pro.buy"))
-        waitFor("pro.buy").tap()
-        waitFor("pro.owned")
+        buyPro(snapped: "light-113c-pretend-purchase")
         snap("light-114-pro-owned")
         waitFor("pro.close").tap()
         XCTAssertTrue(element("pro.close").waitForNonExistence(timeout: 5))
@@ -1594,122 +1679,52 @@ final class ScreenshotTests: XCTestCase {
         snap("dark-119-pro-landscape", settle: 2)
         XCUIDevice.shared.orientation = .portrait
         Thread.sleep(forTimeInterval: 1)
-        waitFor("pro.buy").tap()
-        waitFor("pro.owned")
+        buyPro()
         app.buttons["BackButton"].firstMatch.tap()
         waitFor("settings.done").tap()
         XCTAssertTrue(element("banner").waitForNonExistence(timeout: 5))
     }
 
-    /// Google Drive: connected in Settings, its folder is on the home screen and its photos are read when
-    /// they are shown. They are hidden until the next update, and stored when they are moved.
+    /// "無料版として表示" in the owner's own Library, which is Pro: the banner, and buying and restoring Pro. Each time it is
+    /// turned on, it is as if Library had just been installed.
     @MainActor
-    func testGoogleDriveFolder() {
+    func testOwnerSeesTheFreeVersion() {
         launch(dark: false)
-        connectGoogle(prefix: "light")
-        XCTAssertTrue(element("google.source.google.photos").exists && element("google.source.google.starred").exists)
-        flip("google.source.google.drive")
-        waitFor("google.span").tap()
-        XCTAssertTrue(app.buttons["3か月"].firstMatch.waitForExistence(timeout: 3))
-        snap("light-64-google-connected", settle: 0.5)
-        app.buttons["すべて"].firstMatch.tap()
-        leaveSettings()
-
-        snap("light-65-home-google-drive", settle: 1.5)
-        openFolder("Googleドライブ")
-        waitFor("photo.11", timeout: 20)
-        XCTAssertFalse(element("grid.import").exists, "nothing is brought in here")
-        snap("light-66-google-drive", settle: 2)
-
-        // A photo, then a video read from Google Drive.
-        waitFor("photo.0").tap()
-        waitFor("viewer.hide")
-        XCTAssertFalse(element("viewer.delete").exists)
-        XCTAssertFalse(element("viewer.edit").exists, "it is not stored here")
-        snap("light-67-online-photo", settle: 1.5)
-        app.swipeLeft()
-        // The simulator lost this swipe once (CI, 2026-12-22); of 132 others none, here and in other folders.
-        if !element("video.time").waitForExistence(timeout: 5) { app.swipeLeft() }
-        waitForChange(of: waitFor("video.time"), from: "0:00", timeout: 20)
-        snap("light-68-online-video", settle: 0)
-        waitFor("viewer.hide").tap()
-        XCTAssertTrue(element("video.time").waitForNonExistence(timeout: 5), "the next photo is shown")
-        waitFor("viewer.close").tap()
-        XCTAssertTrue(element("photo.11").waitForNonExistence(timeout: 5), "one of the twelve is hidden")
-
-        // Several at once, and one with a long press.
-        waitFor("grid.select").tap()
-        waitFor("photo.0").tap()
-        waitFor("photo.1").tap()
-        XCTAssertFalse(element("grid.delete").exists)
-        snap("light-69-online-selection", settle: 0.5)
-        waitFor("grid.hide").tap()
-        XCTAssertTrue(element("photo.9").waitForNonExistence(timeout: 5), "three of the twelve are hidden")
-        waitFor("photo.0").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["非表示"].firstMatch.waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["削除"].exists)
-        snap("light-70-online-menu", settle: 0.5)
-        tapInMenu("非表示")
-        XCTAssertTrue(element("photo.8").waitForNonExistence(timeout: 5), "four of the twelve are hidden")
-
-        waitFor("grid.update").tap()
-        waitFor("photo.11", timeout: 20)
-
-        // Moved into a folder of Library, they are stored there and leave this one.
-        waitFor("grid.select").tap()
-        waitFor("photo.0").tap()
-        waitFor("photo.1").tap()
-        app.buttons["フォルダへ移動"].firstMatch.tap()
-        let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '猫、'")).firstMatch
-        XCTAssertTrue(target.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Googleドライブ、'")).firstMatch.exists)
-        let before = target.label
-        target.tap()
-        XCTAssertTrue(element("photo.11").waitForNonExistence(timeout: 20))
-        XCTAssertTrue(element("photo.10").waitForNonExistence(timeout: 20), "both are stored")
-        waitFor("photo.9")
-        app.buttons["BackButton"].firstMatch.tap()
-
-        // The home screen: "更新" in the folder's menu, which offers no renaming or deleting.
-        Thread.sleep(forTimeInterval: 1)
-        XCTAssertNotEqual(waitFor("folder.猫").label, before, "the folder has them now")
-        waitFor("folder.Googleドライブ").press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["更新"].firstMatch.waitForExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["削除"].exists)
-        snap("light-71-online-folder-menu", settle: 0.5)
-        tapInMenu("更新")
-        Thread.sleep(forTimeInterval: 2)
-        XCTAssertEqual(waitFor("folder.Googleドライブ").label, "Googleドライブ、10枚", "what is stored does not come back")
-    }
-
-    /// Google Photos: what is chosen there is shown, and updating chooses anew. Disconnecting removes the folder.
-    @MainActor
-    func testGooglePhotosFolder() {
-        launch(dark: true)
-        connectGoogle(prefix: "dark")
-        flip("google.source.google.photos")
-        snap("dark-72-google-sources", settle: 2)
-        leaveSettings()
-        openFolder("Googleフォト")
-        waitFor("photo.4", timeout: 20)
-        snap("dark-73-google-photos", settle: 2)
-        waitFor("grid.update").tap()
-        XCTAssertTrue(element("photo.3").waitForNonExistence(timeout: 20), "three were chosen this time")
-        waitFor("photo.2")
-        app.buttons["BackButton"].firstMatch.tap()
-
+        waitFor("folder.旅行", timeout: 20)
+        XCTAssertFalse(element("banner").exists)
         waitFor("home.settings").tap()
         waitFor("settings.done")
-        reveal("settings.google", label: "Google").tap()
-        waitFor("google.disconnect").tap()
-        // The row behind the question has the same name.
-        let confirm = app.sheets.buttons["連携を解除"]
-        XCTAssertTrue(confirm.waitForExistence(timeout: 3))
-        snap("dark-74-google-disconnect", settle: 0.5)
-        confirm.tap()
-        waitFor("google.clientID")
-        leaveSettings()
-        XCTAssertTrue(element("folder.Googleフォト").waitForNonExistence(timeout: 5))
+        XCTAssertFalse(element("settings.pro").exists, "there is nothing to buy")
+        reveal("settings.showsFree", label: "無料版として表示")
+        snap("light-124-shows-free-off", settle: 0.5)
+        flip("settings.showsFree")
+        snap("light-125-shows-free-on")
+        waitFor("settings.done").tap()
+        waitFor("banner")
+        snap("light-126-owner-free-home")
+
+        // Nothing was bought yet.
+        waitFor("home.settings").tap()
+        waitFor("settings.restore").tap()
+        closeAlert("購入を復元できませんでした", snapped: "light-127-owner-nothing-to-restore")
+        waitFor("settings.pro").tap()
+        buyPro()
+        app.buttons["BackButton"].firstMatch.tap()
+        XCTAssertTrue(waitFor("settings.pro").label.contains("購入済み"), waitFor("settings.pro").label)
+        XCTAssertFalse(element("settings.restore").exists)
+
+        // Off and on again, like a new installation: what was bought is found by "購入を復元".
+        reveal("settings.showsFree", label: "無料版として表示")
+        flip("settings.showsFree")
+        flip("settings.showsFree")
+        waitFor("settings.done").tap()
+        waitFor("banner")
+        waitFor("home.settings").tap()
+        waitFor("settings.restore").tap()
+        closeAlert("購入を復元しました", snapped: "light-128-owner-restored")
+        XCTAssertTrue(waitFor("settings.pro").label.contains("購入済み"), waitFor("settings.pro").label)
+        waitFor("settings.done").tap()
+        XCTAssertTrue(element("banner").waitForNonExistence(timeout: 5))
     }
 }
 

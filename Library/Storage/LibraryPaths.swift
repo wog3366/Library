@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where the library lives. Everything is inside the app's own container, separate from the
-/// Photos app, and never leaves the device: `Library/Online` only reads from connected accounts.
+/// Photos app, and never leaves the device.
 enum LibraryPaths {
     static let root = URL.applicationSupportDirectory.appendingPathComponent("Library", isDirectory: true)
     static let originals = root.appendingPathComponent("Originals", isDirectory: true)
@@ -9,8 +9,8 @@ enum LibraryPaths {
     static let store = root.appendingPathComponent("Library.store")
     static let thumbnails = URL.cachesDirectory.appendingPathComponent("Thumbnails", isDirectory: true)
     static let exports = URL.temporaryDirectory.appendingPathComponent("Export", isDirectory: true)
-    /// Files read from connected accounts, kept for a while so they are not read again.
-    static let online = URL.cachesDirectory.appendingPathComponent("Online", isDirectory: true)
+    /// Copies of files in the Photos app, kept for a while (`DeviceFiles`).
+    static let device = URL.cachesDirectory.appendingPathComponent("Device", isDirectory: true)
     /// Files on their way into Originals.
     static let incoming = URL.temporaryDirectory.appendingPathComponent("Incoming", isDirectory: true)
 
@@ -20,7 +20,7 @@ enum LibraryPaths {
         let fileManager = FileManager.default
         try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
         try? fileManager.removeItem(at: incoming)
-        for directory in [originals, edited, thumbnails, online, incoming] {
+        for directory in [originals, edited, thumbnails, device, incoming] {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             try? fileManager.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: directory.path)
         }
@@ -34,10 +34,6 @@ enum PhotoFiles {
         var info: ImageFileInfo
         let fileSize: Int
         var addedAt: Date?
-    }
-
-    static func onlineURL(_ fileName: String) -> URL {
-        LibraryPaths.online.appendingPathComponent(fileName, isDirectory: false)
     }
 
     static func originalURL(_ fileName: String) -> URL {

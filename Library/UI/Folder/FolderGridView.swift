@@ -5,12 +5,12 @@ import SwiftUI
 /// a range. A long-pressed photo can be dragged (`ScrollViewGridInteractions`): with the "カスタム"
 /// order it is rearranged, with the others it only follows the finger and goes back, as in Photos.
 /// "縦スクロール" shows them whole, one under the other (`ReaderView`).
-/// Videos and GIFs do not move here; a mark says what they are. In an online folder photos are hidden
+/// Videos and GIFs do not move here; a mark says what they are. In a folder of the Photos app photos are hidden
 /// instead of deleted, moving them to a folder of Library stores them, and "＋" is an update button.
 struct FolderGridView: View {
     let folderID: UUID
     @Environment(LibraryStore.self) private var library
-    @Environment(OnlineLibrary.self) private var online
+    @Environment(DeviceLibrary.self) private var device
     @Environment(AppModel.self) private var app
     @Environment(\.displayScale) private var displayScale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -54,8 +54,8 @@ struct FolderGridView: View {
     private var columns: Int { min(max(storedColumns, 1), 10) }
     private var folder: FolderSummary? { library.folder(id: folderID) }
     private var isCustomOrder: Bool { folder?.photoSort == .custom }
-    /// Where the photos are read from; nil for a folder of Library.
-    private var source: OnlineSource? { folder?.source }
+    /// What it shows of the Photos app; nil for a folder of Library.
+    private var source: DeviceSource? { folder?.source }
 
     private var pixelSide: Int {
         let metrics = GridMetrics(columns: columns, spacing: FolderPhotosModel.spacing, width: viewportWidth)
@@ -183,7 +183,7 @@ struct FolderGridView: View {
         if source == nil {
             library.movePhotos(ids, to: target)
         } else {
-            online.save(ids, to: target)
+            device.save(ids, to: target)
         }
         movingIDs = []
         if selecting { endSelection() }
@@ -688,21 +688,21 @@ struct FolderGridView: View {
         app.startSlideshow(photos: model.photos, startID: nil, shuffle: shuffle, origin: .grid(model))
     }
 
-    /// "更新" of an online folder; it turns while the folder is updated.
-    private func updateButton(_ source: OnlineSource) -> some View {
+    /// "更新" of a folder of the Photos app; it turns while the folder is updated.
+    private func updateButton(_ source: DeviceSource) -> some View {
         Button {
-            online.update(source)
+            device.update(source)
         } label: {
             Label("更新", systemImage: "arrow.clockwise")
-                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: online.isUpdating(source))
+                .symbolEffect(.rotate, options: .repeat(.continuous), isActive: device.isUpdating(source))
         }
-        .disabled(online.isUpdating(source))
+        .disabled(device.isUpdating(source))
         .accessibilityIdentifier("grid.update")
     }
 
     @ViewBuilder
     private var emptyState: some View {
-        if let source, online.isUpdating(source) || folder?.isReading == true {
+        if let source, device.isUpdating(source) || folder?.isReading == true {
             ProgressView()
                 .controlSize(.large)
         } else if let folder, folder.totalCount > 0, !(folder.showsImages && folder.showsVideos) {
@@ -716,11 +716,11 @@ struct FolderGridView: View {
             }
         } else {
             ContentUnavailableView {
-                Label("写真がありません", systemImage: source.map { $0.isDevice } ?? true ? "photo.on.rectangle.angled" : "cloud")
+                Label("写真がありません", systemImage: "photo.on.rectangle.angled")
             } actions: {
                 if let source {
                     Button {
-                        online.update(source)
+                        device.update(source)
                     } label: {
                         Label("更新", systemImage: "arrow.clockwise")
                     }

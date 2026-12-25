@@ -5,7 +5,7 @@ struct LibraryApp: App {
     /// What the app is about, once its database was opened.
     private struct Opened {
         let library: LibraryStore
-        let online: OnlineLibrary
+        let device: DeviceLibrary
     }
 
     @State private var opened: Result<Opened, Error>
@@ -35,13 +35,10 @@ struct LibraryApp: App {
             library.photoLimit = pro.photoLimit
             #if DEBUG
             DebugSeeder.seedIfRequested(library)
-            let web: WebPages = DebugSeeder.isRequested ? FakePages() : WebSheet()
-            #else
-            let web: WebPages = WebSheet()
             #endif
             library.removeUnrecordedFiles()
             library.findOlderAnimations()
-            return Opened(library: library, online: OnlineLibrary(library: library, web: web))
+            return Opened(library: library, device: DeviceLibrary(library: library))
         }
     }
 
@@ -52,7 +49,7 @@ struct LibraryApp: App {
                 case .success(let opened):
                     RootView()
                         .environment(opened.library)
-                        .environment(opened.online)
+                        .environment(opened.device)
                         .environment(AppLock.shared)
                         .environment(pro)
                         .environment(app)

@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 /// Decodes downsampled images off the main thread and caches them. A video is shown by its first frame.
 /// Grid thumbnails up to 640 px are also written to Caches so scrolling stays smooth after launch.
-/// The photos of online folders are first read as pictures of the size needed (`OnlineMedia`).
+/// The Photos app gives the pictures of its photos itself (`DeviceMedia`).
 final class ImagePipeline: @unchecked Sendable {
     static let shared = ImagePipeline()
 
@@ -114,15 +114,9 @@ final class ImagePipeline: @unchecked Sendable {
         let key = Self.thumbnailKey(ref, bucket)
         if let image = thumbnail(forKey: key) { return image }
         if ref.isOnDevice { return await deviceThumbnail(for: ref, side: bucket, key: key) }
-        var read: URL?
-        if ref.online != nil, !hasDiskThumbnail(for: ref, bucket: bucket) {
-            read = await OnlineMedia.shared.picture(for: ref, size: Self.longSide(of: ref, forShortSide: bucket))
-            guard read != nil, !Task.isCancelled else { return nil }
-        }
-        let source = read ?? ref.fileURL
-        return await run(on: read == nil ? decodeQueue(for: ref, thumbnailQueue) : thumbnailQueue) { [self] in
+        return await run(on: decodeQueue(for: ref, thumbnailQueue)) { [self] in
             if let image = thumbnail(forKey: key) { return image }
-            guard let image = loadThumbnail(ref, from: source, bucket: bucket) else { return nil }
+            guard let image = loadThumbnail(ref, bucket: bucket) else { return nil }
             keepThumbnail(image, forKey: key)
             return image
         }
@@ -157,16 +151,9 @@ final class ImagePipeline: @unchecked Sendable {
             keepLarge(image, of: ref, maxPixel: maxPixel)
             return image
         }
-        var read: URL?
-        if ref.online != nil {
-            read = await OnlineMedia.shared.picture(for: ref, size: maxPixel)
-            guard read != nil, !Task.isCancelled else { return nil }
-        }
-        let source = read ?? ref.fileURL
-        return await run(on: read == nil ? decodeQueue(for: ref, largeQueue) : largeQueue,
-                         priority: prefetch ? .low : .normal) { [self] in
+        return await run(on: decodeQueue(for: ref, largeQueue), priority: prefetch ? .low : .normal) { [self] in
             if let image = large.object(forKey: key as NSString) ?? shownImage(forKey: key) { return image }
-            guard let cgImage = Self.still(source, maxPixel: maxPixel) else { return nil }
+            guard let cgImage = Self.still(ref.fileURL, maxPixel: maxPixel) else { return nil }
             let image = UIImage(cgImage: cgImage)
             keepLarge(image, of: ref, maxPixel: maxPixel)
             return image
@@ -228,13 +215,6 @@ final class ImagePipeline: @unchecked Sendable {
 
     // MARK: - Decoding
 
-    private func hasDiskThumbnail(for ref: PhotoRef, bucket: Int) -> Bool {
-        Self.thumbnailBuckets.contains { candidate in
-            candidate >= bucket && candidate <= Self.diskBucketLimit && FileManager.default.fileExists(
-                atPath: thumbnailURL(for: ref.id, revision: ref.revision, bucket: candidate).path)
-        }
-    }
-
     /// How long a thumbnail has to be for its short side to fill a cell of `side` pixels. Long panoramas
     /// get at most 3 times that. Worked out in Double, so no recorded size can overflow the conversion
     /// back to Int.
@@ -244,8 +224,7 @@ final class ImagePipeline: @unchecked Sendable {
         return Int(min((Double(side) * longSide / shortSide).rounded(.up), Double(side * 3)))
     }
 
-    /// `source` is the photo's file, or the picture read of an online photo.
-    private func loadThumbnail(_ ref: PhotoRef, from source: URL, bucket: Int) -> UIImage? {
+    private func loadThumbnail(_ ref: PhotoRef, bucket: Int) -> UIImage? {
         let diskURL = bucket <= Self.diskBucketLimit ? thumbnailURL(for: ref.id, revision: ref.revision, bucket: bucket) : nil
         if let diskURL, let data = try? Data(contentsOf: diskURL), let image = UIImage(data: data)?.preparingForDisplay() {
             return image
@@ -258,7 +237,7 @@ final class ImagePipeline: @unchecked Sendable {
             .map { self.thumbnailURL(for: ref.id, revision: ref.revision, bucket: $0) }
             .first { FileManager.default.fileExists(atPath: $0.path) }
         guard let cgImage = larger.flatMap({ Self.downsample($0, maxPixel: maxPixel) })
-            ?? Self.still(source, maxPixel: maxPixel) else { return nil }
+            ?? Self.still(ref.fileURL, maxPixel: maxPixel) else { return nil }
         if let diskURL { write(cgImage, to: diskURL) }
         return UIImage(cgImage: cgImage)
     }

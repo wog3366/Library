@@ -18,7 +18,7 @@ final class Folder {
     /// Which kinds the folder shows ("画像" and "動画・GIF" in its order menu). Added in 1.1.0.
     var showsImages: Bool = true
     var showsVideos: Bool = true
-    /// The `OnlineSource` this folder shows, empty for the folders that store photos. Added in 1.1.0.
+    /// The `DeviceSource` this folder shows, empty for the folders that store photos. Added in 1.1.0.
     var sourceRaw: String = ""
     /// The order "ランダム" of a folder that shows the Photos app (`DevicePhoto.Shuffle`), and when it was
     /// chosen last. Added in 1.2.0.
@@ -38,9 +38,8 @@ final class Folder {
 /// A photo, GIF or video stored in the app's own container. The original file is never modified;
 /// an edit is rendered to a separate file and can be reverted.
 ///
-/// The photos of an online folder are records too (`isOnline`), but without a file in Originals: they are
-/// read from the account when they are shown. Moved into another folder, the file is saved and they are
-/// like any other photo.
+/// The photos of the Photos app are shown without a record. One that is hidden in its folder has one (`isOnline`), but no
+/// file. Moved into a folder of Library, its file is copied and it is like any other photo.
 @Model
 final class Photo {
     #Index<Photo>([\.folderID, \.addedAt], [\.folderID, \.takenAt], [\.folderID, \.sortIndex], [\.folderID, \.shuffleIndex])
@@ -72,13 +71,12 @@ final class Photo {
     var kindRaw: Int = 0
     /// Length of a video in seconds; 0 for the rest.
     var duration: Double = 0
-    /// What it is in the Google account or the Photos app it was read from, kept when it is saved into a
-    /// folder so that the online folder does not show it as well. Empty for photos that came another way.
+    /// What it is in the Photos app (`DevicePhoto.key`), so that the folders of the Photos app do not show it as well.
+    /// Empty for photos that came another way.
     var sourceKey: String = ""
-    /// Read from the account `sourceKey` is in, not stored here; `fileName` is then the name the file has
-    /// in Caches once it has been read.
+    /// Not stored here: the photo `sourceKey` of the Photos app, which was hidden ("非表示") until its folder is updated.
+    /// (Until 1.2.0 the photos of a linked Google account had records with `isOnline`, too, hidden or not.)
     var isOnline: Bool = false
-    /// Online folders only: not shown until the folder is updated ("非表示").
     var isHidden: Bool = false
 
     init(id: UUID = UUID(), folderID: UUID, fileName: String, addedAt: Date, takenAt: Date,

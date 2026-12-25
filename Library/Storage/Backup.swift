@@ -40,7 +40,7 @@ struct BackupManifest: Codable, Sendable {
         var sortIndex: Double
         /// Position in the "ランダム" order; missing in backups made before version 1.0.4.
         var shuffleIndex: Double?
-        /// What it is in the online folder it was saved from (1.1.0 and later).
+        /// What it is in the Photos app it was saved from (1.1.0 and later).
         var sourceKey: String?
     }
 

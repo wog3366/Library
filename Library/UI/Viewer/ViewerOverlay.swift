@@ -214,7 +214,7 @@ struct ViewerOverlay: View {
                                     symbolLift: GlassIconButton.shareSymbolLift) { export() }
                         .accessibilityIdentifier("viewer.export")
                     Spacer()
-                    if session.current?.online != nil {
+                    if session.current?.isOnDevice == true {
                         GlassIconButton(title: "非表示", systemImage: "eye.slash") { removeCurrent() }
                             .accessibilityIdentifier("viewer.hide")
                     } else {
@@ -254,7 +254,7 @@ struct ViewerOverlay: View {
                            shuffle: shuffle, origin: .viewer(session.folder))
     }
 
-    /// Deletes the photo shown, or hides it in an online folder.
+    /// Deletes the photo shown, or hides it in a folder of the Photos app.
     private func removeCurrent() {
         let photos = session.folder.photos
         guard let index = session.folder.index(of: session.currentID) else { return }

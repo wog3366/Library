@@ -71,11 +71,11 @@ final class FrameAnimator {
         task?.cancel()
     }
 
-    /// `show` gets each frame when its time has come. A GIF of an online folder is read first.
+    /// `show` gets each frame when its time has come. A GIF in the Photos app is copied first.
     func start(_ ref: PhotoRef, maxPixel: Int, show: @escaping @MainActor (UIImage) -> Void) {
         stop()
         task = Task {
-            let file = ref.online == nil ? ref.fileURL : try? await OnlineMedia.shared.file(for: ref)
+            let file = ref.isOnDevice ? try? await DeviceFiles.shared.file(for: ref) : ref.fileURL
             guard let file, !Task.isCancelled else { return }
             let opening = Task.detached(priority: .userInitiated) { AnimatedFrames(url: file, maxPixel: maxPixel) }
             guard let frames = await opening.value else { return }

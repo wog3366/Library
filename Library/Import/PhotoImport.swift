@@ -47,7 +47,7 @@ enum PhotoImport {
         let failures = results.count - imported.count
         if failures > 0 {
             library.alert = AppAlert(title: String(localized: "読み込めなかった写真があります"),
-                                     message: String(localized: "\(failures)枚を読み込めませんでした。iCloud 上の写真は、写真アプリでダウンロードしてからお試しください。"))
+                                     message: String(localized: "\(failures)枚を読み込めませんでした。iCloud 上の写真は、「写真」でダウンロードしてからお試しください。"))
         }
         if deleteOriginals {
             let identifiers = zip(results, stored).compactMap { result, item in item == nil ? nil : result.assetIdentifier }
@@ -97,7 +97,7 @@ enum PhotoLibraryCleaner {
     static func deleteAssets(_ identifiers: [String], library: LibraryStore) async {
         let status = await requestAccess()
         guard status == .authorized || status == .limited else {
-            library.alert = AppAlert(title: String(localized: "写真アプリの写真を削除できませんでした"),
+            library.alert = AppAlert(title: String(localized: "「写真」から削除できませんでした"),
                                      message: String(localized: "写真へのアクセスが許可されていません。設定アプリ › Library › 写真 で「フルアクセス」を選んでください。読み込んだ写真は Library に保存されています。"))
             return
         }
@@ -110,14 +110,14 @@ enum PhotoLibraryCleaner {
                 }
             } catch {
                 if let photosError = error as? PHPhotosError, photosError.code == .userCancelled { return }
-                library.alert = AppAlert(title: String(localized: "写真アプリの写真を削除できませんでした"),
+                library.alert = AppAlert(title: String(localized: "「写真」から削除できませんでした"),
                                          message: error.localizedDescription)
                 return
             }
         }
         if missing > 0 {
             library.alert = AppAlert(title: String(localized: "削除できなかった写真があります"),
-                                     message: String(localized: "写真へのアクセスが「選択した写真」に限られているため、\(missing)枚を写真アプリから削除できませんでした。設定アプリ › Library › 写真 で「フルアクセス」にすると削除できます。"))
+                                     message: String(localized: "写真へのアクセスが「選択した写真」に限られているため、\(missing)枚を「写真」から削除できませんでした。設定アプリ › Library › 写真 で「フルアクセス」にすると削除できます。"))
         }
     }
 }

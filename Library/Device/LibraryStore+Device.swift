@@ -18,6 +18,24 @@ struct DeviceShelf {
 }
 
 extension LibraryStore {
+    func deviceFolder(_ source: DeviceSource) -> FolderSummary? { folders.first { $0.source == source } }
+
+    /// Makes the folder of a source that was turned on, first on the home screen. `name` is given for an album.
+    func addDeviceFolder(_ source: DeviceSource, name: String? = nil) {
+        guard deviceFolder(source) == nil else { return }
+        let folder = Folder(name: name ?? source.title ?? "")
+        folder.sourceRaw = source.rawValue
+        folder.sortIndex = (folders.map(\.sortIndex).min() ?? 1) - 1
+        context.insert(folder)
+        commit()
+    }
+
+    /// Takes away the folder of a source that was turned off. Photos saved from it into other folders stay.
+    func removeDeviceFolder(_ source: DeviceSource) {
+        guard let id = deviceFolder(source)?.id, let folder = folderModel(id) else { return }
+        delete(folder)
+    }
+
     /// The folders of the Photos app are there only while Library may read all of it.
     func setDeviceAccess(_ canRead: Bool) {
         guard device.canRead != canRead else { return }
@@ -73,7 +91,54 @@ extension LibraryStore {
         }
     }
 
+    /// Photos of the Photos app whose files are now in Originals are in a folder of Library, where they are new and come
+    /// first. They stay in the Photos app, but are only shown here from then on. Returns whether they were recorded; when
+    /// not, the files are removed again.
+    @discardableResult
+    func keepDevicePhotos(_ copied: [(id: UUID, file: PhotoFiles.Stored)], in folderID: UUID) -> Bool {
+        guard let target = folderModel(folderID).flatMap({ $0.sourceRaw.isEmpty ? $0 : nil }) ?? inboxFolderModel() else {
+            Self.removeAdopted(copied.map(\.file))
+            return false
+        }
+        let known = Dictionary(devicePhotos(Set(copied.map(\.id))).map { ($0.photo.id, $0.photo) },
+                               uniquingKeysWith: { first, _ in first })
+        var front = lowest(\.sortIndex, in: target.id)
+        var shuffleFront = lowest(\.shuffleIndex, in: target.id)
+        for (offset, (id, file)) in copied.enumerated() {
+            guard let shown = known[id] else {
+                // Its folder was turned off meanwhile, or it was saved already.
+                Self.removeAdopted([file])
+                continue
+            }
+            // The Photos app knows better than the file when it was taken: that can be corrected there.
+            let photo = Photo(folderID: target.id, fileName: file.fileName,
+                              addedAt: Date.now.addingTimeInterval(Double(offset) * 0.001), takenAt: shown.takenAt,
+                              pixelWidth: file.info.pixelWidth, pixelHeight: file.info.pixelHeight, fileSize: file.fileSize)
+            photo.sourceKey = shown.key
+            photo.kindRaw = file.info.kind.rawValue
+            photo.duration = file.info.duration
+            front -= 1
+            shuffleFront -= 1
+            photo.sortIndex = front
+            photo.shuffleIndex = shuffleFront
+            context.insert(photo)
+        }
+        target.lastAddedAt = .now
+        device.shown = [:]
+        let kept = save()
+        if !kept { Self.removeAdopted(copied.map(\.file)) }
+        reload()
+        return kept
+    }
+
     // MARK: - Reading
+
+    /// What was saved from the Photos app into folders of Library and is still there.
+    private func savedKeys() -> Set<String> {
+        var descriptor = FetchDescriptor<Photo>(predicate: #Predicate<Photo> { $0.isOnline == false && $0.sourceKey != "" })
+        descriptor.propertiesToFetch = [\.sourceKey]
+        return Set(((try? context.fetch(descriptor)) ?? []).map(\.sourceKey))
+    }
 
     /// The photos a folder has to show, of all kinds: without those hidden in it, and those saved in Library.
     private func shownOnDevice(_ folderID: UUID) -> [DevicePhoto] {
@@ -93,7 +158,7 @@ extension LibraryStore {
     }
 
     /// `FolderSummary` of a folder of the Photos app.
-    func deviceSummary(of folder: Folder, source: OnlineSource) -> FolderSummary {
+    func deviceSummary(of folder: Folder, source: DeviceSource) -> FolderSummary {
         let id = folder.id
         let photos = shownOnDevice(in: folder)
         let sort = PhotoSort(rawValue: folder.photoSortRaw) ?? .addedNewest
@@ -103,7 +168,7 @@ extension LibraryStore {
         let isMissing = device.missing.contains(id)
         return FolderSummary(id: id, name: source.title ?? folder.name, createdAt: folder.createdAt,
                              lastAddedAt: updatedAt, isInbox: false, count: photos.count,
-                             cover: cover.map { PhotoRef($0, folderID: id, source: source, updatedAt: updatedAt) },
+                             cover: cover.map { PhotoRef($0, folderID: id, updatedAt: updatedAt) },
                              hasPinnedCover: pinned != nil, photoSort: sort, sortIndex: folder.sortIndex, source: source,
                              showsImages: folder.showsImages, showsVideos: folder.showsVideos,
                              totalCount: shownOnDevice(id).count, isAvailable: device.canRead && !isMissing,
@@ -111,17 +176,17 @@ extension LibraryStore {
     }
 
     /// The photos of a folder of the Photos app in an order (`photos(in:sort:)`).
-    func devicePhotos(in folderID: UUID, source: OnlineSource, sort: PhotoSort) -> [PhotoRef] {
+    func devicePhotos(in folderID: UUID, sort: PhotoSort) -> [PhotoRef] {
         guard let folder = folderModel(folderID) else { return [] }
         let updatedAt = device.updatedAt[folderID]
         return DevicePhoto.sorted(shownOnDevice(in: folder), by: sort, shuffle: folder.shuffle).map {
-            PhotoRef($0, folderID: folderID, source: source, updatedAt: updatedAt)
+            PhotoRef($0, folderID: folderID, updatedAt: updatedAt)
         }
     }
 
     /// The photos of the Photos app among `ids`, the one added first in front.
     func devicePhotos(_ ids: Set<UUID>) -> [(folder: FolderSummary, photo: DevicePhoto)] {
-        folders.filter { $0.source?.isDevice == true }.flatMap { folder in
+        folders.filter { $0.source != nil }.flatMap { folder in
             shownOnDevice(folder.id).reversed().filter { ids.contains($0.id) }.map { (folder, $0) }
         }
     }

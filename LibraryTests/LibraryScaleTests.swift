@@ -47,8 +47,8 @@ final class LibraryScaleTests: XCTestCase {
 
         // As many in the Photos app, some of them hidden, and saved in Library before.
         store.setDeviceAccess(true)
-        store.addOnlineFolder(.device(album: nil))
-        let device = try XCTUnwrap(store.onlineFolder(.device(album: nil))).id
+        store.addDeviceFolder(.everything)
+        let device = try XCTUnwrap(store.deviceFolder(.everything)).id
         let found = (0..<Self.count).reversed().map { offset in
             DevicePhoto(id: UUID(), key: "device:\(offset)", addedAt: base + Double(offset), takenAt: base + Double(offset * 7919 % 100_003),
                         pixelWidth: 4032, pixelHeight: 3024, kind: .image, duration: 0, revision: 0)

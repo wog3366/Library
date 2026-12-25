@@ -52,13 +52,6 @@ struct ProView: View {
             }
         }
         .task { await pro.loadPrice() }
-        .alert(pro.problem?.title ?? "",
-               isPresented: Binding(get: { pro.problem != nil }, set: { if !$0 { pro.problem = nil } }),
-               presenting: pro.problem) { _ in
-            Button("OK", role: .cancel) {}
-        } message: { problem in
-            Text(problem.message)
-        }
     }
 
     private func feature(_ symbol: String, _ title: LocalizedStringKey, @ViewBuilder detail: () -> some View) -> some View {
@@ -136,6 +129,19 @@ struct ProView: View {
         .glassEffect(.regular.tint(.libraryAccent).interactive(), in: .capsule)
         .disabled(pro.isBusy || pro.isLoadingPrice || pro.isAwaitingApproval)
         .accessibilityIdentifier("pro.buy")
+    }
+}
+
+extension View {
+    /// Tells what came of buying Pro or restoring it. Once for a whole sheet, as both the settings and `ProView` do that.
+    func proNotice(_ pro: Pro) -> some View {
+        alert(pro.notice?.title ?? "",
+              isPresented: Binding(get: { pro.notice != nil }, set: { if !$0 { pro.notice = nil } }),
+              presenting: pro.notice) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { notice in
+            if !notice.message.isEmpty { Text(notice.message) }
+        }
     }
 }
 

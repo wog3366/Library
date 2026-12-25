@@ -53,7 +53,45 @@ final class ProTests: XCTestCase {
         let pro = Pro.make()
         XCTAssertTrue(pro.isOn)
         XCTAssertTrue(pro.isPersonal)
+        XCTAssertFalse(pro.isForSale)
         XCTAssertNil(pro.photoLimit)
+    }
+
+    /// "無料版として表示": the owner sees what others see, and can try to buy Pro and to restore it.
+    func testTheOwnerSeesTheFreeVersion() async throws {
+        let shop = StubShop()
+        let pro = Pro(shop: shop, isPersonal: true, defaults: defaults)
+        pro.start()
+        XCTAssertTrue(pro.isOn)
+        pro.showFreeVersion(true)
+        XCTAssertFalse(pro.isOn)
+        XCTAssertTrue(pro.isForSale)
+        XCTAssertEqual(pro.photoLimit, 500)
+        await pro.restore()
+        XCTAssertFalse(pro.isOn, "nothing was bought")
+        await pro.buy()
+        XCTAssertTrue(pro.isOn)
+        XCTAssertTrue(Pro(shop: shop, isPersonal: true, defaults: defaults).isOn, "also at the next start")
+
+        pro.showFreeVersion(false)
+        XCTAssertTrue(pro.isOn)
+        XCTAssertFalse(pro.isForSale)
+        XCTAssertNil(pro.photoLimit)
+
+        // Turned on again, it is as if Library had been installed again: what was bought has to be restored.
+        pro.showFreeVersion(true)
+        let next = Pro(shop: shop, isPersonal: true, defaults: defaults)
+        next.start()
+        XCTAssertFalse(next.isOn)
+        await next.restore()
+        XCTAssertTrue(next.isOn)
+        XCTAssertEqual(next.notice?.title, String(localized: "購入を復元しました"))
+
+        // Others have no such switch.
+        let others = Pro(shop: StubShop(), defaults: defaults)
+        XCTAssertFalse(others.showsFreeVersion)
+        others.showFreeVersion(true)
+        XCTAssertFalse(others.showsFreeVersion)
     }
 
     func testItIsBoughtOnceAndKept() async throws {
@@ -66,7 +104,7 @@ final class ProTests: XCTestCase {
         await pro.buy()
         XCTAssertTrue(pro.isOn)
         XCTAssertNil(pro.photoLimit)
-        XCTAssertNil(pro.problem)
+        XCTAssertNil(pro.notice)
 
         // The next time it is Pro before the App Store answers, and stays so until it was given back.
         let next = Pro(shop: shop, defaults: defaults)
@@ -90,7 +128,7 @@ final class ProTests: XCTestCase {
         XCTAssertFalse(pro.isAwaitingApproval)
         await pro.restore()
         XCTAssertTrue(pro.isOn, "also while the list of what is owned does not have it yet")
-        XCTAssertNil(pro.problem)
+        XCTAssertEqual(pro.notice?.title, String(localized: "購入を復元しました"))
         shop.change(to: false)
         await waitUntil("the refund counts") { !pro.isOn }
     }
@@ -101,13 +139,13 @@ final class ProTests: XCTestCase {
         shop.answer = .cancelled
         await pro.buy()
         XCTAssertFalse(pro.isOn)
-        XCTAssertNil(pro.problem)
+        XCTAssertNil(pro.notice)
         shop.error = ProShopError.notForSale
         await pro.loadPrice()
         XCTAssertNil(pro.price)
         await pro.buy()
         XCTAssertFalse(pro.isOn)
-        XCTAssertNotNil(pro.problem)
+        XCTAssertNotNil(pro.notice)
         XCTAssertFalse(pro.isBusy)
     }
 
@@ -116,15 +154,22 @@ final class ProTests: XCTestCase {
         let pro = Pro(shop: shop, defaults: defaults)
         shop.finishesRestoring = false
         await pro.restore()
-        XCTAssertNil(pro.problem, "it was cancelled")
+        XCTAssertNil(pro.notice, "it was cancelled")
         shop.finishesRestoring = true
         await pro.restore()
-        XCTAssertNotNil(pro.problem, "nothing was bought")
-        pro.problem = nil
+        XCTAssertEqual(pro.notice?.title, String(localized: "購入を復元できませんでした"), "nothing was bought")
         shop.isBought = true
         await pro.restore()
         XCTAssertTrue(pro.isOn)
-        XCTAssertNil(pro.problem)
+        XCTAssertEqual(pro.notice?.title, String(localized: "購入を復元しました"))
+
+        // Usually it does not come to that: installed again, Library asks what was bought when it starts.
+        defaults.removePersistentDomain(forName: suite)
+        let again = Pro(shop: shop, defaults: defaults)
+        XCTAssertFalse(again.isOn)
+        again.start()
+        await waitUntil("it is Pro again") { again.isOn }
+        XCTAssertNil(again.notice)
     }
 
     // MARK: - 500 photos
@@ -226,7 +271,7 @@ final class ProTests: XCTestCase {
         let pro = Pro(shop: shop, defaults: defaults)
         pro.start()
         await pro.buy()
-        XCTAssertNil(pro.problem)
+        XCTAssertNil(pro.notice)
         XCTAssertTrue(pro.isOn)
         // What the next start goes by.
         var isListed = false

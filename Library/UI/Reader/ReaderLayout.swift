@@ -68,3 +68,37 @@ enum ReaderPicture {
         return Int(max(1, available > 0 ? min(long, CGFloat(available)) : long))
     }
 }
+
+/// Which way a finger scrolls. In the vertical scroll the buttons go on the way down the photos and come back on the way
+/// up, as the bars of some browsers do.
+struct ScrollDirection {
+    /// How far the finger has to go one way until it counts: a little to and fro is not a turn.
+    static let distance: CGFloat = 20
+    /// Lifted at this speed (points a second), it counts however far it went.
+    static let flickSpeed: CGFloat = 300
+
+    /// How far up and down the finger was since it counted last.
+    private var highest: CGFloat
+    private var lowest: CGFloat
+
+    /// `y` is how far down the finger has moved.
+    init(at y: CGFloat = 0) {
+        highest = y
+        lowest = y
+    }
+
+    /// True once the finger pulls the photos down, which scrolls up; false once it pushes them up.
+    mutating func move(to y: CGFloat) -> Bool? {
+        highest = min(highest, y)
+        lowest = max(lowest, y)
+        let isUp = y - highest >= Self.distance
+        guard isUp || lowest - y >= Self.distance else { return nil }
+        self = ScrollDirection(at: y)
+        return isUp
+    }
+
+    /// The same for the speed the finger is lifted with. Nil when it is slow, or goes sideways.
+    static func flick(_ velocity: CGPoint) -> Bool? {
+        abs(velocity.y) >= flickSpeed && abs(velocity.y) > abs(velocity.x) ? velocity.y > 0 : nil
+    }
+}
