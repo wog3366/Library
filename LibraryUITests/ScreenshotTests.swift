@@ -1600,12 +1600,17 @@ final class ScreenshotTests: XCTestCase {
     /// Goes to the home screen. From the app switcher the first press may lead back to Library, which was only covered.
     @MainActor
     private func leaveAppSwitcher() {
-        for _ in 0..<4 where app.state == .runningForeground {
+        for _ in 0..<2 where app.state == .runningForeground {
             XCUIDevice.shared.press(.home)
-            // The home screen of the simulator once stood still for 10 seconds (CI, 2026-12-25).
-            for _ in 0..<12 where app.state == .runningForeground { Thread.sleep(forTimeInterval: 0.5) }
+            if app.wait(for: .runningBackground, timeout: 6) { return }
         }
-        XCTAssertNotEqual(app.state, .runningForeground, "it is out of sight")
+        // On the first exit the simulator can stop for 50 seconds, then deliver the presses together (CI, 2026-12-26).
+        // Let Library finish going into the background before bringing it back.
+        if app.state == .runningForeground {
+            _ = app.wait(for: .runningBackgroundSuspended, timeout: 60)
+        }
+        let state = app.state
+        XCTAssertTrue(state == .runningBackground || state == .runningBackgroundSuspended, "it is out of sight: \(state)")
     }
 
     /// Opens the app switcher from the settings and waits for their white page to be covered. The simulator takes up to
@@ -1679,14 +1684,16 @@ final class ScreenshotTests: XCTestCase {
 
         leaveAndReturn()
         waitFor("lock.screen")
-        Thread.sleep(forTimeInterval: 1.5)
-        snap("dark-106-face-id", settle: 0)
+        // The padlock is already there while the simulator is still starting Face ID. An earlier match is lost.
+        let face = springboard.staticTexts["Face ID"].firstMatch
+        _ = face.waitForExistence(timeout: 15)
+        snap("dark-106-face-id", settle: 0.5)
         SimulatedFaceID.show(true)
         XCTAssertTrue(element("lock.screen").waitForNonExistence(timeout: 10), "the face is enough")
 
         leaveAndReturn()
         waitFor("lock.screen")
-        Thread.sleep(forTimeInterval: 1.5)
+        _ = face.waitForExistence(timeout: 15)
         SimulatedFaceID.show(false)
         let passcode = springboard.buttons["パスコードを入力"].firstMatch
         if passcode.waitForExistence(timeout: 5) { passcode.tap() } else { springboard.buttons["Cancel"].firstMatch.tap() }
