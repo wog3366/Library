@@ -1,0 +1,3 @@
+/* ko: the name in the share sheet, worded as iOS does for saving to Photos and Files. */
+
+"CFBundleDisplayName" = "Library에 저장";

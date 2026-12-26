@@ -50,48 +50,15 @@ final class ProTests: XCTestCase {
 
     func testTheOwnersLibraryIsPro() {
         XCTAssertEqual(Pro.edition, "personal")
+        // Also after the free version was looked at in 1.3.0, of which nothing stays behind.
+        let keys = ["pro", "showsFreeVersion", "pretendedPurchase"]
+        keys.forEach { UserDefaults.standard.set(true, forKey: $0) }
         let pro = Pro.make()
         XCTAssertTrue(pro.isOn)
         XCTAssertTrue(pro.isPersonal)
         XCTAssertFalse(pro.isForSale)
         XCTAssertNil(pro.photoLimit)
-    }
-
-    /// "無料版として表示": the owner sees what others see, and can try to buy Pro and to restore it.
-    func testTheOwnerSeesTheFreeVersion() async throws {
-        let shop = StubShop()
-        let pro = Pro(shop: shop, isPersonal: true, defaults: defaults)
-        pro.start()
-        XCTAssertTrue(pro.isOn)
-        pro.showFreeVersion(true)
-        XCTAssertFalse(pro.isOn)
-        XCTAssertTrue(pro.isForSale)
-        XCTAssertEqual(pro.photoLimit, 500)
-        await pro.restore()
-        XCTAssertFalse(pro.isOn, "nothing was bought")
-        await pro.buy()
-        XCTAssertTrue(pro.isOn)
-        XCTAssertTrue(Pro(shop: shop, isPersonal: true, defaults: defaults).isOn, "also at the next start")
-
-        pro.showFreeVersion(false)
-        XCTAssertTrue(pro.isOn)
-        XCTAssertFalse(pro.isForSale)
-        XCTAssertNil(pro.photoLimit)
-
-        // Turned on again, it is as if Library had been installed again: what was bought has to be restored.
-        pro.showFreeVersion(true)
-        let next = Pro(shop: shop, isPersonal: true, defaults: defaults)
-        next.start()
-        XCTAssertFalse(next.isOn)
-        await next.restore()
-        XCTAssertTrue(next.isOn)
-        XCTAssertEqual(next.notice?.title, String(localized: "購入を復元しました"))
-
-        // Others have no such switch.
-        let others = Pro(shop: StubShop(), defaults: defaults)
-        XCTAssertFalse(others.showsFreeVersion)
-        others.showFreeVersion(true)
-        XCTAssertFalse(others.showsFreeVersion)
+        for key in keys { XCTAssertNil(UserDefaults.standard.object(forKey: key), key) }
     }
 
     func testItIsBoughtOnceAndKept() async throws {

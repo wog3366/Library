@@ -45,10 +45,10 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private var movedAt: CFTimeInterval = 0
     /// Which way the finger goes. Nil once there is a second one: they zoom.
     private var direction: ScrollDirection?
-    /// The room of a bar that went while the photos moved. It is kept until they have left it or lie still: taken away
-    /// under a finger, they would jump.
-    private var roomOfBar: CGFloat = 0
-    private let swipeBack = SwipeBack()
+    /// The buttons are there (`ReaderController`).
+    var showsBar = true {
+        didSet { updateEdgeEffect() }
+    }
 
     /// One video plays at a time, silently and over and over: the one nearest the middle of the screen.
     let video = VideoPlayback(isSlideshow: true)
@@ -73,7 +73,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             tap.delegate = self
             addGestureRecognizer(tap)
         }
-        swipeBack.mayBegin = { [weak self] in self?.isAtLeftEdge ?? false }
         panGestureRecognizer.addTarget(self, action: #selector(followFinger))
     }
 
@@ -132,7 +131,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        swipeBack.follow(self)
         guard bounds.width > 0, bounds.height > 0 else { return }
         if hasNewShapes, !isZooming, !isZoomBouncing, !isZoomingByTap {
             hasNewShapes = false
@@ -144,14 +142,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             // Turned, the photos move along with the screen.
             arrange()
         }
-        if roomOfBar > 0 {
-            if contentOffset.y >= -safeAreaInsets.top {
-                roomOfBar = 0
-                contentInset = insets(at: zoomScale)
-            } else if !isMoving {
-                followBar()
-            }
-        }
         updatePages()
         updatePlace()
         updateEdgeEffect()
@@ -159,9 +149,9 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     }
 
     /// Over dark photos iOS darkens all there is under the bar, in landscape also the white page beside them. It does so
-    /// for the status bar, which is not shown there.
+    /// for the status bar, which is not shown there, nor without the buttons.
     private func updateEdgeEffect() {
-        let hides = traitCollection.verticalSizeClass == .compact
+        let hides = !showsBar || traitCollection.verticalSizeClass == .compact
         if topEdgeEffect.isHidden != hides { topEdgeEffect.isHidden = hides }
     }
 
@@ -172,7 +162,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     /// Lays the photos out for the size of the screen, with what was in the middle of it there again.
     private func arrange() {
         arrangedSize = bounds.size
-        roomOfBar = 0
         layout = ReaderLayout(shapes: photos.map { shapes[$0.id] ?? $0.aspectRatio }, width: columnWidth)
         let zoom = zoomScale
         let size = CGSize(width: layout.width, height: layout.height)
@@ -202,7 +191,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private func insets(at zoom: CGFloat) -> UIEdgeInsets {
         let safe = safeAreaInsets
         let side = max(0, (columnWidth - layout.width * zoom) / 2)
-        return UIEdgeInsets(top: max(safe.top, roomOfBar), left: safe.left + side,
+        return UIEdgeInsets(top: safe.top, left: safe.left + side,
                             bottom: safe.bottom + ReaderLayout.gap, right: safe.right + side)
     }
 
@@ -214,33 +203,12 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         return CGPoint(x: max(min(offset.x, right), -insets.left), y: max(min(offset.y, bottom), -insets.top))
     }
 
-    /// The bar came or went. The photos stay where they are, except at the very top: there they follow it.
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
         setNeedsLayout()
         guard layout.count > 0, layout.width == columnWidth, bounds.size == arrangedSize else { return }
-        if startID != nil {
-            contentInset = insets(at: zoomScale)
-            goToStart()
-        } else if isMoving {
-            roomOfBar = contentInset.top
-            contentInset = insets(at: zoomScale)
-        } else {
-            followBar()
-        }
-    }
-
-    private var isMoving: Bool { isDragging || isDecelerating || isZooming || isZoomBouncing }
-
-    private func followBar() {
-        let wasAtTop = contentOffset.y <= -contentInset.top + 1
-        roomOfBar = 0
-        UIView.animate(withDuration: 0.25, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
-            self.contentInset = self.insets(at: self.zoomScale)
-            var target = self.clamped(self.contentOffset, at: self.zoomScale)
-            if wasAtTop { target.y = -self.contentInset.top }
-            if target != self.contentOffset { self.contentOffset = target }
-        }
+        contentInset = insets(at: zoomScale)
+        if startID != nil { goToStart() }
     }
 
     // MARK: - Pages
@@ -374,14 +342,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         startID = nil
     }
 
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        setNeedsLayout()
-    }
-
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        setNeedsLayout()
-    }
-
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
         startID = nil
         onScroll(true)
@@ -446,11 +406,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     /// Where a swipe to the right does not scroll: always, unless zoomed in.
     private var isAtLeftEdge: Bool {
         !isZooming && contentOffset.x <= -contentInset.left + 1
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        swipeBack.follow(self)
     }
 
     /// At the left edge a swipe to the right goes back to the grid instead of pulling at the photos.

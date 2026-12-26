@@ -6,7 +6,7 @@ import SwiftData
 /// bought once, has neither.
 ///
 /// The build setting LIBRARY_EDITION says which Library is built. "personal" is the owner's own: it is Pro and never asks
-/// the App Store, but can show itself as others have it ("無料版として表示"). "store" is the one for the App Store.
+/// the App Store. "store" is the one for the App Store.
 @MainActor
 @Observable
 final class Pro {
@@ -17,8 +17,6 @@ final class Pro {
     private(set) var isOn: Bool
     /// The owner's own Library.
     let isPersonal: Bool
-    /// "無料版として表示" in it.
-    private(set) var showsFreeVersion: Bool
     /// As the App Store writes it, once it has answered.
     private(set) var price: String?
     private(set) var isLoadingPrice = false
@@ -40,10 +38,8 @@ final class Pro {
         self.isPersonal = isPersonal
         self.freePhotos = freePhotos
         self.defaults = defaults
-        let showsFreeVersion = isPersonal && defaults.bool(forKey: SettingsKeys.showsFreeVersion)
-        self.showsFreeVersion = showsFreeVersion
         // What the App Store said last, until it answers.
-        isOn = isPersonal && !showsFreeVersion || defaults.bool(forKey: SettingsKeys.pro)
+        isOn = isPersonal || defaults.bool(forKey: SettingsKeys.pro)
     }
 
     static func make() -> Pro {
@@ -51,25 +47,19 @@ final class Pro {
         if let freePhotos = DebugSeeder.freePhotos { return Pro(shop: PretendShop(), freePhotos: freePhotos) }
         #endif
         let isPersonal = edition == "personal"
-        return Pro(shop: isPersonal ? PretendShop() : AppStoreShop(), isPersonal: isPersonal)
+        if isPersonal {
+            // 1.3.0 could show the owner the free version, with a pretended purchase.
+            for key in [SettingsKeys.pro, "showsFreeVersion", "pretendedPurchase"] { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        return Pro(shop: AppStoreShop(), isPersonal: isPersonal)
     }
 
     static var edition: String? { Bundle.main.object(forInfoDictionaryKey: "LibraryEdition") as? String }
 
     /// Whether there is anything to buy, or to restore.
-    var isForSale: Bool { !isPersonal || showsFreeVersion }
+    var isForSale: Bool { !isPersonal }
     /// How many photos can be kept; nil for any number.
     var photoLimit: Int? { isOn ? nil : freePhotos }
-
-    /// Turned on, it is each time as if Library had just been installed: Pro that was bought before has to be restored.
-    func showFreeVersion(_ shows: Bool) {
-        guard isPersonal, shows != showsFreeVersion else { return }
-        showsFreeVersion = shows
-        defaults.set(shows, forKey: SettingsKeys.showsFreeVersion)
-        defaults.removeObject(forKey: SettingsKeys.pro)
-        isBoughtNow = false
-        isOn = !shows
-    }
 
     /// Follows what is bought and given back, also outside of Library, for as long as it runs.
     func start() {

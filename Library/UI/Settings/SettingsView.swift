@@ -1,7 +1,7 @@
 import Photos
 import SwiftUI
 
-/// Settings, in this order: Library Pro (in the owner's own Library only with "無料版として表示"), 表示, ライブラリ, 連携,
+/// Settings, in this order: Library Pro (not in the owner's own Library), 表示, ライブラリ, 連携,
 /// パスコードロック, カスタムスライドショー, スライドショー (a page of its own, so that its sliders are not touched by mistake
 /// while scrolling), バックアップ, 情報.
 struct SettingsView: View {
@@ -141,16 +141,9 @@ struct SettingsView: View {
 
                 Section("情報") {
                     LabeledContent("バージョン", value: Self.versionString)
-                    if pro.isPersonal {
-                        LabeledContent("プラン", value: pro.isOn ? "Pro" : String(localized: "無料版"))
-                        Toggle("無料版として表示", isOn: Binding(get: { pro.showsFreeVersion }, set: { pro.showFreeVersion($0) }))
-                            .accessibilityIdentifier("settings.showsFree")
-                            .id(Self.showsFreeRow)
-                    }
+                    if pro.isPersonal { LabeledContent("プラン", value: "Pro") }
                 }
             }
-            // "Library Pro" comes and goes at the top; the switch stays in sight.
-            .keepInSight(Self.showsFreeRow, whenChanged: pro.showsFreeVersion)
             .environment(\.editMode, $editMode)
             .interactiveDismissDisabled(backup.isBusy)
             .navigationTitle("設定")
@@ -183,8 +176,6 @@ struct SettingsView: View {
         }
         .proNotice(pro)
     }
-
-    private static let showsFreeRow = "showsFree"
 
     private var showsDevice: Bool {
         device.canRead && library.folders.contains { $0.source != nil }
@@ -429,14 +420,5 @@ struct PresetEditorView: View {
             library.createPreset(name: name, folderIDs: ordered, shuffle: shuffle, returnsToStart: returnsToStart)
         }
         dismiss()
-    }
-}
-
-private extension View {
-    /// When rows above it come or go, the row `id` of this list stays in sight.
-    func keepInSight(_ id: String, whenChanged value: some Equatable) -> some View {
-        ScrollViewReader { list in
-            onChange(of: value) { list.scrollTo(id) }
-        }
     }
 }

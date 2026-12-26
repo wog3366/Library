@@ -42,11 +42,8 @@ final class ShareViewController: UIViewController {
         host.didMove(toParent: self)
 
         let attachments = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        let media = attachments.filter { MediaFile.type(from: $0) != nil }
-        // A page shared from Safari arrives as what SharePreprocessor.js found on it.
-        let page = attachments.first { $0.hasItemConformingToTypeIdentifier(UTType.propertyList.identifier) }
         model.onFinished = { [weak self] in self?.close() }
-        model.run(media, page: media.isEmpty ? page : nil)
+        model.run(ShareSaver.jobs(for: attachments))
     }
 
     override func viewIsAppearing(_ animated: Bool) {
@@ -97,48 +94,31 @@ final class ShareModel {
         return true
     }
 
-    func run(_ providers: [NSItemProvider], page: NSItemProvider?) {
-        if providers.isEmpty, let page {
-            runPage(page)
-            return
-        }
-        guard !providers.isEmpty else {
+    func run(_ jobs: [ShareSaver.Job]) {
+        guard !jobs.isEmpty else {
             phase = .failed(String(localized: "共有された項目に画像や動画がありませんでした。", bundle: AppLanguage.bundle))
             return
         }
-        phase = .saving(done: 0, total: providers.count)
+        phase = .saving(done: 0, total: jobs.count)
         Task {
             var saved = 0
             var failed = 0
             var lastError: Error?
-            for provider in providers {
+            for job in jobs {
                 do {
-                    try await ShareSaver.save(provider)
+                    try await job()
                     saved += 1
                 } catch {
                     failed += 1
                     lastError = error
                 }
-                phase = .saving(done: saved + failed, total: providers.count)
+                phase = .saving(done: saved + failed, total: jobs.count)
             }
             guard saved > 0 else {
                 phase = .failed(lastError?.localizedDescription ?? String(localized: "保存できませんでした。", bundle: AppLanguage.bundle))
                 return
             }
             finish(saved: saved, failed: failed)
-        }
-    }
-
-    /// A page shared from Safari: the picture it shows when it is a picture opened on its own.
-    private func runPage(_ page: NSItemProvider) {
-        phase = .saving(done: 0, total: 1)
-        Task {
-            do {
-                try await ShareSaver.savePicture(of: page)
-                finish(saved: 1, failed: 0)
-            } catch {
-                phase = .failed(error.localizedDescription)
-            }
         }
     }
 
@@ -154,6 +134,17 @@ final class ShareModel {
 
 /// Copies one shared image or video into the inbox, preferring the original file over a re-encoded image.
 enum ShareSaver {
+    typealias Job = () async throws -> Void
+
+    /// Prefer the files. Some shares include both the original picture and its web address.
+    static func jobs(for attachments: [NSItemProvider]) -> [Job] {
+        let media = attachments.filter { MediaFile.type(from: $0) != nil }
+        guard media.isEmpty else { return media.map { provider in { try await save(provider) } } }
+        return attachments.filter { $0.canLoadObject(ofClass: URL.self) }.map { link in
+            { try await download(address(from: link)) }
+        }
+    }
+
     enum PageError: LocalizedError {
         case noPicture
 
@@ -163,44 +154,50 @@ enum ShareSaver {
         }
     }
 
-    /// Saves the picture SharePreprocessor.js read from the page Safari shared.
-    static func savePicture(of page: NSItemProvider) async throws {
-        let item: NSSecureCoding? = try await withCheckedThrowingContinuation { continuation in
-            page.loadItem(forTypeIdentifier: UTType.propertyList.identifier, options: nil) { item, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: item)
-                }
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCredentialStorage = nil
+        configuration.httpCookieStorage = nil
+        configuration.urlCache = nil
+        return URLSession(configuration: configuration)
+    }()
+
+    private static func address(from link: NSItemProvider) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            _ = link.loadObject(ofClass: URL.self) { url, error in
+                continuation.resume(with: Result<URL, any Error> {
+                    guard let url else { throw error ?? SharedInbox.StoreError.unreadable }
+                    return url
+                })
             }
         }
-        let results = (item as? NSDictionary)?[NSExtensionJavaScriptPreprocessingResultsKey] as? NSDictionary
-        guard let dataURL = results?["picture"] as? NSString, let data = decode(dataURL: dataURL) else {
-            throw PageError.noPicture
-        }
-        try await SharedInbox.keep(SharedInbox.copy(data))
     }
 
-    /// The bytes of a base64 data URL ("data:image/png;base64,…"), decoded a piece at a time: a large
-    /// picture is tens of megabytes of text, and a share extension has little memory to hold it twice.
-    static func decode(dataURL: NSString) -> Data? {
-        let comma = dataURL.range(of: ",")
-        guard comma.location != NSNotFound, dataURL.substring(to: comma.location).hasSuffix(";base64") else { return nil }
-        let start = comma.location + 1
-        let piece = 1 << 22 // 4 MB of text; a multiple of 4, so each piece decodes on its own
-        var data = Data()
-        data.reserveCapacity((dataURL.length - start) / 4 * 3)
-        var location = start
-        while location < dataURL.length {
-            let length = min(piece, dataURL.length - location)
-            let decoded: Data? = autoreleasepool {
-                Data(base64Encoded: dataURL.substring(with: NSRange(location: location, length: length)))
-            }
-            guard let decoded else { return nil }
-            data.append(decoded)
-            location += length
+    /// Saves the picture or video at `address`. A picture that is a link is shared as what it leads to: from a page, the
+    /// picture is taken that the page names as its own.
+    private static func download(_ address: URL, mayBePage: Bool = true) async throws {
+        guard PagePicture.isWebAddress(address) else { throw SharedInbox.StoreError.unreadable }
+        let (file, response) = try await session.download(from: address)
+        defer { try? FileManager.default.removeItem(at: file) }
+        guard let response = response as? HTTPURLResponse, 200..<300 ~= response.statusCode else {
+            throw SharedInbox.StoreError.unreadable
         }
-        return data.isEmpty ? nil : data
+        let type = response.mimeType.flatMap { UTType(mimeType: $0) }
+        if type?.conforms(to: .html) == true {
+            guard mayBePage else { throw PageError.noPicture }
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            let beginning = try handle.read(upToCount: 1 << 21) ?? Data()
+            guard let picture = PagePicture.address(in: String(decoding: beginning, as: UTF8.self), of: response.url ?? address) else {
+                throw PageError.noPicture
+            }
+            return try await download(picture, mayBePage: false)
+        }
+        if type?.conforms(to: .image) == true,
+           let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes > SharedInbox.maxFileSize {
+            throw SharedInbox.StoreError.tooLarge
+        }
+        try await SharedInbox.keep(SharedInbox.copy(file, extension: type?.preferredFilenameExtension))
     }
 
     static func save(_ provider: NSItemProvider) async throws {

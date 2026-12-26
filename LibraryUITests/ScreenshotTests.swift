@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Walks through the main screens with the sample library (`-uiTestSeed`), checks that the
@@ -222,7 +223,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testSlideshowAdvancesAndReturnsToViewer() {
         launch(dark: false, arguments: ["-slideshowInterval", "0"])
-        waitFor("folder.猫", timeout: 20).tap()
+        openFolder("猫")
         waitFor("photo.0")
         waitFor("grid.play").tap()
 
@@ -245,7 +246,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testSlideshowSwipes() {
         launch(dark: false, arguments: ["-slideshowInterval", "10"])
-        waitFor("folder.猫", timeout: 20).tap()
+        openFolder("猫")
         waitFor("photo.0")
         waitFor("grid.play").tap()
 
@@ -275,7 +276,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testSlideshowZoom() {
         launch(dark: false, arguments: ["-slideshowInterval", "0"])
-        waitFor("folder.猫", timeout: 20).tap()
+        openFolder("猫")
         waitFor("photo.0")
         waitFor("grid.play").tap()
         let slideshow = waitFor("slideshow.view")
@@ -300,7 +301,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testSlideshowEndsInBackground() {
         launch(dark: false, arguments: ["-slideshowInterval", "10"])
-        waitFor("folder.猫", timeout: 20).tap()
+        openFolder("猫")
         waitFor("photo.0")
         waitFor("grid.play").tap()
         waitFor("slideshow.view")
@@ -318,7 +319,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testPinchChangesColumns() {
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         let start = waitFor("photo.0").frame.width
         let grid = waitFor("grid.scroll")
 
@@ -340,7 +341,7 @@ final class ScreenshotTests: XCTestCase {
     func testLandscape() {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         waitFor("photo.0").tap()
         waitFor("viewer.close")
 
@@ -417,7 +418,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testClosingViewerKeepsGridInPlace() {
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         for index in [0, 5] {
             let top = waitFor("photo.0").frame.minY
             waitFor("photo.\(index)").tap()
@@ -437,7 +438,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testPhotoMenuAndDragSelection() {
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         waitFor("photo.0").press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["共有"].waitForExistence(timeout: 3), "a long press shows the photo menu")
         XCTAssertTrue(app.buttons["フォルダへ移動"].exists)
@@ -465,7 +466,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testCustomOrder() {
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         warmUpDragging()
         let third = waitFor("photo.3").value as? String
         let second = waitFor("photo.1").value as? String
@@ -498,7 +499,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testRandomOrder() {
         launch(dark: false)
-        waitFor("folder.猫", timeout: 20).tap()
+        openFolder("猫")
         waitFor("photo.8")
         let start = photoOrder(count: 9)
         XCTAssertEqual(Set(start).count, 9, "nine photos are shown")
@@ -640,7 +641,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testFolderDrag() {
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         warmUpDragging()
         app.buttons["BackButton"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 1)
@@ -761,7 +762,7 @@ final class ScreenshotTests: XCTestCase {
     func testVerticalScroll() throws {
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         waitFor("photo.0")
         let play = waitFor("grid.play")
         let shuffle = waitFor("grid.shuffle")
@@ -884,7 +885,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testVerticalScrollGoesBack() {
         launch(dark: true)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         // So few columns that the last photos are below the screen.
         for _ in 0..<3 where element("photo.11").exists && element("photo.11").isHittable {
             waitFor("photo.4").pinch(withScale: 2.5, velocity: 2)
@@ -925,7 +926,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(goesBack(to: "home.newFolder") { app.swipeRight() }, "in the grid the swipe is as before")
 
         // The button does too.
-        waitFor("folder.旅行").tap()
+        openFolder("旅行")
         waitFor("grid.reader").tap()
         waitFor("reader.sort")
         app.buttons["BackButton"].firstMatch.tap()
@@ -947,7 +948,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testEmptyInboxLeavesHome() {
         launch(dark: false)
-        waitFor("folder.未分類", timeout: 20).tap()
+        openFolder("未分類")
         waitFor("grid.select").tap()
         app.buttons["すべて選択"].firstMatch.tap()
         waitFor("grid.delete").tap()
@@ -966,7 +967,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testDragWithoutCustomOrder() {
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         warmUpDragging()
         let before = (0..<4).map { waitFor("photo.\($0)").value as? String }
         // Moving soon after the press (before the menu), then from the open menu.
@@ -992,7 +993,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testFolderThumbnail() {
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         warmUpDragging()
         waitFor("photo.3").press(forDuration: 1.2)
         let pin = app.buttons["サムネイルに設定"].firstMatch
@@ -1049,7 +1050,7 @@ final class ScreenshotTests: XCTestCase {
     @MainActor
     func testEditorCropAndAdjust() {
         launch(dark: false)
-        waitFor("folder.旅行", timeout: 20).tap()
+        openFolder("旅行")
         waitFor("photo.0").tap()
         waitFor("viewer.edit").tap()
         let crop = waitFor("editor.crop")
@@ -1082,7 +1083,8 @@ final class ScreenshotTests: XCTestCase {
 
     // MARK: - GIFs and videos (1.1.0)
 
-    /// Opens a folder of the home screen, scrolling to it when it is below the screen.
+    /// Opens a folder of the home screen, scrolling to it when it is below the screen. A slow simulator now and then takes
+    /// the tap for a long press (CI, 2026-12-25): the menu of the folder is closed then, and the folder tapped once more.
     @MainActor
     private func openFolder(_ name: String) {
         waitFor("home.settings", timeout: 20)
@@ -1090,6 +1092,10 @@ final class ScreenshotTests: XCTestCase {
         for _ in 0..<3 where !(folder.waitForExistence(timeout: 2) && folder.isHittable) {
             element("home.scroll").swipeUp()
         }
+        waitFor("folder.\(name)").tap()
+        guard !element("grid.scroll").waitForExistence(timeout: 5) else { return }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+        Thread.sleep(forTimeInterval: 1)
         waitFor("folder.\(name)").tap()
     }
 
@@ -1191,7 +1197,7 @@ final class ScreenshotTests: XCTestCase {
 
         // The extension keeps it for Library, which takes it in when it comes to the front.
         waitFor("viewer.export").tap()
-        let library = app.cells.matching(NSPredicate(format: "label == 'Library'")).firstMatch
+        let library = libraryEntry(in: app)
         XCTAssertTrue(library.waitForExistence(timeout: 20), "videos can be shared to Library")
         library.tap()
         XCTAssertTrue(library.waitForNonExistence(timeout: 30), "the extension ends by itself")
@@ -1227,6 +1233,87 @@ final class ScreenshotTests: XCTestCase {
         waitFor("photo.0").tap()
         waitForChange(of: waitFor("video.time"), from: "0:00", timeout: 15)
         snap("light-76-video-came-in", settle: 0)
+    }
+
+    /// Library in a share sheet, which may be in the language of the simulator. iOS 27 names only the text of an entry.
+    @MainActor
+    private func libraryEntry(in other: XCUIApplication) -> XCUIElement {
+        other.descendants(matching: .any).matching(NSPredicate(format: "label IN {'“Library”に保存', 'Save to Library'}")).firstMatch
+    }
+
+    /// Safari shares a picture as its address, and one that is a link as the page it leads to: the picture comes from there.
+    @MainActor
+    func testPicturesComeInFromSafari() throws {
+        func picture(_ color: UIColor) -> Data {
+            UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).jpegData(withCompressionQuality: 0.9) { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+            }
+        }
+        let site = try PictureSite(pages: [
+            "/": ("text/html", Data("""
+                <!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Pictures</title></head><body>
+                <p><img src="/red.jpg" alt="picture" width="300"></p><p><a href="/post"><img src="/gray.jpg" alt="link" width="300"></a></p>
+                </body></html>
+                """.utf8)),
+            "/post": ("text/html", Data("<!doctype html><meta property='og:image' content='/blue.jpg'><p>Post</p>".utf8)),
+            "/red.jpg": ("image/jpeg", picture(.red)),
+            "/gray.jpg": ("image/jpeg", picture(.gray)),
+            "/blue.jpg": ("image/jpeg", picture(.blue)),
+        ])
+        defer { site.close() }
+        launch(dark: false)
+        waitFor("home.settings")
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        // The first time it is opened, Safari shows its start page instead.
+        let first = safari.images["picture"].firstMatch
+        for _ in 0..<4 {
+            XCUIDevice.shared.system.open(site.address(of: "/"))
+            if first.waitForExistence(timeout: 10) { break }
+        }
+        for name in ["picture", "link"] {
+            let image = safari.images[name].firstMatch
+            XCTAssertTrue(image.waitForExistence(timeout: 10), "Safari shows \(name)")
+            // A press on the WebKit element itself selected the text above the picture on iOS 26 and 27.
+            let frame = image.frame
+            safari.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.3)
+            snap("light-127-safari-\(name)-menu", settle: 0.5)
+            let share = safari.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Share' OR label BEGINSWITH '共有'")).firstMatch
+            XCTAssertTrue(share.waitForExistence(timeout: 10), "\(name) can be shared")
+            share.tap()
+            let library = libraryEntry(in: safari)
+            let available = library.waitForExistence(timeout: 20)
+            snap("light-128-safari-\(name)-sheet")
+            XCTAssertTrue(available, "Library is there for \(name)")
+            library.tap()
+            snap("light-129-safari-\(name)-saved", settle: 0.5)
+            XCTAssertTrue(library.waitForNonExistence(timeout: 30), "it ends by itself")
+            Thread.sleep(forTimeInterval: 2)
+        }
+
+        app.activate()
+        waitForLabel("未分類、5枚", of: waitFor("folder.未分類"))
+        openFolder("未分類")
+        waitFor("photo.1")
+        snap("light-130-from-safari")
+        // The newest comes first: that of the page, not the small one that led there.
+        XCTAssertEqual(try color(of: "photo.0"), [0, 0, 1])
+        XCTAssertEqual(try color(of: "photo.1"), [1, 0, 0])
+    }
+
+    /// Red, green and blue in the middle of something on the screen, each 0 or 1.
+    @MainActor
+    private func color(of identifier: String) throws -> [Int] {
+        let picture = try XCTUnwrap(waitFor(identifier).screenshot().image.cgImage)
+        let middle = try XCTUnwrap(picture.cropping(to: CGRect(x: picture.width / 2, y: picture.height / 2, width: 1, height: 1)))
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(middle, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel.prefix(3).map { $0 > 127 ? 1 : 0 }
     }
 
     /// From a page of the settings back to the home screen.
@@ -1283,7 +1370,7 @@ final class ScreenshotTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(all, 12, everything.label)
         snap("light-89-home-device", settle: 0.5)
-        waitFor("folder.旅のアルバム").tap()
+        openFolder("旅のアルバム")
         waitFor("photo.5")
         XCTAssertFalse(element("grid.import").exists, "nothing is brought in here")
         snap("light-90-device-album", settle: 1)
@@ -1634,7 +1721,7 @@ final class ScreenshotTests: XCTestCase {
         let banner = waitFor("banner")
         waitFor("folder.旅行")
         snap("light-108-free-home")
-        waitFor("folder.旅行").tap()
+        openFolder("旅行")
         waitFor("grid.import")
         XCTAssertTrue(banner.isHittable, "the photos have the banner, too")
         snap("light-109-free-grid")
@@ -1700,49 +1787,6 @@ final class ScreenshotTests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         buyPro()
         app.buttons["BackButton"].firstMatch.tap()
-        waitFor("settings.done").tap()
-        XCTAssertTrue(element("banner").waitForNonExistence(timeout: 5))
-    }
-
-    /// "無料版として表示" in the owner's own Library, which is Pro: the banner, and buying and restoring Pro. Each time it is
-    /// turned on, it is as if Library had just been installed.
-    @MainActor
-    func testOwnerSeesTheFreeVersion() {
-        launch(dark: false)
-        waitFor("folder.旅行", timeout: 20)
-        XCTAssertFalse(element("banner").exists)
-        waitFor("home.settings").tap()
-        waitFor("settings.done")
-        XCTAssertFalse(element("settings.pro").exists, "there is nothing to buy")
-        reveal("settings.showsFree", label: "無料版として表示")
-        snap("light-124-shows-free-off", settle: 0.5)
-        flip("settings.showsFree")
-        snap("light-125-shows-free-on")
-        XCTAssertLessThan(waitFor("settings.showsFree").frame.maxY, app.frame.maxY, "the switch stays in sight")
-        waitFor("settings.done").tap()
-        waitFor("banner")
-        snap("light-126-owner-free-home")
-
-        // Nothing was bought yet.
-        waitFor("home.settings").tap()
-        waitFor("settings.restore").tap()
-        closeAlert("購入を復元できませんでした", snapped: "light-127-owner-nothing-to-restore")
-        waitFor("settings.pro").tap()
-        buyPro()
-        app.buttons["BackButton"].firstMatch.tap()
-        XCTAssertTrue(waitFor("settings.pro").label.contains("購入済み"), waitFor("settings.pro").label)
-        XCTAssertFalse(element("settings.restore").exists)
-
-        // Off and on again, like a new installation: what was bought is found by "購入を復元".
-        reveal("settings.showsFree", label: "無料版として表示")
-        flip("settings.showsFree")
-        flip("settings.showsFree")
-        waitFor("settings.done").tap()
-        waitFor("banner")
-        waitFor("home.settings").tap()
-        waitFor("settings.restore").tap()
-        closeAlert("購入を復元しました", snapped: "light-128-owner-restored")
-        XCTAssertTrue(waitFor("settings.pro").label.contains("購入済み"), waitFor("settings.pro").label)
         waitFor("settings.done").tap()
         XCTAssertTrue(element("banner").waitForNonExistence(timeout: 5))
     }

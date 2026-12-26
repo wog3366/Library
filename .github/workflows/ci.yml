@@ -22,7 +22,7 @@ env:
   # long ones are listed here and every other test (with the unit tests) runs in "rest".
   TOURS: "testDarkAppearanceTour testLightAppearanceTour testFolderThumbnail"
   FLOWS: "testSettingsOptions testCustomOrder testPhotoMenuAndDragSelection testBackupFromSettings testVerticalScroll testVerticalScrollGoesBack testPasscodeLock testFreeVersion"
-  MEDIA: "testVideosAndGIFs testVideosComeIn testPhotosApp testHiddenInBackground testOwnerSeesTheFreeVersion"
+  MEDIA: "testVideosAndGIFs testVideosComeIn testPhotosApp testHiddenInBackground testPicturesComeInFromSafari"
 
 jobs:
   test:

@@ -13,7 +13,7 @@
       "bundleIdentifier": "io.github.wog3366.library",
       "developerName": "Personal",
       "subtitle": "オフラインの写真フォルダとスライドショー",
-      "localizedDescription": "iPhone の「写真」とは別に、端末の中だけで写真・GIF・動画をフォルダに整理して眺めるアプリです。「写真」からの読み込み、Safari や X の共有からの保存、ズームできる詳細表示、縦スクロール、間隔を選べるスライドショー（順番・シャッフル・フォルダを組み合わせたカスタム）、切り取り・回転・明るさなどの編集ができます。「写真」にある写真を、保存せずに見ることもできます。Library は通信しません（iCloud にだけある写真は iOS が取り寄せます）。",
+      "localizedDescription": "iPhone の「写真」とは別に、端末の中で写真・GIF・動画をフォルダに整理して眺めるアプリです。「写真」からの読み込み、Safari や X の共有からの保存、ズームできる詳細表示、縦スクロール、間隔を選べるスライドショー（順番・シャッフル・フォルダを組み合わせたカスタム）、切り取り・回転・明るさなどの編集ができます。保存した写真はオフラインで見られます。共有でリンクだけを受け取った時は、保存のためにリンク先と、そのページが指定する画像を読み込みます。「写真」にある写真は保存せずに見ることもできます（iCloud にだけある写真は iOS が取り寄せます）。",
       "iconURL": "https://raw.githubusercontent.com/wog3366/Library/main/docs/icon.png",
       "tintColor": "5E57E1",
       "category": "photo-video",

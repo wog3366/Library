@@ -281,7 +281,6 @@
 "購入を復元" = "Restaurer l’achat";
 "購入を復元しました" = "Achat restauré";
 "購入" = "Acheter";
-"試しの購入です。お金はかかりません。" = "Ceci est un achat fictif. Rien ne vous sera facturé.";
 "購入の承認を待っています" = "En attente d’approbation";
 "%@で購入（買い切り）" = "Acheter pour %@ (achat unique)";
 "App Store に接続できませんでした" = "Connexion à l’App Store impossible";
@@ -289,5 +288,3 @@
 "広告なし・枚数の制限なし" = "Sans publicité ni limite de photos";
 "見る" = "Voir";
 "プラン" = "Formule";
-"無料版" = "Gratuite";
-"無料版として表示" = "Afficher comme version gratuite";

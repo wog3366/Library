@@ -10,9 +10,6 @@ options:
     icon:
       file: true
       buildPhase: resources
-    # The share extension's Safari script is a resource, not code to compile.
-    js:
-      buildPhase: resources
     # What the App Store sells, for the unit tests.
     storekit:
       buildPhase: resources
@@ -71,6 +68,7 @@ targets:
     platform: iOS
     sources:
       - path: LibraryTests
+      - path: LibraryShare/PagePicture.swift
     dependencies:
       - target: Library
     settings:

@@ -69,7 +69,7 @@ struct ReaderView: View {
     @State private var chromeVisible = true
 
     var body: some View {
-        ReaderPhotos(model: model, version: model.version,
+        ReaderPhotos(model: model, version: model.version, showsBar: chromeVisible,
                      onTap: { showChrome(!chromeVisible) }, onScroll: { showChrome($0) })
         .ignoresSafeArea()
         // The same without the buttons: between the photos it would flicker with every turn of the scrolling.
@@ -95,7 +95,6 @@ struct ReaderView: View {
                 .accessibilityIdentifier("reader.shuffle")
             }
         }
-        .toolbarVisibility(chromeVisible ? .automatic : .hidden, for: .navigationBar)
         // Also when it goes back to the home screen at once, where the photo grid does not notice.
         .onDisappear { app.isReading = false }
         .statusBarHidden(!chromeVisible)
@@ -119,9 +118,10 @@ struct ReaderView: View {
     }
 }
 
-private struct ReaderPhotos: UIViewRepresentable {
+private struct ReaderPhotos: UIViewControllerRepresentable {
     let model: ReaderModel
     let version: Int
+    let showsBar: Bool
     let onTap: () -> Void
     let onScroll: (Bool) -> Void
 
@@ -132,14 +132,16 @@ private struct ReaderPhotos: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> ReaderScrollView {
-        let view = ReaderScrollView()
-        view.accessibilityIdentifier = "reader.scroll"
-        view.onCurrent = { [grid = model.grid] in grid.readerPhotoID = $0 }
-        return view
+    func makeUIViewController(context: Context) -> ReaderController {
+        let controller = ReaderController()
+        controller.photos.accessibilityIdentifier = "reader.scroll"
+        controller.photos.onCurrent = { [grid = model.grid] in grid.readerPhotoID = $0 }
+        return controller
     }
 
-    func updateUIView(_ view: ReaderScrollView, context: Context) {
+    func updateUIViewController(_ controller: ReaderController, context: Context) {
+        controller.showBar(showsBar)
+        let view = controller.photos
         view.onTap = onTap
         view.onScroll = onScroll
         let shown = context.coordinator
@@ -159,7 +161,40 @@ private struct ReaderPhotos: UIViewRepresentable {
         shown.arrangements = model.arrangements
     }
 
-    static func dismantleUIView(_ view: ReaderScrollView, coordinator: Coordinator) {
-        view.close()
+    static func dismantleUIViewController(_ controller: ReaderController, coordinator: Coordinator) {
+        controller.photos.close()
+    }
+}
+
+/// Has the photos, and shows and hides the navigation bar over them. The bar stays where it is and only fades: taken away,
+/// it would have the whole screen laid out anew while a finger moves the photos, and that was to be felt.
+private final class ReaderController: UIViewController {
+    let photos = ReaderScrollView()
+    private weak var bar: UINavigationBar?
+
+    override func loadView() { view = photos }
+
+    func showBar(_ shows: Bool) {
+        guard shows != photos.showsBar else { return }
+        bar = navigationController?.navigationBar
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.photos.showsBar = shows
+            self.bar?.alpha = shows ? 1 : 0
+        }
+    }
+
+    /// The screen it goes back to has the same bar, unless the swipe is not carried through.
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        guard !photos.showsBar, let bar else { return }
+        guard let transitionCoordinator else {
+            bar.alpha = 1
+            return
+        }
+        transitionCoordinator.animate { _ in
+            bar.alpha = 1
+        } completion: { transition in
+            if transition.isCancelled { bar.alpha = 0 }
+        }
     }
 }

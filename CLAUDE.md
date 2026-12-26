@@ -5,8 +5,8 @@
 
 ## 何か
 - SideStore で配布する完全個人用の iOS 26 アプリ（審査なし）。写真・GIF・動画をアプリ内に保存し、フォルダ・詳細表示・スライドショー・編集を行う。iOS の「写真」にある物（1.2.0）も、保存せずに同じ形で見られる。画面の文では「写真アプリ」と書かず「写真」と書く（利用者の指示、2026-12-25）。
-- 共有拡張（LibraryShare）は Safari や X の共有から画像と動画を App Group の Inbox に置くだけ。本体が起動時・前面に来た時に「未分類」へ取り込む。
-- 通信のコードはない（iOS に任せる 2 つだけ：iCloud にだけある写真の読み込みと、公開用の版の購入）。使う間にお金がかかる物は入れない（利用者の希望）。外のサービスとの連携は足さない：X は公式の API が従量課金なので利用者がやめ（2026-12-22）、Google（1.1.0）は自分の Google Cloud を用意する手順が複雑すぎるので 1.3.0 でなくした（利用者の判断。コードは v1.2.0 のタグにある）。
+- 共有拡張（LibraryShare）は画像と動画を App Group の Inbox に置く。本体が起動時・前面に来た時に設定の「保存先フォルダ」（初期は「未分類」）へ取り込む。
+- 通信は共有でリンクだけが届いた時の読み込み（1.3.1）と、iOS に任せる iCloud の写真の読み込み・公開用の版の購入。使う間にお金がかかる物は入れない（利用者の希望）。外のサービスとの連携は足さない。X は公式の API が従量課金なので利用者がやめ（2026-12-22）、Google（1.1.0）は自分の Google Cloud を用意する手順が複雑すぎるので 1.3.0 でなくした（利用者の判断。コードは v1.2.0 のタグにある）。
 - ゴミ箱など、頼まれていない機能は足さない（ロックは 1.2.0 で利用者が頼んだ）。
 - デザイン（利用者の希望、2026-12-21 に変更）：ボタンや操作部品は完全に丸める（Liquid Glass のカプセル形・円形）。一度頼まれた「丸みを控えめに」（コミット bebdcac）は取り消された。四角い面（フォルダのタイルなど）は角丸を大きめにする。ナビゲーションバー・シート・メニューなどシステムが描く部品は iOS 標準のまま。詳細表示に日時は出さない。使い方を説明するだけの文言は画面に出さない（利用者が順に消すよう頼んだ）。
 
@@ -38,7 +38,7 @@
 - DEBUG：見本データで起動した時、グリッドの操作の記録（触れた時の遅れ、長押し、メニュー、システムのドラッグ、並びの変化）を `debug.grid` に出す。要素は窓に置く（写真の一覧の中に置いた時、長押しメニューからドラッグに移れなくなった。2 回続けて起き、窓に移すと通った）。並べ替えの UI テストは毎回の記録を添付（CI の成果物の `events-*`）にし、失敗の文にも入れる。
 - `ScrollPosition.scrollTo(id:anchor: .center)` で一覧の端の写真を中央へ送ると、上に空白が残ることがあった（触ると消える）。`FolderPhotosModel.revealAnchor` で、端に近い時は `scrollTo(edge:)` を使う。直した後、閉じる前後で一覧の位置が同じことを UI テストで確かめている。
 - XCUITest：Form（List）の画面外の行はまだ存在しない。設定の Form は `swipeUp()` では動かなかったので、左の余白を `press(forDuration:thenDragTo:)` でなぞって送ってから探す（`reveal`）。トグルは行の中央を押すとラベルに当たるので、右端（スイッチ）を押す（`flip`）。
-- XCUITest：写真アプリと写真の選択画面の写真は `isHittable` が false なので、`coordinate(withNormalizedOffset:)` で押す。写真アプリの 1 枚表示は動画の再生中にボタンが隠れるので、共有は一覧の「Select」から行う。時刻を読み上げるスライダー（「0:04」）に `adjust(toNormalizedSliderPosition:)` は効かないので、つまみを座標でドラッグする。
+- XCUITest：`isHittable` は、中央が画面の下にはみ出した行でも true になる（見えているかは `frame` で確かめる）。写真アプリと写真の選択画面の写真では false なので、`coordinate(withNormalizedOffset:)` で押す。写真アプリの 1 枚表示は動画の再生中にボタンが隠れるので、共有は一覧の「Select」から行う。時刻を読み上げるスライダー（「0:04」）に `adjust(toNormalizedSliderPosition:)` は効かないので、つまみを座標でドラッグする。
 - 共有シートの `excludedActivityTypes` に自分の共有拡張を入れても、iOS 26 では「Library」が出る（`ExportService`。選ぶと「未分類」に写しが増えるだけ）。その間は本体が前面のままなので、渡した物は次に前面へ来た時に取り込まれる。`testVideosComeIn` はこれを使い、共有拡張で動画を受け取れることを本体だけで確かめる。写真アプリの共有から渡して「未分類」に入ることは、2026-12-22 に別の検査で確かめた。X の共有が動画のファイルを渡すか、投稿のリンクだけかは確かめていない。
 - 並び順「カスタム」は `Photo.sortIndex`、「ランダム」は `Photo.shuffleIndex`（どちらも既定値 0、小さいほど前。shuffleIndex は 1.0.4 で追加）。古いデータが開けることは `MigrationTests` で確かめている。新しく入った写真・移動してきた写真はどちらでも先頭に置く（`LibraryStore.lowest(_:in:)`）。ランダムは選ぶたびに `setPhotoSort` が並べ直す。カスタムに切り替えた時は、それまでの並び順を `setPhotoSort` が sortIndex に写す（利用者の希望：直前の並びのまま手で直せる）。並び順のメニューは Picker ではなく Toggle にしている（チェック済みの「ランダム」をもう一度選んでも並べ直すため）。
 - 写真の長押しメニューと並び替え：SwiftUI の `.contextMenu` と `.onDrag` を同じセルに付けると、長押しのまま動かしてもメニューからドラッグに移らなかった（XCUITest）。`ScrollViewGridInteractions`（`UI/Components/GridInteractions.swift`。ホームのフォルダにも使う）でグリッドの UIScrollView に UIContextMenuInteraction・UIDragInteraction・UIDropInteraction を付けると、写真アプリと同じく移れた。メニューの操作はメニューが閉じてから行う（シートや確認ダイアログを出すため）。
@@ -72,7 +72,7 @@
 - フォルダの並び順「カスタム」：`Folder.sortIndex`（小さいほど前。新しいフォルダは先頭）。ホームで長押ししたまま動かすと `setFolderOrder` が並びを保存し、並び順を「カスタム」にする。「カスタム」では未分類も動かせる。設定で「カスタム」に切り替えた時は、それまでの並びを写す。
 - カスタムスライドショーの順番：`SlideshowPreset.sortIndex`（新しいものは最後）。設定の「並べ替え」で List の `onMove` → `movePresets`。どちらの sortIndex もバックアップの manifest に入る（無い古いバックアップは 0）。
 - 保存先フォルダ：設定の値（`SettingsKeys.shareDestination`、フォルダの ID）を、共有から取り込む時に `LibraryStore.shareDestination` が読む。消えたフォルダなら未分類。
-- 共有拡張：`modalPresentationStyle = .overFullScreen` と透明の背景で、ガラスの正方形（`ShareCardView`）だけを出す。Safari のページの共有は `SharePreprocessor.js`（NSExtensionJavaScriptPreprocessingFile）が、画像だけを開いたページの画像を canvas で data URL にして渡す（通信なし）。activation rule は辞書で、画像 100 枚とウェブページ 1 つ。`NSExtensionActivationDictionaryVersion` は 2（渡された種類のどれか 1 つに対応すれば出る）。キーがない時の 1 は、渡された種類すべてに対応しないと出ず、画像と一緒に URL なども渡す X の共有に出なくなった（1.0.5。利用者の報告。1.0.4 までの SUBQUERY は画像を 1 つでも含めば出ていた）。Safari で画像を長押しして共有した時に何が渡されるかは実機で確かめていない（画像の URL だけなら、通信なしでは保存できない）。
+- 共有拡張は `modalPresentationStyle = .overFullScreen` と透明の背景で、ガラスの正方形（`ShareCardView`）だけを出す。`NSExtensionActivationDictionaryVersion` は 2（渡された種類のどれか 1 つに対応すれば出る）。キーがない時の 1 は、渡された種類すべてに対応しないと出ず、画像と一緒に URL なども渡す X の共有に出なくなった（1.0.5。利用者の報告）。Safari の扱いは 1.3.1 の章。
 - 言語（設定 › 表示 › 言語）：`Shared/AppLanguage.swift`。本体は自分の defaults の `AppleLanguages` に書き、次の起動から変わる（iOS の設定アプリの「言語」と同じ値）。共有拡張は App Group の `language` ファイルを読み、`AppLanguage.bundle`（その言語の .lproj）で文言を引く。
 - 翻訳：`Shared/Localization/<言語>.lproj/Localizable.strings`（両方のターゲット）と `Library/Localization/<言語>.lproj/InfoPlist.strings`（写真の権限の説明）。キーはコードの日本語そのもの（数は %lld、文字列は %@、補間のある文の % は %%）。SwiftUI の Text・Button などの文字列リテラルは自動で引かれ、それ以外（UIKit・アラートの文・メニュー・列挙の title）は `String(localized:)`、共有拡張と Shared は `bundle: AppLanguage.bundle` を付ける。日本語を足したら 7 言語（en・zh-Hans・zh-Hant・ko・es・fr・de）にも足す。`LocalizationTests` が言語ごとのキーの一致と %lld・%@ の並びを確かめる。未分類は DB の名前ではなく、表示の時に訳す（`FolderSummary`）。
 - テストは日本語で走らせる：単体テストは project.yml のスキームの test の commandLineArguments（`-AppleLanguages (ja)`。テストを載せる本体だけに届く）、UI テストは起動引数 `-AppleLanguages (ja)`。CI のシミュレーターは英語。xcodebuild の `-testLanguage` は UI テストの起動にも効くはずなので使わない（言語の UI テストが英語・ドイツ語で開き直すため）。
@@ -92,7 +92,7 @@
 - 編集の操作：切り取り中のピンチと移動は `CropGestureLayer`（UIKit の pinch と pan を同時に認識し、指の数が変わるたびに基準を取り直す）。角と辺のドラッグ中は写真を止め（`EditorLayout.make(canvas:)`）、離すと枠が画面いっぱいに戻る。傾きのスライダーは動かし始めの範囲から計算するので、戻すと範囲も大きく戻る。
 
 ## 1.0.7 で足した事（2026-12-22）
-- バーを隠している間の戻るスワイプ（今は縦スクロール）：バーを隠すと UIKit が戻るスワイプ（端・画面内の両方）を断るので、その間だけ `SwipeBackWhileBarHidden`（`UI/Components/SwipeBack.swift`）が認識器の delegate を差し替える。元の delegate には何も渡さない（非公開の `_gestureRecognizer:shouldReceiveEvent:` でタッチを断るため、答えない分を渡していた時は効かなかった。CI の記録で確認）。
+- バーを隠すと UIKit が戻るスワイプ（端・画面内の両方）を断るので、一時的に認識器の delegate を差し替えていた。1.3.1 でこの処理を外した。
 - スライドショー：上は間隔のスライダーだけ（戻るボタンはない。下へのスワイプで終わる）。設定「スライドショー中にUIを表示する」（`slideshowShowsChrome`、既定オン）がオフなら、タップしても何も出さない。一時停止の間は画面の自動ロックを止めない。
 - 共有拡張：iOS 26 は拡張の画面の後ろに不透明な背景を敷くので、`clearContainers` が親のビューすべての背景を透明にする。保存が 10 秒進まない時は、触ると閉じられる。
 - 空の「未分類」はホームに出さない（`FolderSummary.isShownOnHome`）。並べ替えの保存では、隠れた未分類を元の位置に残す（`homeOrder`）。保存先の選択と、写真の移動先には今までどおり出る。
@@ -115,15 +115,20 @@
 - 写真アプリのフォルダ（`Library/Device`。`Folder.sourceRaw` が `DeviceSource`）：写真は DB に入れず、PhotoKit から直接読む。だから並び順「カスタム」はなく、バックアップ・移動先・保存先・名前の変更・削除からも外している。DB にあるのは非表示の記録だけ（`Photo.isOnline`・`isHidden`。更新すると消える）。移動すると `DeviceLibrary.save` がファイルを写し、`sourceKey` を付けて記録する：Library に保存してある物はこのフォルダに出さない（消せばまた出る）。更新のボタンは＋の場所（左下。利用者は「右下（本来＋がある部分）」と書いた）。フルアクセスの時だけ出し（「選択した写真のみ」ではアルバムを読めない）、起動時に許可を求めない。許可がまだの時に PhotoKit に触ると、iOS が許可のダイアログを出してしまう。
 - 写真アプリの変化（`DeviceChanges`）：`photoLibraryDidChange` は毎回届いても、`changeDetails(for:)` がどの変化にも nil を返す起動がある（CI の記録で、ある起動では 24 回とも nil、別の起動では毎回返った。足した写真が時々フォルダに映らない原因だった）。だから知らせは合図としてだけ使い、フォルダを読む前に覚えた `currentChangeToken` の後に履歴（`fetchPersistentChanges`）があるかで、読み直すフォルダを決める。前面に来た時にも見る。
 - CI で写真アプリを読む単体テスト：`simctl privacy grant photos` だけでは `.authorized` にならない。TCC.db の `auth_version` を 2 にすると読める（ci.yml の「Let Library read the Photos app」）。
-- ロック（`Library/Lock`）：別の UIWindow（`LockWindow`）で全部を覆い、アプリが裏に回った時にロックする。覆うのは、その前の操作を受けなくなる時（`willDeactivate`）から：裏に回ってから覆うと、App スイッチャーに写真が映った（画面写真で見つけた）。覆いは、まず無地の色だけを出してすぐ画面へ送り（`CATransaction.flush()`。CI で 0.1〜0.4 秒）、そのあと錠前の画面を描く：初めて描く時は Metal と記号の画像の読み込みで遅く（CI で 0.3〜2 秒、背景の MeshGradient だけで 7 秒の回もあった）、その間は中身が映っていた。設定の値と Keychain の両方がある時だけ有効（入れ直しや別の iPhone への復元で開けなくならないように）。Keychain には塩と PBKDF2 の値・間違えた回数・待つ時刻だけを置く。iOS は iPhone のロック中にアプリを裏で起動することがあり、その間は Keychain も DB も読めないので、読めない間はロックのままにし、`LibraryApp` は開いた時にもう一度だけ DB を開く。iPhone に顔が足されたら（`domainState` が変わったら）、パスコードを 1 回求める。
+- ロック（`Library/Lock`）：別の UIWindow（`LockWindow`）で全部を覆い、アプリが裏に回った時にロックする。覆うのは、その前の操作を受けなくなる時（`willDeactivate`）から：裏に回ってから覆うと、App スイッチャーに写真が映った（画面写真で見つけた）。覆いの作り方は 1.3.1 の章。設定の値と Keychain の両方がある時だけ有効（入れ直しや別の iPhone への復元で開けなくならないように）。Keychain には塩と PBKDF2 の値・間違えた回数・待つ時刻だけを置く。iOS は iPhone のロック中にアプリを裏で起動することがあり、その間は Keychain も DB も読めないので、読めない間はロックのままにし、`LibraryApp` は開いた時にもう一度だけ DB を開く。iPhone に顔が足されたら（`domainState` が変わったら）、パスコードを 1 回求める。
 - Face ID の UI テスト：シミュレーターの顔の登録と、合う・合わないは Darwin の通知で起こす（`SimulatedFaceID`）。1.2.0 の CI で 1 回、スイッチを押してもオフのままだった（同じ操作を 52 回繰り返しても再現せず、原因は未確認）。スイッチは尋ねている間もオンなので、オンにならない時だけ押し直す。
 - XCUITest：App スイッチャーを開いて `press(.home)` すると、ホームではなく Library に戻ることがある（裏に回らないので、ロックもされない）。裏に回すテストは、`app.state` が前面でなくなるまで押す。シミュレーターが最初のスワイプを遅れて処理し、アプリへの知らせも数秒遅れることがあるので、覆いは時間を決めずに待って確かめる（`isCoveredInAppSwitcher`）。
 - 無料版と Pro（`Library/Pro`・`UI/Pro`）：`project.yml` の `LIBRARY_EDITION` が `personal`（利用者の版。Pro で、App Store に触れない）か `store`（公開用）。枚数の上限は `LibraryStore.photoLimit`・`room` で、読み込み・共有・連携フォルダからの移動・復元の 4 か所で効く。Pro でなくなっても写真は消さず、足せなくなるだけ。広告の SDK は入れていない（契約と新しい依存が要る）。公開の時に残っている事は README の「App Store で公開する時に残っていること」。
-- 購入のテストは `SKTestSession` と `LibraryTests/Pro.storekit`（単体テスト）、画面は `-uiTestFree` と `PretendShop`（UI テスト。見本の 38 枚でちょうど一杯）。iOS 26.4 以降のシミュレーターを `xcodebuild` から使うと `Pro.storekit` が届かず、商品が空になる（Apple の不具合 FB22237318。同じテストが 26.2 では通り、26.5 では商品なし）。そのため CI の rest で、26.3 以下のシミュレーターでもう一度走らせる。購入した直後の一覧（`currentEntitlements`）には載っていないことがあるので、購入と返金は知らせの中身で決める（`Pro.learn`）。
+- 購入のテストは `SKTestSession` と `LibraryTests/Pro.storekit`（単体テスト）、画面は `-uiTestFree` と `PretendShop`（DEBUG のみ。UI テスト。見本の 38 枚でちょうど一杯）。iOS 26.4 以降のシミュレーターを `xcodebuild` から使うと `Pro.storekit` が届かず、商品が空になる（Apple の不具合 FB22237318。同じテストが 26.2 では通り、26.5 では商品なし）。そのため CI の rest で、26.3 以下のシミュレーターでもう一度走らせる。購入した直後の一覧（`currentEntitlements`）には載っていないことがあるので、購入と返金は知らせの中身で決める（`Pro.learn`）。
 
 ## 1.3.0 で変えた事（2026-12-25）
-- 縦スクロール：縮小は写真が画面の幅いっぱいになる所まで（`smallestZoom = 1`。それより縮めた分は UIScrollView のはね返りで戻る）。ボタンは下へのスクロールで隠れ、上へのスクロールで出る（タップでも）。写真の位置ではなく指の動きで決める（`ScrollDirection`）：端のはね返りやピンチの後の戻りで、勝手に出入りしないようにするため。背景の色は、ボタンを隠しても変えない（向きが変わるたびに写真の間が白黒に入れ替わるため）。いちばん上でバーが消える時、指が触れている間に contentInset を詰めると、UIScrollView が写真を新しい端まで一気に動かし、写真が指より約 33pt 先へ跳ねた（動画で確認）。だから、写真がそこを通り過ぎるか止まるまでは余白を残す（`roomOfBar`）。
-- 「バックグラウンドで画面を隠す」（`SettingsKeys.hidesInBackground`、パスコードロックの画面の中）：ロックと同じ `AppLock.cover()` と `LockWindow` で覆い、パスコードがなければ錠前の代わりにアイコンの絵（`LibraryMark`）を出す。パスコードがオンの間はいつも隠れるので、スイッチはオンのまま動かせない。サイドボタンで消した時は直前に覆いが外れるので、`didEnterBackground` でも覆う。
+- 縦スクロール：縮小は写真が画面の幅いっぱいになる所まで（`smallestZoom = 1`。それより縮めた分は UIScrollView のはね返りで戻る）。ボタンは下へのスクロールで隠れ、上へのスクロールで出る（タップでも）。写真の位置ではなく指の動きで決める（`ScrollDirection`）：端のはね返りやピンチの後の戻りで、勝手に出入りしないようにするため。背景の色は、ボタンを隠しても変えない（向きが変わるたびに写真の間が白黒に入れ替わるため）。バーの出し入れの仕方は 1.3.1 の章。
+- 「バックグラウンドで画面を隠す」（`SettingsKeys.hidesInBackground`、パスコードロックの画面の中）：ロックと同じ `AppLock.cover()` で覆う。パスコードがオンの間はいつも隠れるので、スイッチはオンのまま動かせない。サイドボタンで消した時は直前に覆いが外れるので、`didEnterBackground` でも覆う。
 - 購入の確かめ直し：公開用の版は、起動のたびに App Store の記録を見る（`Pro.start`。入れ直した直後もここで Pro に戻る）。設定と Library Pro の画面の「購入を復元」は `AppStore.sync` で確かめ直し、結果をアラートで知らせる。
-- 利用者の版で無料版を見る：設定 › 情報 の「無料版として表示」。バナー・500 枚の上限・設定の「Library Pro」が、公開用の版と同じに出る。お店は `PretendShop`（お金はかからない。買った記録は UserDefaults）。オンにするたびに Pro の記録だけを消すので、入れ直した直後と同じになり、「購入を復元」を試せる。オンにすると設定の上に行が増えるので、スイッチが画面の外へずれないように送る（`keepInSight`。XCUITest の `isHittable` は、中央が画面の下にはみ出した行でも true だったので、`frame` で確かめる）。
 - Google 連携の後始末（`LibraryStore+Google`）：起動の時に、鍵・設定・読んだ画像と、"google." のフォルダを消す。Library に保存した写真は残る。DB の項目（`isOnline` など）の名前は、開けなくならないように変えていない。
+
+## 1.3.1 で変えた事（2026-12-26）
+- アプリの切り替え時は `CoverView` で各ウィンドウを直接黒く覆い、描画をすぐに送る。戻ったらすぐに外す。パスコードがある時だけ別の `LockWindow` にロック画面を用意する。iOS が操作を受けなくなったと知らせる前の動きは覆えない。
+- 縦スクロールは `ReaderController` でナビゲーションバーの透明度だけを変える。バーの高さを変えずに済み、右スワイプは UIKit が扱う。戻る操作を途中で取り消したら透明度も元に戻す。
+- 「“Library”に保存」は画像・動画があればそちらを優先。ウェブの URL だけなら共有拡張の `ShareSaver` が一時セッションで取り寄せる。HTML の時は先頭 2 MiB で `PagePicture` が探した代表画像（og:image など）を一度だけたどる。以前の Safari 用 JavaScript は外した。Safari のログイン状態は引き継がない。
+- 個人用の「無料版として表示」を外した。1.3.0 でオンにしていた人も起動時に個人用の Pro に戻る。公開用の購入・復元と、デバッグ用の `-uiTestFree` は残す。

@@ -1,0 +1,3 @@
+/* zh-Hans: the name in the share sheet, worded as iOS does for saving to Photos and Files. */
+
+"CFBundleDisplayName" = "存储到“Library”";
