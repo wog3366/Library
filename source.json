@@ -29,6 +29,16 @@
       },
       "versions": [
         {
+          "version": "1.3.1",
+          "buildVersion": "12",
+          "date": "2026-12-26T13:30:50Z",
+          "localizedDescription": "- Safari などから画像やリンクを共有し、「Library」または「“Library”に保存」を選ぶと、画像や動画のリンクだけが届いた場合も保存できます。Web ページへのリンクを共有すると、そのページが指定した代表画像を読み込みます。\n- 「バックグラウンドで画面を隠す」がオンのときは、アプリの切り替え画面で Library を黒く覆い、戻るとすぐに元の画面を表示します。パスコードを使う場合は引き続きロックされます。\n- 縦スクロール中にボタンが出入りするとき、写真の位置がずれる問題を修正しました。ボタンが隠れた状態でも右スワイプで写真一覧に戻れます。\n- 設定の「無料版として表示」を削除しました。オンにしていた場合も、更新後は広告や枚数制限のない Pro で使えます。",
+          "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.3.1/Library.ipa",
+          "size": 4557247,
+          "sha256": "5ae797ee630c1773af2e79d6b1b49c071ebac236babf170a11ba0ced7ed4473a",
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "1.3.0",
           "buildVersion": "11",
           "date": "2026-12-25T10:50:38Z",
@@ -116,16 +126,6 @@
           "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.0.2/Library.ipa",
           "size": 3759278,
           "sha256": "9febdf7f24534a2757e33700a1771f27f3765157c4f4ae91b6c4f661738c31f6",
-          "minOSVersion": "26.0"
-        },
-        {
-          "version": "1.0.1",
-          "buildVersion": "2",
-          "date": "2026-12-21T01:49:06Z",
-          "localizedDescription": "詳細表示の上部にあった日時の表示をなくしました。ボタン・フォルダの表紙・パネルなどの角の丸みを控えめにしました。",
-          "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.0.1/Library.ipa",
-          "size": 3708656,
-          "sha256": "650473c751caa3b5445b2a0ff7e315402ef457f84a73d753e89a3bdfde0657de",
           "minOSVersion": "26.0"
         }
       ]
