@@ -10,9 +10,6 @@ options:
     icon:
       file: true
       buildPhase: resources
-    # The share extension's Safari script is a resource, not code to compile.
-    js:
-      buildPhase: resources
     # What the App Store sells, for the unit tests.
     storekit:
       buildPhase: resources
@@ -53,6 +50,21 @@ targets:
     dependencies:
       - target: LibraryShare
       - target: Probe
+      - target: OldRule
+  OldRule:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: DiagProbe/ProbeViewController.swift
+      - path: Shared/AppGroup.swift
+    settings:
+      base:
+        PRODUCT_NAME: OldRule
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.wog3366.library.oldrule
+        INFOPLIST_FILE: DiagOld/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: LibraryShare/LibraryShare.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
   Probe:
     type: app-extension
     platform: iOS
@@ -86,6 +98,7 @@ targets:
     platform: iOS
     sources:
       - path: LibraryTests
+      - path: LibraryShare/PagePicture.swift
     dependencies:
       - target: Library
     settings:

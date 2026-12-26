@@ -76,6 +76,23 @@ final class SharedTests: XCTestCase {
         XCTAssertThrowsError(try PhotoFiles.adopt(url, move: false))
     }
 
+    /// A picture in Safari that is a link is shared as the page it leads to.
+    func testThePictureOfAPage() throws {
+        let page = try XCTUnwrap(URL(string: "https://example.com/blog/post.html"))
+        func picture(_ html: String) -> String? { PagePicture.address(in: html, of: page)?.absoluteString }
+        XCTAssertEqual(picture("""
+            <!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="/icon.png">
+            <meta name="twitter:image" content="https://example.com/small.jpg">
+            <meta property="og:image" content="https://cdn.example.com/a.jpg?w=1200&amp;h=630"/>
+            <meta property="og:image" content="https://cdn.example.com/second.jpg"/></head>
+            """), "https://cdn.example.com/a.jpg?w=1200&h=630")
+        XCTAssertEqual(picture("<META content='../img/b.png' name='twitter:image'>"), "https://example.com/img/b.png")
+        XCTAssertEqual(picture("<link rel=image_src href=//img.example.com/c.webp>"), "https://img.example.com/c.webp")
+        XCTAssertEqual(picture("<meta property='og:image' content='/写真.jpg'>"), "https://example.com/%E5%86%99%E7%9C%9F.jpg")
+        XCTAssertNil(picture("<title>og:image</title><meta property='og:title' content='x.jpg'><img src='d.jpg'>"))
+        XCTAssertNil(picture("<meta property='og:image' content=''><meta property='og:image' content='data:image/png;base64,AAAA'>"))
+    }
+
     func testFileExtensionFallback() {
         XCTAssertEqual(ImageFile.fileExtension(for: "public.png"), "png")
         XCTAssertEqual(ImageFile.fileExtension(for: "invalid.type.identifier.zzz"), "img")

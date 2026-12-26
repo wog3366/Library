@@ -34,8 +34,8 @@ enum SharedInbox {
 
     /// Copies an image or video into the inbox under a hidden name, which the app leaves alone until
     /// `keep`. A shared file is only there for a moment, and looking into a video can take longer.
-    static func copy(_ source: URL) throws -> URL {
-        let copy = try temporaryURL(extension: source.pathExtension.lowercased())
+    static func copy(_ source: URL, extension fileExtension: String? = nil) throws -> URL {
+        let copy = try temporaryURL(extension: (fileExtension ?? source.pathExtension).lowercased())
         do {
             try FileManager.default.copyItem(at: source, to: copy)
         } catch {

@@ -75,101 +75,154 @@ final class DiagTests: XCTestCase {
 
     // MARK: - Sharing
 
-    /// The share sheet of `other`: what is in it, and what it hands to the probe.
+    private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+
+    /// Brings the row of apps along until `label` is there to be tapped.
     @MainActor
-    private func lookAtSheet(_ name: String, in other: XCUIApplication) {
-        Thread.sleep(forTimeInterval: 4)
-        list("sheet-\(name)", in: other)
-        let probe = other.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Library' AND label CONTAINS '保存'")).firstMatch
-        if !probe.exists {
-            // Farther along the row of apps.
-            let row = other.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.72))
-            row.press(forDuration: 0.05, thenDragTo: other.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.72)))
-            Thread.sleep(forTimeInterval: 1.5)
-            list("sheet-\(name)-row", in: other)
+    private func inRow(_ label: String) -> XCUIElement? {
+        let cell = safari.cells.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+        for _ in 0..<3 {
+            if cell.exists, cell.isHittable, cell.frame.midX < 370, cell.frame.midX > 20 { return cell }
+            let y = cell.exists ? cell.frame.midY / safari.frame.height : 0.72
+            safari.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: y))
+                .press(forDuration: 0.05, thenDragTo: safari.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: y)))
+            Thread.sleep(forTimeInterval: 1.2)
         }
-        if probe.exists {
+        return cell.exists ? cell : nil
+    }
+
+    @MainActor
+    private func closeSheet() {
+        for label in ["閉じる", "Close"] {
+            let button = safari.buttons[label].firstMatch
+            if button.exists, button.isHittable { button.tap(); Thread.sleep(forTimeInterval: 1.5); return }
+        }
+        safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap()
+        Thread.sleep(forTimeInterval: 1.5)
+    }
+
+    /// Opens the share sheet with `open` twice: for the probe, which says what is handed over, and for Library, which saves it.
+    @MainActor
+    private func lookAtSheet(_ name: String, open: () -> Bool) {
+        guard open() else { return say("no share sheet for \(name)") }
+        Thread.sleep(forTimeInterval: 3)
+        list("sheet-\(name)", in: safari)
+        say("RULES \(name): old \(safari.cells.matching(NSPredicate(format: "label CONTAINS '前の規則'")).firstMatch.exists) new \(safari.cells.matching(NSPredicate(format: "label == 'Library'")).firstMatch.exists)")
+        if let probe = inRow("に保存") {
+            list("row-\(name)", in: safari)
             probe.tap()
-            Thread.sleep(forTimeInterval: 5)
-            list("probe-\(name)", in: other)
-            other.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
-            Thread.sleep(forTimeInterval: 2)
+            Thread.sleep(forTimeInterval: 3)
+            list("probe-\(name)", in: safari)
+            safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
+            Thread.sleep(forTimeInterval: 1.5)
         } else {
             say("no probe for \(name)")
-            other.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12)).tap()
-            Thread.sleep(forTimeInterval: 2)
+            closeSheet()
+        }
+        guard open() else { return say("no second share sheet for \(name)") }
+        Thread.sleep(forTimeInterval: 2.5)
+        let cell = safari.cells.matching(NSPredicate(format: "label == 'Library'")).firstMatch
+        guard cell.exists, inRow("Library") != nil else {
+            say("no Library for \(name)")
+            return closeSheet()
+        }
+        mark("Library saves \(name)")
+        cell.tap()
+        for index in 0..<6 { snap("saves-\(name)-\(index)") }
+        Thread.sleep(forTimeInterval: 2.5)
+        list("saved-\(name)", in: safari)
+        // It stays when something went wrong, until it is tapped.
+        safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        Thread.sleep(forTimeInterval: 1.5)
+    }
+
+    @MainActor
+    private func show(_ address: String, until isThere: () -> Bool) {
+        for attempt in 0..<4 where !isThere() {
+            XCUIDevice.shared.system.open(URL(string: address)!)
+            _ = safari.wait(for: .runningForeground, timeout: 30)
+            Thread.sleep(forTimeInterval: 4)
+            for label in ["あとで設定", "続ける", "あとで", "今はしない"] {
+                let button = safari.buttons[label].firstMatch
+                if button.exists, button.isHittable { button.tap(); Thread.sleep(forTimeInterval: 1.5) }
+            }
+            say("attempt \(attempt) \(isThere())")
         }
     }
 
     @MainActor
     func testShare() {
         launch()
-        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
-        XCUIDevice.shared.system.open(URL(string: "http://localhost:8123/index.html")!)
-        _ = safari.wait(for: .runningForeground, timeout: 60)
-        Thread.sleep(forTimeInterval: 6)
-        list("safari-first", in: safari)
-        for label in ["続ける", "あとで", "今はしない", "閉じる", "スキップ"] {
-            let button = safari.buttons[label].firstMatch
-            if button.exists { button.tap(); Thread.sleep(forTimeInterval: 1.5) }
-        }
-        if !safari.webViews.images["plain"].firstMatch.waitForExistence(timeout: 20) { list("safari-no-image", in: safari) }
+        show("http://localhost:8123/index.html") { safari.images["plain"].firstMatch.exists }
+        list("safari-page", in: safari)
         for name in ["plain", "linked", "thumb", "inline"] {
             mark("long press \(name)")
-            safari.webViews.images[name].firstMatch.press(forDuration: 1.3)
-            Thread.sleep(forTimeInterval: 2)
-            list("menu-\(name)", in: safari)
-            let share = safari.buttons.matching(NSPredicate(format: "label BEGINSWITH '共有'")).firstMatch
-            guard share.waitForExistence(timeout: 3) else {
-                say("no share in the menu of \(name)")
-                safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
-                Thread.sleep(forTimeInterval: 2)
-                continue
+            var isFirst = true
+            lookAtSheet(name) {
+                let picture = safari.images[name].firstMatch
+                guard picture.waitForExistence(timeout: 5) else { return false }
+                picture.press(forDuration: 1.3)
+                Thread.sleep(forTimeInterval: 1.5)
+                if isFirst { list("menu-\(name)", in: safari) }
+                isFirst = false
+                let share = safari.buttons.matching(NSPredicate(format: "label BEGINSWITH '共有'")).firstMatch
+                guard share.waitForExistence(timeout: 3) else {
+                    safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+                    Thread.sleep(forTimeInterval: 1.5)
+                    return false
+                }
+                share.tap()
+                return true
             }
-            mark("share \(name)")
-            share.tap()
-            lookAtSheet(name, in: safari)
         }
 
         mark("save to Photos from the menu")
-        safari.webViews.images["plain"].firstMatch.press(forDuration: 1.3)
-        Thread.sleep(forTimeInterval: 2)
-        let save = safari.buttons.matching(NSPredicate(format: "label CONTAINS '保存'")).firstMatch
+        safari.images["plain"].firstMatch.press(forDuration: 1.3)
+        Thread.sleep(forTimeInterval: 1.5)
+        let save = safari.buttons.matching(NSPredicate(format: "label CONTAINS '写真'")).firstMatch
         if save.exists {
             say("saves with '\(save.label)'")
             save.tap()
-            for index in 0..<8 { snap("saved-\(index)") }
-            Thread.sleep(forTimeInterval: 2)
-            list("saved-later", in: safari)
+            for index in 0..<8 { snap("photos-saved-\(index)") }
+            Thread.sleep(forTimeInterval: 1.5)
+            list("photos-saved-later", in: safari)
+            safari.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
+            Thread.sleep(forTimeInterval: 1.5)
         }
 
         mark("page")
-        sharePage("page", of: safari)
-        XCUIDevice.shared.system.open(URL(string: "http://localhost:8123/plain.jpg")!)
-        Thread.sleep(forTimeInterval: 4)
+        lookAtSheet("page") { sharePage("page") }
+        show("http://localhost:8123/plain.jpg") { !safari.images["plain"].firstMatch.exists }
         mark("picture page")
-        sharePage("picture", of: safari)
+        lookAtSheet("picture") { sharePage("picture") }
+
+        mark("Library again")
+        app.activate()
+        Thread.sleep(forTimeInterval: 4)
+        list("library-after", in: app)
+        element("folder.未分類").tap()
+        Thread.sleep(forTimeInterval: 3)
+        list("library-unsorted", in: app)
         mark("end")
     }
 
     @MainActor
-    private func sharePage(_ name: String, of safari: XCUIApplication) {
-        list("bar-\(name)", in: safari)
+    private func sharePage(_ name: String) -> Bool {
         let direct = safari.buttons.matching(NSPredicate(format: "identifier == 'ShareButton' OR label == '共有'")).firstMatch
         if direct.exists, direct.isHittable {
             direct.tap()
-        } else {
-            let more = safari.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'more' OR label CONTAINS 'その他' OR label CONTAINS 'ページメニュー' OR label CONTAINS 'More'")).firstMatch
-            guard more.exists else { return say("no way to share the page") }
-            say("more is '\(more.identifier)' '\(more.label)'")
-            more.tap()
-            Thread.sleep(forTimeInterval: 2)
-            list("more-\(name)", in: safari)
-            let share = safari.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '共有'")).firstMatch
-            guard share.exists else { return say("no share in that menu") }
-            share.tap()
+            return true
         }
-        lookAtSheet(name, in: safari)
+        list("bar-\(name)", in: safari)
+        let more = safari.buttons.matching(NSPredicate(format: "identifier CONTAINS[c] 'more' OR label CONTAINS 'その他' OR label CONTAINS 'ページメニュー' OR label CONTAINS 'More'")).firstMatch
+        guard more.exists else { return false }
+        more.tap()
+        Thread.sleep(forTimeInterval: 1.5)
+        list("more-\(name)", in: safari)
+        let share = safari.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH '共有'")).firstMatch
+        guard share.exists else { return false }
+        share.tap()
+        return true
     }
 
     /// How iOS words saving a picture to Photos when an app shares it, and what it shows afterwards.
