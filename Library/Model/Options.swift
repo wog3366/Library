@@ -31,9 +31,6 @@ enum SettingsKeys {
     static let hidesInBackground = "hidesInBackground"
     /// Whether Library Pro was bought, as the App Store said last (`Pro`).
     static let pro = "pro"
-    /// The owner's own Library only: "無料版として表示", and whether Pro was bought in `PretendShop`.
-    static let showsFreeVersion = "showsFreeVersion"
-    static let pretendedPurchase = "pretendedPurchase"
 }
 
 /// Light or dark appearance chosen in Settings. `.system` follows the iPhone.

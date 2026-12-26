@@ -30,12 +30,12 @@ final class AppLock {
 
     private var record: Record?
     private(set) var isLocked = false
-    /// Library is not in front but may still be seen, as in the app switcher: the lock screen is over it (without a
-    /// passcode, a cover), though it is not locked. Waiting for the background would be too late: iOS showed the photos there.
+    /// Library is not in front but may still be seen, as in the app switcher: black is over it. Waiting for the
+    /// background would be too late: iOS showed the photos there.
     private(set) var isCovered = false
-    /// Whether the lock screen shows its keys: not before Face ID was tried, nor in the app switcher.
+    /// Whether the lock screen shows its keys: not before Face ID was tried.
     private(set) var asksPasscode = false
-    /// The lock screen comes or goes.
+    /// The lock screen or the black comes or goes.
     @ObservationIgnored var onChange: @MainActor () -> Void = {}
 
     /// There is a lock, but the keychain cannot be read, as just after the iPhone was locked.
@@ -86,8 +86,7 @@ final class AppLock {
     /// Something else comes to the front, or Library is about to go out of sight. Not when Library itself asks for
     /// Face ID, which is also something else.
     func cover() {
-        guard isOn || hidesInBackground, !isLocked, !isCovered, !isAskingBiometrics else { return }
-        asksPasscode = false
+        guard isOn || isLocked || hidesInBackground, !isCovered, !isAskingBiometrics else { return }
         isCovered = true
         onChange()
     }

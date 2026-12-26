@@ -93,9 +93,6 @@ final class AppLockTests: XCTestCase {
         XCTAssertFalse(lock.isLocked)
         XCTAssertEqual(changes, 2)
         XCTAssertEqual(faceID.asked, 0, "Face ID was not turned on")
-        lock.cover()
-        XCTAssertTrue(lock.isCovered)
-        XCTAssertFalse(lock.asksPasscode, "no keys while it is only covered")
 
         let next = open()
         XCTAssertTrue(next.isOn)
@@ -124,12 +121,21 @@ final class AppLockTests: XCTestCase {
         XCTAssertEqual(seen, ["covered", "open", "covered", "locked", "locked", "open"])
         XCTAssertEqual(faceID.asked, 2)
 
+        // The lock screen is covered as well.
+        lock.lock()
+        lock.cover()
+        XCTAssertTrue(lock.isCovered)
+        await lock.appeared().value
+        XCTAssertFalse(lock.isCovered)
+        XCTAssertFalse(lock.isLocked)
+        seen = []
+
         // What asks for Face ID is in front as well, and is not a reason to hide what asked for it.
         faceID.whileAsking = { lock.cover() }
         let problem = await lock.setUsesBiometrics(true)
         XCTAssertNil(problem)
-        XCTAssertEqual(faceID.asked, 3)
-        XCTAssertEqual(seen.count, 6)
+        XCTAssertEqual(faceID.asked, 4)
+        XCTAssertEqual(seen, [])
         lock.cover()
         XCTAssertTrue(lock.isCovered)
     }

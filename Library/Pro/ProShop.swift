@@ -1,7 +1,7 @@
 import StoreKit
 import UIKit
 
-/// Where Pro is sold: the App Store, or something in its place (`PretendShop`, and in tests).
+/// Where Pro is sold: the App Store, or something in its place in tests.
 @MainActor
 protocol ProShop: AnyObject {
     func price() async throws -> String

@@ -281,7 +281,6 @@
 "購入を復元" = "Restore Purchase";
 "購入を復元しました" = "Purchase Restored";
 "購入" = "Buy";
-"試しの購入です。お金はかかりません。" = "This is a pretend purchase. You won’t be charged.";
 "購入の承認を待っています" = "Waiting for Approval";
 "%@で購入（買い切り）" = "Buy Once for %@";
 "App Store に接続できませんでした" = "Couldn’t Connect to the App Store";
@@ -289,5 +288,3 @@
 "広告なし・枚数の制限なし" = "No ads, no photo limit";
 "見る" = "View";
 "プラン" = "Plan";
-"無料版" = "Free";
-"無料版として表示" = "Show as Free Version";
