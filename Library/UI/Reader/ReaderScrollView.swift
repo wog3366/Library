@@ -49,7 +49,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     var showsBar = true {
         didSet { updateEdgeEffect() }
     }
-    private let swipeBack = SwipeBack()
 
     /// One video plays at a time, silently and over and over: the one nearest the middle of the screen.
     let video = VideoPlayback(isSlideshow: true)
@@ -74,7 +73,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             tap.delegate = self
             addGestureRecognizer(tap)
         }
-        swipeBack.mayBegin = { [weak self] in self?.isAtLeftEdge ?? false }
         panGestureRecognizer.addTarget(self, action: #selector(followFinger))
     }
 
@@ -133,7 +131,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        swipeBack.follow(self)
         guard bounds.width > 0, bounds.height > 0 else { return }
         if hasNewShapes, !isZooming, !isZoomBouncing, !isZoomingByTap {
             hasNewShapes = false
@@ -413,7 +410,6 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        swipeBack.follow(self)
         DiagLog.shared.follow(window == nil ? nil : self)
     }
 

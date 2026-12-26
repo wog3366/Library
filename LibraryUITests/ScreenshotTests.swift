@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// Walks through the main screens with the sample library (`-uiTestSeed`), checks that the
@@ -1196,7 +1197,7 @@ final class ScreenshotTests: XCTestCase {
 
         // The extension keeps it for Library, which takes it in when it comes to the front.
         waitFor("viewer.export").tap()
-        let library = app.cells.matching(NSPredicate(format: "label == 'Library'")).firstMatch
+        let library = libraryEntry(in: app)
         XCTAssertTrue(library.waitForExistence(timeout: 20), "videos can be shared to Library")
         library.tap()
         XCTAssertTrue(library.waitForNonExistence(timeout: 30), "the extension ends by itself")
@@ -1232,6 +1233,78 @@ final class ScreenshotTests: XCTestCase {
         waitFor("photo.0").tap()
         waitForChange(of: waitFor("video.time"), from: "0:00", timeout: 15)
         snap("light-76-video-came-in", settle: 0)
+    }
+
+    /// Library in a share sheet, which may be in the language of the simulator. iOS 27 names only the text of an entry.
+    @MainActor
+    private func libraryEntry(in other: XCUIApplication) -> XCUIElement {
+        other.descendants(matching: .any).matching(NSPredicate(format: "label IN {'“Library”に保存', 'Save to Library'}")).firstMatch
+    }
+
+    /// Safari shares a picture as its address, and one that is a link as the page it leads to: the picture comes from there.
+    @MainActor
+    func testPicturesComeInFromSafari() throws {
+        func picture(_ color: UIColor) -> Data {
+            UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).jpegData(withCompressionQuality: 0.9) { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+            }
+        }
+        let site = try PictureSite(pages: [
+            "/": ("text/html", Data("""
+                <!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Pictures</title></head><body>
+                <p><img src="/red.jpg" alt="picture" width="300"></p><p><a href="/post"><img src="/gray.jpg" alt="link" width="300"></a></p>
+                </body></html>
+                """.utf8)),
+            "/post": ("text/html", Data("<!doctype html><meta property='og:image' content='/blue.jpg'><p>Post</p>".utf8)),
+            "/red.jpg": ("image/jpeg", picture(.red)),
+            "/gray.jpg": ("image/jpeg", picture(.gray)),
+            "/blue.jpg": ("image/jpeg", picture(.blue)),
+        ])
+        defer { site.close() }
+        launch(dark: false)
+        waitFor("home.settings")
+
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        // The first time it is opened, Safari shows its start page instead.
+        for _ in 0..<4 where !safari.images["picture"].firstMatch.exists {
+            XCUIDevice.shared.system.open(site.address(of: "/"))
+            _ = safari.images["picture"].firstMatch.waitForExistence(timeout: 10)
+        }
+        for name in ["picture", "link"] {
+            safari.images[name].firstMatch.press(forDuration: 1.3)
+            let share = safari.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Share' OR label BEGINSWITH '共有'")).firstMatch
+            XCTAssertTrue(share.waitForExistence(timeout: 10), "\(name) can be shared")
+            share.tap()
+            let library = libraryEntry(in: safari)
+            XCTAssertTrue(library.waitForExistence(timeout: 20), "Library is there for \(name)")
+            snap("light-128-safari-\(name)-sheet")
+            library.tap()
+            snap("light-129-safari-\(name)-saved", settle: 0.5)
+            XCTAssertTrue(library.waitForNonExistence(timeout: 30), "it ends by itself")
+            Thread.sleep(forTimeInterval: 2)
+        }
+
+        app.activate()
+        openFolder("未分類")
+        waitFor("photo.1")
+        snap("light-130-from-safari")
+        // The newest comes first: that of the page, not the small one that led there.
+        XCTAssertEqual(try color(of: "photo.0"), [0, 0, 1])
+        XCTAssertEqual(try color(of: "photo.1"), [1, 0, 0])
+    }
+
+    /// Red, green and blue in the middle of something on the screen, each 0 or 1.
+    @MainActor
+    private func color(of identifier: String) throws -> [Int] {
+        let picture = try XCTUnwrap(waitFor(identifier).screenshot().image.cgImage)
+        let middle = try XCTUnwrap(picture.cropping(to: CGRect(x: picture.width / 2, y: picture.height / 2, width: 1, height: 1)))
+        var pixel: [UInt8] = [0, 0, 0, 0]
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                              space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(middle, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel.prefix(3).map { $0 > 127 ? 1 : 0 }
     }
 
     /// From a page of the settings back to the home screen.

@@ -113,7 +113,7 @@ jobs:
             -destination "id=$UDID" \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/Tests.xcresult \
-            -only-testing:LibraryUITests/DiagTests/${{ matrix.job.test }} 2>&1 | tee build/test.log | grep -E "FILM|SAY|error|passed|failed" || true
+            -only-testing:LibraryUITests/${{ contains(matrix.job.test, 'ScreenshotTests') && matrix.job.test || format('DiagTests/{0}', matrix.job.test) }} 2>&1 | tee build/test.log | grep -E "FILM|SAY|error|passed|failed" || true
           kill -INT $RECORDER
           wait $RECORDER || true
           ls -la build/film.mp4
@@ -135,7 +135,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: diag-${{ matrix.job.test }}-${{ matrix.job.os }}
+          name: diag-${{ matrix.job.name || matrix.job.test }}-${{ matrix.job.os }}
           path: |
             build/began.txt
             build/film-sheets/*.jpg
@@ -151,6 +151,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: film-${{ matrix.job.test }}-${{ matrix.job.os }}
+          name: film-${{ matrix.job.name || matrix.job.test }}-${{ matrix.job.os }}
           path: build/film.mp4
           retention-days: 3
