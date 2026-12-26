@@ -23,6 +23,13 @@ final class DiagLog: NSObject {
         let sleep = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_000_000_000) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.sleeps() }
         }
+        NotificationCenter.default.addObserver(forName: nil, object: nil, queue: nil) { note in
+            let name = note.name.rawValue
+            guard name.contains("Scene") || name.contains("Application") || name.contains("eactivat") || name.contains("Switcher") else { return }
+            let info = (note.userInfo ?? [:]).map { "\($0.key)=\(String(describing: $0.value).prefix(60))" }.joined(separator: ",")
+            let time = CACurrentMediaTime()
+            DispatchQueue.main.async { DiagLog.shared.lines.append(String(format: "A %.4f ", time) + name + " " + info.replacingOccurrences(of: "\n", with: " ")) }
+        }
         CFRunLoopAddObserver(CFRunLoopGetMain(), wake, .commonModes)
         CFRunLoopAddObserver(CFRunLoopGetMain(), sleep, .commonModes)
     }

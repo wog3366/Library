@@ -1,0 +1,3 @@
+/* en: the name in the share sheet, worded as iOS does for saving to Photos and Files. */
+
+"CFBundleDisplayName" = "Save to Library";

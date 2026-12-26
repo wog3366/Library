@@ -80,7 +80,7 @@ final class DiagTests: XCTestCase {
     /// An entry of the share sheet. iOS 26 names the cell, iOS 27 only the text in it.
     @MainActor
     private func entry(_ label: String) -> XCUIElement {
-        safari.descendants(matching: .any).matching(NSPredicate(format: label == "Library" ? "label == %@" : "label CONTAINS %@", label)).firstMatch
+        safari.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
     /// Brings the row of apps along until `label` is there to be tapped.
@@ -113,8 +113,8 @@ final class DiagTests: XCTestCase {
         guard open() else { return say("no share sheet for \(name)") }
         Thread.sleep(forTimeInterval: 3)
         list("sheet-\(name)", in: safari)
-        say("RULES \(name): old \(entry("前の規則").exists) new \(entry("Library").exists) probe \(entry("“Library”に保存").exists)")
-        if let probe = inRow("“Library”に保存") {
+        say("RULES \(name): old \(entry("前の規則").exists) new \(entry("“Library”に保存").exists) probe \(entry("Probe").exists)")
+        if let probe = inRow("Probe") {
             list("row-\(name)", in: safari)
             probe.tap()
             Thread.sleep(forTimeInterval: 3)
@@ -127,7 +127,7 @@ final class DiagTests: XCTestCase {
         }
         guard open() else { return say("no second share sheet for \(name)") }
         Thread.sleep(forTimeInterval: 2.5)
-        guard let cell = inRow("Library") else {
+        guard let cell = inRow("“Library”に保存") else {
             say("no Library for \(name)")
             return closeSheet()
         }
@@ -370,6 +370,56 @@ final class DiagTests: XCTestCase {
         mark("end")
     }
 
+    /// As a person does it: into the app switcher, back with a tap, and up again, each a gesture of its own.
+    @MainActor
+    func testCoverByHand() {
+        launch()
+        turnOnHiding()
+        element("folder.旅行").tap()
+        XCTAssertTrue(element("photo.0").waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 1)
+        func light() -> String { String(format: "%.2f", brightness(of: Self.page)) }
+        for pass in 1...2 {
+            for wait in [0.0, 0.3, 0.6, 1.2] {
+                mark("by hand \(wait) \(pass)")
+                var seen: [String] = []
+                for _ in 0..<4 {
+                    let there = DiagTouches()
+                    _ = up(there, at: 0, hold: 0.35)
+                    say("PLAY up")
+                    _ = there.play()
+                    say("PLAYED up")
+                    seen.append("switcher " + light())
+                    let back = DiagTouches()
+                    _ = tap(back, at: 0)
+                    say("PLAY tap")
+                    _ = back.play()
+                    say("PLAYED tap")
+                    Thread.sleep(forTimeInterval: wait)
+                }
+                Thread.sleep(forTimeInterval: 1.5)
+                say("HAND \(wait) \(pass): \(seen.joined(separator: ", ")), at the end \(light()) state \(app.state.rawValue)")
+                app.activate()
+                Thread.sleep(forTimeInterval: 1.5)
+            }
+            // Home and back, with the icon.
+            mark("home \(pass)")
+            for _ in 0..<3 {
+                let home = DiagTouches()
+                home.finger([[0, 201, 872], [0.12, 201, 420]].map { $0.map { NSNumber(value: $0) } })
+                say("PLAY home")
+                _ = home.play()
+                say("PLAYED home")
+                Thread.sleep(forTimeInterval: 1.2)
+                say("ACTIVATE")
+                app.activate()
+                say("ACTIVATED \(light())")
+                Thread.sleep(forTimeInterval: 1.2)
+            }
+        }
+        mark("end")
+    }
+
     // MARK: - The vertical scroll
 
     @MainActor
@@ -380,29 +430,25 @@ final class DiagTests: XCTestCase {
         element("grid.reader").tap()
         XCTAssertTrue(element("reader.photo.0").waitForExistence(timeout: 20))
         Thread.sleep(forTimeInterval: 2)
-        func flick(_ fingers: DiagTouches, at time: Double, down: Bool) {
-            let (start, end) = down ? (360.0, 640.0) : (640.0, 360.0)
-            fingers.finger([[time, 201, start], [time + 0.12, 201, end]].map { $0.map { NSNumber(value: $0) } })
+        // One finger at a time: XCTest leaves out the time between two fingers of one event.
+        func drag(_ start: Double, _ end: Double, in duration: Double, rest: Double) {
+            let finger = DiagTouches()
+            finger.finger([[0, 201, start], [duration, 201, end], [duration + rest, 201, end]].map { $0.map { NSNumber(value: $0) } })
+            if let error = finger.play() { say("could not play: \(error)") }
         }
         for pass in 1...3 {
-            let flicks = DiagTouches()
-            for (index, down) in [false, false, true, false, true, false, true, true].enumerated() {
-                flick(flicks, at: Double(index) * 1.6, down: down)
-            }
             mark("flicks \(pass)")
-            say("PLAY flicks \(pass)")
-            if let error = flicks.play() { say("could not play: \(error)") }
-            Thread.sleep(forTimeInterval: 1.5)
-            let slow = DiagTouches()
-            for index in 0..<4 {
-                let time = Double(index) * 2
-                let (start, end) = index % 2 == 0 ? (650.0, 250.0) : (250.0, 650.0)
-                slow.finger([[time, 201, start], [time + 1.1, 201, end], [time + 1.3, 201, end]].map { $0.map { NSNumber(value: $0) } })
+            for down in [false, false, true, false, true, false, true, true] {
+                say("PLAY flick \(down ? "down" : "up")")
+                drag(down ? 360 : 640, down ? 640 : 360, in: 0.12, rest: 0)
+                Thread.sleep(forTimeInterval: 1.2)
             }
             mark("slow \(pass)")
-            say("PLAY slow \(pass)")
-            if let error = slow.play() { say("could not play: \(error)") }
-            Thread.sleep(forTimeInterval: 1.5)
+            for index in 0..<4 {
+                say("PLAY slow")
+                drag(index % 2 == 0 ? 650 : 250, index % 2 == 0 ? 250 : 650, in: 1.1, rest: 0.2)
+                Thread.sleep(forTimeInterval: 0.8)
+            }
         }
         mark("end")
     }
