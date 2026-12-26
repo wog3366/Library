@@ -49,6 +49,8 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     var showsBar = true {
         didSet { updateEdgeEffect() }
     }
+    /// Even fading the bar changes the safe area. Moving the upper limit under the finger makes the photos jump.
+    private var roomOfBar: CGFloat = 0
 
     /// One video plays at a time, silently and over and over: the one nearest the middle of the screen.
     let video = VideoPlayback(isSlideshow: true)
@@ -142,6 +144,14 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             // Turned, the photos move along with the screen.
             arrange()
         }
+        if roomOfBar > 0 {
+            if contentOffset.y >= -safeAreaInsets.top {
+                roomOfBar = 0
+                contentInset = insets(at: zoomScale)
+            } else if !isMoving {
+                followBar()
+            }
+        }
         updatePages()
         updatePlace()
         updateEdgeEffect()
@@ -162,6 +172,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     /// Lays the photos out for the size of the screen, with what was in the middle of it there again.
     private func arrange() {
         arrangedSize = bounds.size
+        roomOfBar = 0
         layout = ReaderLayout(shapes: photos.map { shapes[$0.id] ?? $0.aspectRatio }, width: columnWidth)
         let zoom = zoomScale
         let size = CGSize(width: layout.width, height: layout.height)
@@ -191,7 +202,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     private func insets(at zoom: CGFloat) -> UIEdgeInsets {
         let safe = safeAreaInsets
         let side = max(0, (columnWidth - layout.width * zoom) / 2)
-        return UIEdgeInsets(top: safe.top, left: safe.left + side,
+        return UIEdgeInsets(top: max(safe.top, roomOfBar), left: safe.left + side,
                             bottom: safe.bottom + ReaderLayout.gap, right: safe.right + side)
     }
 
@@ -207,8 +218,29 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         super.safeAreaInsetsDidChange()
         setNeedsLayout()
         guard layout.count > 0, layout.width == columnWidth, bounds.size == arrangedSize else { return }
-        contentInset = insets(at: zoomScale)
-        if startID != nil { goToStart() }
+        if startID != nil {
+            contentInset = insets(at: zoomScale)
+            goToStart()
+        } else if isMoving {
+            roomOfBar = contentOffset.y < -safeAreaInsets.top ? contentInset.top : 0
+            contentInset = insets(at: zoomScale)
+        } else {
+            followBar()
+        }
+    }
+
+    private var isMoving: Bool { isDragging || isDecelerating || isZooming || isZoomBouncing }
+
+    /// At rest the first photo can follow the bar. Further down the page the photos stay in place.
+    private func followBar() {
+        let wasAtTop = contentOffset.y <= -contentInset.top + 1
+        roomOfBar = 0
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
+            self.contentInset = self.insets(at: self.zoomScale)
+            var target = self.clamped(self.contentOffset, at: self.zoomScale)
+            if wasAtTop { target.y = -self.contentInset.top }
+            if target != self.contentOffset { self.contentOffset = target }
+        }
     }
 
     // MARK: - Pages
@@ -340,6 +372,14 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         startID = nil
+    }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if roomOfBar > 0 { setNeedsLayout() }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        if roomOfBar > 0 { setNeedsLayout() }
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {

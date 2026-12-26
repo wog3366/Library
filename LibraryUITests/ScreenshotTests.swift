@@ -1235,10 +1235,11 @@ final class ScreenshotTests: XCTestCase {
         snap("light-76-video-came-in", settle: 0)
     }
 
-    /// Library in a share sheet, which may be in the language of the simulator. iOS 27 names only the text of an entry.
+    /// iOS can show the app name instead of the extension name. The back button also says "Library".
     @MainActor
     private func libraryEntry(in other: XCUIApplication) -> XCUIElement {
-        other.descendants(matching: .any).matching(NSPredicate(format: "label IN {'“Library”に保存', 'Save to Library'}")).firstMatch
+        let entry = NSPredicate(format: "identifier IN {'shareCell', 'cellTitleLabel'} AND label IN {'Library', '“Library”に保存', 'Save to Library'}")
+        return other.descendants(matching: .any).matching(entry).firstMatch
     }
 
     /// Safari shares a picture as its address, and one that is a link as the page it leads to: the picture comes from there.
@@ -1254,6 +1255,8 @@ final class ScreenshotTests: XCTestCase {
             "/": ("text/html", Data("""
                 <!doctype html><html><head><meta name="viewport" content="width=device-width"><title>Pictures</title></head><body>
                 <p><img src="/red.jpg" alt="picture" width="300"></p><p><a href="/post"><img src="/gray.jpg" alt="link" width="300"></a></p>
+                <button onclick="navigator.share({url: document.images[0].src})">Send picture</button>
+                <button onclick="navigator.share({url: document.links[0].href})">Send link</button>
                 </body></html>
                 """.utf8)),
             "/post": ("text/html", Data("<!doctype html><meta property='og:image' content='/blue.jpg'><p>Post</p>".utf8)),
@@ -1272,6 +1275,9 @@ final class ScreenshotTests: XCTestCase {
             XCUIDevice.shared.system.open(site.address(of: "/"))
             if first.waitForExistence(timeout: 10) { break }
         }
+        // Safari's first-run tip can take the first long press for itself.
+        let closeTip = safari.otherElements["TipView"].buttons["xmark.circle.fill"].firstMatch
+        if closeTip.waitForExistence(timeout: 4) { closeTip.tap() }
         for name in ["picture", "link"] {
             let image = safari.images[name].firstMatch
             XCTAssertTrue(image.waitForExistence(timeout: 10), "Safari shows \(name)")
@@ -1281,8 +1287,16 @@ final class ScreenshotTests: XCTestCase {
                 .withOffset(CGVector(dx: frame.midX, dy: frame.midY)).press(forDuration: 1.3)
             snap("light-127-safari-\(name)-menu", settle: 0.5)
             let share = safari.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Share' OR label BEGINSWITH '共有'")).firstMatch
-            XCTAssertTrue(share.waitForExistence(timeout: 10), "\(name) can be shared")
-            share.tap()
+            if share.waitForExistence(timeout: 5) {
+                share.tap()
+            } else {
+                // Some simulators only select the image. Share the same URL from the page in Safari.
+                if closeTip.exists { closeTip.tap() }
+                safari.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.65)).tap()
+                let send = safari.buttons["Send \(name)"].firstMatch
+                XCTAssertTrue(send.waitForExistence(timeout: 5))
+                send.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            }
             let library = libraryEntry(in: safari)
             let available = library.waitForExistence(timeout: 20)
             snap("light-128-safari-\(name)-sheet")
