@@ -77,10 +77,16 @@ final class DiagTests: XCTestCase {
 
     private let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
 
+    /// An entry of the share sheet. iOS 26 names the cell, iOS 27 only the text in it.
+    @MainActor
+    private func entry(_ label: String) -> XCUIElement {
+        safari.descendants(matching: .any).matching(NSPredicate(format: label == "Library" ? "label == %@" : "label CONTAINS %@", label)).firstMatch
+    }
+
     /// Brings the row of apps along until `label` is there to be tapped.
     @MainActor
     private func inRow(_ label: String) -> XCUIElement? {
-        let cell = safari.cells.matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+        let cell = entry(label)
         for _ in 0..<3 {
             if cell.exists, cell.isHittable, cell.frame.midX < 370, cell.frame.midX > 20 { return cell }
             let y = cell.exists ? cell.frame.midY / safari.frame.height : 0.72
@@ -107,8 +113,8 @@ final class DiagTests: XCTestCase {
         guard open() else { return say("no share sheet for \(name)") }
         Thread.sleep(forTimeInterval: 3)
         list("sheet-\(name)", in: safari)
-        say("RULES \(name): old \(safari.cells.matching(NSPredicate(format: "label CONTAINS '前の規則'")).firstMatch.exists) new \(safari.cells.matching(NSPredicate(format: "label == 'Library'")).firstMatch.exists)")
-        if let probe = inRow("に保存") {
+        say("RULES \(name): old \(entry("前の規則").exists) new \(entry("Library").exists) probe \(entry("“Library”に保存").exists)")
+        if let probe = inRow("“Library”に保存") {
             list("row-\(name)", in: safari)
             probe.tap()
             Thread.sleep(forTimeInterval: 3)
@@ -121,8 +127,7 @@ final class DiagTests: XCTestCase {
         }
         guard open() else { return say("no second share sheet for \(name)") }
         Thread.sleep(forTimeInterval: 2.5)
-        let cell = safari.cells.matching(NSPredicate(format: "label == 'Library'")).firstMatch
-        guard cell.exists, inRow("Library") != nil else {
+        guard let cell = inRow("Library") else {
             say("no Library for \(name)")
             return closeSheet()
         }
