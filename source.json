@@ -29,6 +29,16 @@
       },
       "versions": [
         {
+          "version": "1.3.3",
+          "buildVersion": "14",
+          "date": "2026-12-27T21:42:55Z",
+          "localizedDescription": "- 縦スクロールで長押しした写真のプレビューを押すと、そのまま広がって詳細表示に移ります。詳細を閉じると見ていた写真の位置に戻ります。\n- 一覧と縦スクロールの長押しメニューに「編集」を追加しました。Library に保存した写真・動画・GIF を直接編集できます。\n- 動画・GIF の編集を「長さ」と「切り取り」に整理し、サイズのつまみを外しました。再生中は選んだ範囲を繰り返します。開始や終了を動かしても再生が続き、一時停止中は動かした位置のコマを確認できます。\n- 「画面内すべての動画を再生」を設定の「縦スクロール」に移しました。すべてのフォルダに共通で、これまでの設定を引き継ぎます。\n- カスタムスライドショーに「縦スクロールで開く」を追加しました。選んだフォルダをまとめて縦にスクロールでき、シャッフルにも対応します。",
+          "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.3.3/Library.ipa",
+          "size": 4643964,
+          "sha256": "572a52f94930c245f118b3541dd820ccfd60ecad8951573a9cce67edde5c47fa",
+          "minOSVersion": "26.0"
+        },
+        {
           "version": "1.3.2",
           "buildVersion": "13",
           "date": "2026-12-27T16:01:41Z",
@@ -116,16 +126,6 @@
           "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.0.4/Library.ipa",
           "size": 3863310,
           "sha256": "36749bf1e6c1978563cf1cd966526e59faaa04123f4bc88ad01a324660c2dcf3",
-          "minOSVersion": "26.0"
-        },
-        {
-          "version": "1.0.3",
-          "buildVersion": "4",
-          "date": "2026-12-21T08:38:32Z",
-          "localizedDescription": "- 設定に「バックアップ」を追加：写真（編集後も）・フォルダ・並び順・カスタムスライドショーを 1 つの ZIP ファイルにしてファイル App に保存し、「バックアップから戻す」でライブラリにない写真を戻せます\n- 写真アプリからの読み込みで、指でなぞって複数の写真を選べるようにしました\n- 削除した写真が縮んで消え、隙間が自然に詰まるようにしました\n- 一覧から写真を開く・閉じる動きを滑らかにしました\n- 並び順「カスタム」で、押してから少し動かしても並び替えが途切れないようにしました",
-          "downloadURL": "https://github.com/wog3366/Library/releases/download/v1.0.3/Library.ipa",
-          "size": 3841797,
-          "sha256": "4ade128acc45b3c72f4c67e1f0e848a84730dec93a13f6038bd62024b9ec27f5",
           "minOSVersion": "26.0"
         }
       ]
