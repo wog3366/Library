@@ -29,6 +29,7 @@ struct PhotoEditorView: View {
     @State private var revertRequested = false
     @State private var source: EditSource?
     @State private var preview: EditPreview?
+    @State private var motion: MotionPreview?
     @State private var loadFailed = false
     @State private var mode: Mode = .crop
     @State private var adjustment: Adjustment = .exposure
@@ -79,6 +80,7 @@ struct PhotoEditorView: View {
         .statusBarHidden(true)
         .preferredColorScheme(.dark)
         .task { await load() }
+        .onDisappear { motion?.stop() }
         .onChange(of: previewKey, initial: true) { renderPreview() }
         .onChange(of: handleTouched) { _, touched in
             if !touched { endHandleDrag() }
@@ -116,6 +118,7 @@ struct PhotoEditorView: View {
                 Button("オリジナルに戻す") {
                     withAnimation(.smooth(duration: 0.3)) {
                         recipe = EditRecipe()
+                        motion?.show(recipe)
                         revertRequested = photo.hasEdit
                     }
                 }
@@ -143,14 +146,10 @@ struct PhotoEditorView: View {
             let area = bounds.insetBy(dx: padding, dy: padding)
             let layout = pinnedCanvas.map { EditorLayout.make(canvas: $0, space: space, crop: recipe.crop) }
                 ?? EditorLayout.make(area: area, space: space, crop: recipe.crop)
-            let image = UIImage(cgImage: preview.image, scale: 1, orientation: recipe.imageOrientation)
             // While adjusting only the crop shows; while cropping the rest is dimmed around it.
             let shown = mode == .crop ? bounds : layout.frame
             ZStack {
-                Image(uiImage: image)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: layout.image.width, height: layout.image.height)
+                previewImage(preview, size: layout.image.size)
                     .rotationEffect(.degrees(recipe.angle))
                     .position(x: layout.image.midX, y: layout.image.midY)
                     .mask {
@@ -175,6 +174,24 @@ struct PhotoEditorView: View {
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func previewImage(_ preview: EditPreview, size: CGSize) -> some View {
+        if let player = motion?.player {
+            let natural = recipe.orientedSize(of: size)
+            EditorMovie(player: player)
+                .frame(width: natural.width, height: natural.height)
+                .rotationEffect(.degrees(Double(recipe.quarterTurns) * 90))
+                .scaleEffect(x: recipe.flipped ? -1 : 1, y: 1)
+                .frame(width: size.width, height: size.height)
+        } else {
+            let image = UIImage(cgImage: motion?.image ?? preview.image, scale: 1, orientation: recipe.imageOrientation)
+            Image(uiImage: image)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: size.width, height: size.height)
         }
     }
 
@@ -302,14 +319,24 @@ struct PhotoEditorView: View {
     private var bottomPanel: some View {
         VStack(spacing: 16) {
             Group {
-                if mode == .adjust { adjustPanel } else { cropPanel }
+                if mode == .crop {
+                    cropPanel
+                } else if let motion, let source {
+                    MotionControls(preview: motion, originalSize: source.fullSize, recipe: $recipe)
+                } else {
+                    adjustPanel
+                }
             }
             .frame(height: 150)
             .transition(.opacity)
 
             Picker("編集の種類", selection: modeBinding) {
                 ForEach(Mode.allCases) { mode in
-                    Text(mode.title).tag(mode)
+                    if mode == .adjust, photo.kind != .image {
+                        Text("長さとサイズ").tag(mode)
+                    } else {
+                        Text(mode.title).tag(mode)
+                    }
                 }
             }
             .pickerStyle(.segmented)
@@ -439,6 +466,20 @@ struct PhotoEditorView: View {
         recipe = stored
         initialRecipe = stored
         let url = photo.originalURL
+        if photo.kind != .image {
+            do {
+                let (loaded, timeline) = try await MotionRenderer.source(at: url)
+                guard !Task.isCancelled else { return }
+                let preview = MotionPreview(url: url, timeline: timeline)
+                preview.show(stored)
+                motion = preview
+                mode = .adjust
+                source = loaded
+            } catch {
+                loadFailed = true
+            }
+            return
+        }
         let loaded = await Task.detached(priority: .userInitiated) { EditRenderer.loadSource(from: url) }.value
         if let loaded {
             source = loaded
@@ -472,6 +513,8 @@ struct PhotoEditorView: View {
             dismiss()
             return
         }
+        guard let source else { return }
+        motion?.stop()
         saving = true
         let recipe = self.recipe
         let photo = self.photo
@@ -480,19 +523,25 @@ struct PhotoEditorView: View {
         Task { @MainActor in
             defer { keepAwake.end() }
             do {
+                let saved: Bool
                 if recipe.isIdentity {
-                    let info = await Task.detached(priority: .userInitiated) { ImageFile.inspect(photo.originalURL) }.value
-                    guard let info else { throw EditRenderer.RenderError.unreadable }
-                    library.applyEdit(photoID: photo.id, renderedFileName: nil, recipe: nil,
-                                      pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight)
+                    guard let info = await MediaFile.inspect(photo.originalURL) else { throw EditRenderer.RenderError.unreadable }
+                    saved = library.applyEdit(photoID: photo.id, renderedFileName: nil, recipe: nil,
+                                              pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight, media: info)
+                } else if let timeline = motion?.timeline {
+                    let (name, info) = try await MotionRenderer.render(photo, recipe: recipe, timeline: timeline,
+                                                                       originalSize: source.fullSize)
+                    saved = library.applyEdit(photoID: photo.id, renderedFileName: name, recipe: recipe,
+                                              pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight, media: info)
                 } else {
                     let fileName = "\(photo.id.uuidString)-r\(photo.revision + 1).heic"
                     let rendered = try await Task.detached(priority: .userInitiated) {
                         try EditRenderer.renderFull(originalURL: photo.originalURL, recipe: recipe, fileName: fileName)
                     }.value
-                    library.applyEdit(photoID: photo.id, renderedFileName: rendered.fileName, recipe: recipe,
-                                      pixelWidth: rendered.pixelWidth, pixelHeight: rendered.pixelHeight)
+                    saved = library.applyEdit(photoID: photo.id, renderedFileName: rendered.fileName, recipe: recipe,
+                                              pixelWidth: rendered.pixelWidth, pixelHeight: rendered.pixelHeight)
                 }
+                guard saved else { throw EditRenderer.RenderError.emptyResult }
                 dismiss()
             } catch {
                 saving = false

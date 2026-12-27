@@ -174,7 +174,7 @@
 "%lld枚を保存しました" = "Photos saved: %lld";
 "%lld枚は保存できませんでした。" = "%lld photos couldn’t be saved.";
 "保存できませんでした。" = "Couldn’t save.";
-"このページから保存できる画像が見つかりませんでした。画像だけを開いたページで共有してください。" = "No savable images were found on this page. Share from a page that shows only the image.";
+"保存できる画像や動画が見つかりませんでした。元のファイルか、ファイルへの直接リンクを共有してください。" = "No downloadable image or video was found. Share the original file or a direct link to it.";
 "日本語" = "日本語";
 "简体中文" = "简体中文";
 "繁體中文" = "繁體中文";
@@ -288,3 +288,8 @@
 "広告なし・枚数の制限なし" = "No ads, no photo limit";
 "見る" = "View";
 "プラン" = "Plan";
+"長さとサイズ" = "Duration & Size";
+"開始" = "Start";
+"終了" = "End";
+"サイズ" = "Size";
+"画面内すべての動画を再生" = "Play All Visible Videos";

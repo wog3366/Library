@@ -9,23 +9,20 @@ final class ReaderPage: UIView {
     let imageView = MediaImageView()
     private(set) var ref: PhotoRef?
     var index = 0
+    var menu: (PhotoRef) -> [GridMenuItem] = { _ in [] }
+    var open: (PhotoRef) -> Void = { _ in }
     /// Told the shape of a photo in the Photos app once its picture is there.
     var onShape: (UUID, CGFloat) -> Void = { _, _ in }
-    /// On the screen, not only near it: a GIF runs, and a picture that could not be read is tried again.
     var isOnScreen = false {
-        didSet {
-            guard isOnScreen != oldValue else { return }
-            if isOnScreen {
-                hasFailed = false
-                runFrames()
-            } else {
-                imageView.stopFrames()
-            }
-        }
+        didSet { if isOnScreen && !oldValue { hasFailed = false } }
     }
+
+    func startAnimation(from position: FrameAnimator.Position) {
+        imageView.startFrames(maxPixel: min(max(1, pictureSize), Self.largestFrame), from: position)
+    }
+
     /// The long side of the picture shown, or on its way; 0 before one is asked for.
     private(set) var pictureSize = 0
-    private var hasPicture = false
     private var hasFailed = false
     private var loading: Task<Void, Never>?
     /// Photos of the Photos app only, once one has to be waited for.
@@ -39,7 +36,8 @@ final class ReaderPage: UIView {
         imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(imageView)
         isAccessibilityElement = true
-        accessibilityTraits = .image
+        accessibilityTraits = [.image, .button]
+        addInteraction(UIContextMenuInteraction(delegate: self))
     }
 
     required init?(coder: NSCoder) {
@@ -53,7 +51,6 @@ final class ReaderPage: UIView {
         loading = nil
         isOnScreen = false
         pictureSize = 0
-        hasPicture = false
         hasFailed = false
         self.ref = ref
         imageView.show(ref)
@@ -80,9 +77,9 @@ final class ReaderPage: UIView {
             let image = await ImagePipeline.shared.displayImage(for: ref, maxPixel: size)
             guard let self, !Task.isCancelled else { return }
             if let image {
-                hasPicture = true
-                if !imageView.showsFrames { set(image, for: ref) }
-                runFrames()
+                set(image, for: ref)
+            } else if imageView.showsFrames {
+                showStatus(.none)
             } else {
                 pictureSize = 0
                 hasFailed = true
@@ -94,11 +91,14 @@ final class ReaderPage: UIView {
     /// Takes the video off again, leaving the frame it was on.
     func endVideo(at frame: UIImage?) {
         imageView.show(ref)
-        if let frame { setImage(frame) }
+        if let frame {
+            backgroundColor = .clear
+            imageView.holdFrame(frame)
+        }
     }
 
     private func set(_ image: UIImage, for ref: PhotoRef) {
-        setImage(image)
+        if !imageView.showsFrames { setImage(image) }
         showStatus(.none)
         if ref.isOnDevice { onShape(ref.id, ref.aspectRatio(shownIn: image)) }
     }
@@ -108,11 +108,6 @@ final class ReaderPage: UIView {
     private func setImage(_ image: UIImage?) {
         imageView.image = image
         backgroundColor = image == nil ? .secondarySystemFill : .clear
-    }
-
-    private func runFrames() {
-        guard isOnScreen, hasPicture else { return }
-        imageView.startFrames(maxPixel: min(pictureSize, Self.largestFrame))
     }
 
     private func showStatus(_ state: DeviceStatusView.State) {
@@ -125,5 +120,58 @@ final class ReaderPage: UIView {
         }
         view.show(state)
         accessibilityValue = view.accessibilityLabel
+    }
+
+    override func accessibilityActivate() -> Bool {
+        guard let ref else { return false }
+        open(ref)
+        return true
+    }
+
+    override var accessibilityCustomActions: [UIAccessibilityCustomAction]? {
+        get {
+            guard let ref else { return nil }
+            return menu(ref).map { item in
+                UIAccessibilityCustomAction(name: item.title) { _ in
+                    item.action()
+                    return true
+                }
+            }
+        }
+        set {}
+    }
+}
+
+extension ReaderPage: UIContextMenuInteractionDelegate {
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard let ref else { return nil }
+        let items = menu(ref)
+        let frame = imageView.image
+        return UIContextMenuConfiguration(identifier: ref.id.uuidString as NSString, previewProvider: {
+            let controller = UIViewController()
+            let image = UIImageView(image: frame)
+            image.contentMode = .scaleAspectFit
+            image.accessibilityIdentifier = "reader.preview"
+            image.isAccessibilityElement = true
+            image.accessibilityLabel = ref.accessibilityDescription
+            controller.view = image
+            controller.preferredContentSize = ViewerGeometry.fitRect(aspect: ref.aspectRatio(shownIn: frame),
+                                                                     in: CGRect(x: 0, y: 0, width: 420, height: 580)).size
+            return controller
+        }) { _ in
+            UIMenu(children: items.map { item in
+                UIAction(title: item.title, image: UIImage(systemName: item.systemImage),
+                         attributes: item.isDestructive ? .destructive : []) { _ in item.action() }
+            })
+        }
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
+                                animator: any UIContextMenuInteractionCommitAnimating) {
+        guard let ref, (configuration.identifier as? NSString) == ref.id.uuidString as NSString else { return }
+        animator.preferredCommitStyle = .dismiss
+        animator.addCompletion { [open] in open(ref) }
     }
 }

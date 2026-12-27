@@ -358,17 +358,8 @@ struct FolderGridView: View {
 
     /// The long-press menu of one photo.
     private func photoMenu(_ id: UUID) -> [GridMenuItem] {
-        let remove = source == nil
-            ? GridMenuItem(title: String(localized: "削除"), systemImage: "trash", isDestructive: true) { menuDeleteID = id }
-            : GridMenuItem(title: String(localized: "非表示"), systemImage: "eye.slash") { library.deletePhotos([id]) }
-        return [
-            GridMenuItem(title: String(localized: "共有"), systemImage: "square.and.arrow.up") { share(id) },
-            GridMenuItem(title: String(localized: "フォルダへ移動"), systemImage: "folder") { startMove(id) },
-            GridMenuItem(title: String(localized: "サムネイルに設定"), systemImage: "pin") {
-                library.setCover(id, for: folderID)
-            },
-            remove,
-        ]
+        GridMenuItem.photo(id: id, folderID: folderID, isOnDevice: source != nil, library: library,
+                           onShare: { share(id) }, onMove: { startMove(id) }, onDelete: { menuDeleteID = id })
     }
 
     private func share(_ id: UUID) {
@@ -773,6 +764,7 @@ struct MoveToFolderSheet: View {
                             FolderRow(folder: folder)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityIdentifier("move.destination")
                     }
                 }
             }
@@ -843,5 +835,24 @@ struct FolderRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(folder.name)、\(folder.count)枚")
         .accessibilityAddTraits(selected == true ? .isSelected : [])
+    }
+}
+
+extension GridMenuItem {
+    @MainActor
+    static func photo(id: UUID, folderID: UUID, isOnDevice: Bool, library: LibraryStore,
+                      onShare: @escaping () -> Void, onMove: @escaping () -> Void,
+                      onDelete: @escaping () -> Void) -> [GridMenuItem] {
+        let remove = !isOnDevice
+            ? GridMenuItem(title: String(localized: "削除"), systemImage: "trash", isDestructive: true) { onDelete() }
+            : GridMenuItem(title: String(localized: "非表示"), systemImage: "eye.slash") { library.deletePhotos([id]) }
+        return [
+            GridMenuItem(title: String(localized: "共有"), systemImage: "square.and.arrow.up") { onShare() },
+            GridMenuItem(title: String(localized: "フォルダへ移動"), systemImage: "folder") { onMove() },
+            GridMenuItem(title: String(localized: "サムネイルに設定"), systemImage: "pin") {
+                library.setCover(id, for: folderID)
+            },
+            remove,
+        ]
     }
 }

@@ -57,9 +57,15 @@ enum SharedInbox {
 
     /// Hands a copy to the app when it is an image or a video, and removes it when it is not.
     @discardableResult
-    static func keep(_ copy: URL) async throws -> URL {
+    static func keep(_ copy: URL, requested: UTType? = nil) async throws -> URL {
         do {
             guard let info = await MediaFile.inspect(copy) else { throw StoreError.unreadable }
+            if let requested, (requested.conforms(to: .movie) || requested.conforms(to: .video)), info.kind != .video {
+                throw StoreError.unreadable
+            }
+            if requested == .gif, info.kind == .image, info.typeIdentifier != UTType.gif.identifier {
+                throw StoreError.unreadable
+            }
             let size = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard info.kind == .video || (size <= maxFileSize && !info.isTooLarge) else { throw StoreError.tooLarge }
             let destination = copy.deletingLastPathComponent()
@@ -73,7 +79,7 @@ enum SharedInbox {
     }
 
     /// Images are told by what is in them, but a video only opens under the name of one.
-    private static func temporaryURL(extension fileExtension: String) throws -> URL {
+    static func temporaryURL(extension fileExtension: String) throws -> URL {
         let isKnown = MediaFile.movieExtensions.contains(fileExtension)
             || UTType(filenameExtension: fileExtension)?.conforms(to: .image) == true
         return try prepareDirectory()

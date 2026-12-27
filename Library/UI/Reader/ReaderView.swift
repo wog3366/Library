@@ -65,11 +65,19 @@ struct ReaderView: View {
     let model: ReaderModel
     @Environment(LibraryStore.self) private var library
     @Environment(AppModel.self) private var app
+    @Environment(DeviceLibrary.self) private var device
+    @State private var moving: PhotoRef?
+    @State private var deleting: PhotoRef?
     @Environment(\.dismiss) private var dismiss
     @State private var chromeVisible = true
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(SettingsKeys.readerPlayAll) private var playAll = false
 
     var body: some View {
         ReaderPhotos(model: model, version: model.version, showsBar: chromeVisible,
+                     playsMedia: app.viewer == nil && app.slideshow == nil && scenePhase == .active && !AppLock.shared.isLocked,
+                     playAll: playAll,
+                     menu: menu, open: open,
                      onTap: { showChrome(!chromeVisible) }, onScroll: { showChrome($0) })
         .ignoresSafeArea()
         // The same without the buttons: between the photos it would flicker with every turn of the scrolling.
@@ -83,6 +91,10 @@ struct ReaderView: View {
                     Section("並び順") {
                         ForEach(sorts.filter { $0 != .random }) { sortToggle($0) }
                     }
+                    Section {
+                        Toggle("画面内すべての動画を再生", isOn: $playAll)
+                            .accessibilityIdentifier("reader.playAll")
+                    }
                 } label: {
                     Label("並び順", systemImage: "line.3.horizontal.decrease")
                 }
@@ -95,6 +107,20 @@ struct ReaderView: View {
                 .accessibilityIdentifier("reader.shuffle")
             }
         }
+        .sheet(item: $moving) { photo in
+            MoveToFolderSheet(currentFolderID: photo.folderID, count: 1) { folder in
+                if photo.isOnDevice { device.save([photo.id], to: folder) }
+                else { library.movePhotos([photo.id], to: folder) }
+            }
+        }
+        .confirmationDialog((deleting?.kind ?? .image).deleteQuestion,
+                            isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { photo in
+            Button(photo.kind.deleteButton, role: .destructive) { library.deletePhotos([photo.id]) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { _ in
+            Text("Library から完全に削除されます。この操作は取り消せません。")
+        }
         // Also when it goes back to the home screen at once, where the photo grid does not notice.
         .onDisappear { app.isReading = false }
         .statusBarHidden(!chromeVisible)
@@ -103,6 +129,16 @@ struct ReaderView: View {
             model.reload(from: library)
             if model.photos.isEmpty { dismiss() }
         }
+    }
+
+    private func menu(_ photo: PhotoRef) -> [GridMenuItem] {
+        GridMenuItem.photo(id: photo.id, folderID: photo.folderID, isOnDevice: photo.isOnDevice, library: library,
+                           onShare: { ExportService.share([photo], library: library) },
+                           onMove: { moving = photo }, onDelete: { deleting = photo })
+    }
+
+    private func open(_ photo: PhotoRef) {
+        app.openViewer(folder: FolderPhotosModel(reader: model), photoID: photo.id, animated: false)
     }
 
     private func showChrome(_ isVisible: Bool) {
@@ -122,6 +158,10 @@ private struct ReaderPhotos: UIViewControllerRepresentable {
     let model: ReaderModel
     let version: Int
     let showsBar: Bool
+    let playsMedia: Bool
+    let playAll: Bool
+    let menu: (PhotoRef) -> [GridMenuItem]
+    let open: (PhotoRef) -> Void
     let onTap: () -> Void
     let onScroll: (Bool) -> Void
 
@@ -142,6 +182,10 @@ private struct ReaderPhotos: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: ReaderController, context: Context) {
         controller.showBar(showsBar)
         let view = controller.photos
+        view.playAll = playAll
+        view.playsMedia = playsMedia
+        view.menu = menu
+        view.open = open
         view.onTap = onTap
         view.onScroll = onScroll
         let shown = context.coordinator

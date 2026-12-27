@@ -24,6 +24,15 @@ final class FolderPhotosModel {
     /// The photo last in the middle of the vertical scroll, for the grid to be at on the way back.
     @ObservationIgnored var readerPhotoID: UUID?
 
+    /// A viewer opened from vertical scrolling follows its temporary order, including shuffle.
+    @ObservationIgnored private weak var reader: ReaderModel?
+
+    convenience init(reader: ReaderModel) {
+        self.init(folderID: reader.grid.folderID)
+        self.reader = reader
+        apply(reader.photos)
+    }
+
     init(folderID: UUID) {
         self.folderID = folderID
     }
@@ -33,7 +42,8 @@ final class FolderPhotosModel {
     func reload(from library: LibraryStore, removal: Animation? = nil) {
         guard loadedVersion != library.version else { return }
         loadedVersion = library.version
-        let fresh = library.photos(in: folderID)
+        reader?.reload(from: library)
+        let fresh = reader?.photos ?? library.photos(in: folderID)
         guard fresh != photos else { return }
         if let removal, Self.removedIndexes(from: photos, to: fresh) != nil {
             withAnimation(removal) { apply(fresh) }

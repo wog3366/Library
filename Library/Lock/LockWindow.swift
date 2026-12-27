@@ -24,7 +24,7 @@ final class LockWindow: UIWindow {
             lock.start()
             update(lock)
         }
-        observe(UIScene.willDeactivateNotification) { _ in lock.cover() }
+        observe(UIScene.willDeactivateNotification) { _ in lock.cover(inBackground: false) }
         observe(UIScene.didEnterBackgroundNotification) { _ in
             // With the side button, the cover was just taken off again (`appeared`).
             lock.cover()
@@ -40,7 +40,7 @@ final class LockWindow: UIWindow {
         // Cover the existing windows before building a new lock screen, which can take a moment.
         if lock.isCovered, lock.isLocked, current == nil { CoverView.cover(scene) { lock.appeared() } }
         if lock.isLocked { show(lock, in: scene) } else { hide() }
-        // The lock screen that has just come is covered, too. What was not locked is seen again at once.
+        // Cover the new lock window as well.
         if lock.isCovered { CoverView.cover(scene) { lock.appeared() } } else { CoverView.uncover(slowly: lock.isLocked) }
     }
 
@@ -119,12 +119,14 @@ private final class CoverView: UIView {
     static func uncover(slowly: Bool) {
         let old = covers
         covers = []
-        guard slowly else {
+        guard !old.isEmpty else { return }
+        guard !UIAccessibility.isReduceMotionEnabled else {
             old.forEach { $0.removeFromSuperview() }
             CATransaction.flush()
             return
         }
-        UIView.animate(withDuration: 0.25) {
+        old.forEach { $0.isUserInteractionEnabled = false }
+        UIView.animate(withDuration: slowly ? 0.25 : 0.16, delay: 0, options: .curveEaseOut) {
             old.forEach { $0.alpha = 0 }
         } completion: { _ in
             old.forEach { $0.removeFromSuperview() }

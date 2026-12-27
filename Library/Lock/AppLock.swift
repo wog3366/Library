@@ -83,10 +83,9 @@ final class AppLock {
         }
     }
 
-    /// Something else comes to the front, or Library is about to go out of sight. Not when Library itself asks for
-    /// Face ID, which is also something else.
-    func cover() {
-        guard isOn || isLocked || hidesInBackground, !isCovered, !isAskingBiometrics else { return }
+    /// A passcode protects even an inactive scene. The optional cover waits for actual backgrounding.
+    func cover(inBackground: Bool = true) {
+        guard isOn || isLocked || (inBackground && hidesInBackground), !isCovered, !isAskingBiometrics else { return }
         isCovered = true
         onChange()
     }

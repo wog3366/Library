@@ -6,13 +6,18 @@ final class MediaImageView: UIImageView {
     private var ref: PhotoRef?
     private var playerView: PlayerLayerView?
     private let animator = FrameAnimator()
-    /// A frame of the running GIF is shown: its first picture, arriving late, must not replace it.
-    private(set) var showsFrames = false
+    private(set) var framePosition = FrameAnimator.Position()
+    /// A decoded frame (including a paused one) wins over a late poster.
+    private var hasFrame = false
+    var showsFrames: Bool {
+        hasFrame || (image != nil && playerView?.playerLayer.isReadyForDisplay == true)
+    }
 
     /// Goes over to `ref`, whose picture is set as the image once it is there.
     func show(_ ref: PhotoRef?) {
         animator.stop()
-        showsFrames = false
+        framePosition = .init()
+        hasFrame = false
         playerView?.removeFromSuperview()
         playerView = nil
         self.ref = ref
@@ -28,17 +33,26 @@ final class MediaImageView: UIImageView {
         return view.playerLayer
     }
 
+    /// Leave the last visible frame behind as a player moves away. A late poster must not replace it.
+    func holdFrame(_ frame: UIImage?) {
+        guard let frame else { return }
+        hasFrame = true
+        image = frame
+    }
+
     /// Runs the frames of a GIF until `stopFrames`; nothing for the other kinds.
-    func startFrames(maxPixel: Int) {
+    func startFrames(maxPixel: Int, from position: FrameAnimator.Position? = nil) {
         guard let ref, ref.kind == .animation, !animator.isRunning else { return }
-        animator.start(ref, maxPixel: maxPixel) { [weak self] frame in
-            self?.showsFrames = true
+        animator.start(ref, maxPixel: maxPixel, from: position ?? framePosition) { [weak self] frame in
+            self?.hasFrame = true
             self?.image = frame
         }
     }
 
     func stopFrames() {
+        guard animator.isRunning else { return }
         animator.stop()
+        framePosition = animator.position
     }
 
     var runsFrames: Bool { animator.isRunning }

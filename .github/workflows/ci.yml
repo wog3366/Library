@@ -20,9 +20,9 @@ env:
   DEVICE_NAME: "iPhone 17 Pro"
   # The UI tests are split in four jobs that run at the same time, each about as long as the others; the
   # long ones are listed here and every other test (with the unit tests) runs in "rest".
-  TOURS: "testDarkAppearanceTour testLightAppearanceTour testFolderThumbnail"
+  TOURS: "testDarkAppearanceTour testLightAppearanceTour testFolderThumbnail testReaderMenuAndMove"
   FLOWS: "testSettingsOptions testCustomOrder testPhotoMenuAndDragSelection testBackupFromSettings testVerticalScroll testVerticalScrollGoesBack testPasscodeLock testFreeVersion"
-  MEDIA: "testVideosAndGIFs testVideosComeIn testPhotosApp testHiddenInBackground testPicturesComeInFromSafari"
+  MEDIA: "testVideosAndGIFs testVideosComeIn testPhotosApp testHiddenInBackground testPicturesComeInFromSafari testEditVideosAndGIFs"
 
 jobs:
   test:

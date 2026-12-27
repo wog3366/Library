@@ -29,9 +29,22 @@ final class SlideshowClockTests: XCTestCase {
         XCTAssertTrue(session.tick(0.6), "the interval goes on from where it stood")
     }
 
+    func testTouchPreservesTheRemainingInterval() {
+        let session = makeSession()
+        XCTAssertFalse(session.tick(0.7))
+        session.isTouching = true
+        XCTAssertFalse(session.tick(15))
+        session.isTouching = false
+        XCTAssertFalse(session.tick(0.2))
+        XCTAssertTrue(session.tick(0.2))
+        session.moveForward()
+        XCTAssertFalse(session.tick(0.9))
+    }
+
     /// The button of the order playing pauses; pressed again the slideshow plays on.
     func testPauseStopsTheClock() {
         let session = makeSession()
+        XCTAssertFalse(session.tick(0.6))
         XCTAssertTrue(session.showsPause(shuffle: false))
         XCTAssertFalse(session.showsPause(shuffle: true))
         session.pressPlay(shuffle: false)
@@ -40,7 +53,7 @@ final class SlideshowClockTests: XCTestCase {
         XCTAssertFalse(session.tick(30), "nothing is due while paused")
         session.pressPlay(shuffle: false)
         XCTAssertFalse(session.isPaused)
-        XCTAssertTrue(session.tick(1.1))
+        XCTAssertTrue(session.tick(0.5))
     }
 
     /// Sharing or deleting keeps the photo without pausing; afterwards it stays a whole interval.

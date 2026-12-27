@@ -467,22 +467,26 @@ final class LibraryStore {
     }
 
     /// Records a rendered edit (or, with `renderedFileName == nil`, a return to the original).
-    func applyEdit(photoID: UUID, renderedFileName: String?, recipe: EditRecipe?, pixelWidth: Int, pixelHeight: Int) {
+    @discardableResult
+    func applyEdit(photoID: UUID, renderedFileName: String?, recipe: EditRecipe?, pixelWidth: Int, pixelHeight: Int,
+                   media: ImageFileInfo? = nil) -> Bool {
         guard let photo = photoModel(photoID) else {
             if let renderedFileName { try? FileManager.default.removeItem(at: PhotoFiles.editedURL(renderedFileName)) }
-            return
+            return false
         }
         let previousEdited = photo.editedFileName
         let previousRevision = photo.revision
         photo.editedFileName = renderedFileName
         photo.editRecipe = recipe.flatMap { try? JSONEncoder().encode($0) }
         // An edited GIF (from before GIFs moved here) is a picture; without the edit it moves again.
-        let kind = renderedFileName == nil ? ImageFile.inspect(PhotoFiles.originalURL(photo.fileName))?.kind : .image
+        let kind = media?.kind ?? (renderedFileName == nil ? ImageFile.inspect(PhotoFiles.originalURL(photo.fileName))?.kind : .image)
         photo.kindRaw = (kind ?? .image).rawValue
+        photo.duration = media?.duration ?? 0
         photo.pixelWidth = pixelWidth
         photo.pixelHeight = pixelHeight
         photo.revision = previousRevision + 1
-        if save() {
+        let saved = save()
+        if saved {
             if let previousEdited, previousEdited != renderedFileName {
                 try? FileManager.default.removeItem(at: PhotoFiles.editedURL(previousEdited))
             }
@@ -493,6 +497,7 @@ final class LibraryStore {
             try? FileManager.default.removeItem(at: PhotoFiles.editedURL(renderedFileName))
         }
         reload()
+        return saved
     }
 
     // MARK: - Slideshows

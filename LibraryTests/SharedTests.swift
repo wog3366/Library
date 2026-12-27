@@ -101,6 +101,20 @@ final class SharedTests: XCTestCase {
         XCTAssertNil(picture("<meta property='og:image' content='https://name:pass@example.com/img'>"))
     }
 
+    func testMovieLinksArePreferredToPosters() throws {
+        let page = try XCTUnwrap(URL(string: "https://example.com/post"))
+        let clips = PagePicture.candidates(in: """
+            <meta property="og:image" content="/cover.jpg">
+            <meta property="og:video" content="/clip.mp4?v=1&amp;s=2">
+            <meta name="twitter:player:stream" content="/clip.mp4?v=1&amp;s=2">
+            <video><source src="file:///a.mov"><source src="alternate.mov" type="video/quicktime"></video>
+            """, of: page)
+        XCTAssertEqual(clips.map(\.absoluteString), ["https://example.com/clip.mp4?v=1&s=2", "https://example.com/alternate.mov"])
+        XCTAssertNil(PagePicture.address(in: "<video src='javascript:alert(0)'>", of: page))
+        XCTAssertNil(PagePicture.address(in: "<video src='movie.m3u8'>", of: page))
+        XCTAssertEqual(PagePicture.address(in: "<video src='/p.mp4'>", of: page)?.lastPathComponent, "p.mp4")
+    }
+
     func testOnlyWebLinksAreDownloaded() throws {
         for link in ["https://example.com/post", "http://example.com:8080/a.gif", "HTTPS://example.com"] {
             XCTAssertTrue(PagePicture.isWebAddress(try XCTUnwrap(URL(string: link))), link)

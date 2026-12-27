@@ -75,10 +75,15 @@ struct EditRecipe: Codable, Equatable, Sendable {
     var sharpness = 0.0
     var vignette = 0.0
 
+    // Seconds in the untouched original. Zero end means through the last frame.
+    var trimStart = 0.0
+    var trimEnd = 0.0
+    var outputScale = 1.0
+
     enum CodingKeys: String, CodingKey {
         case quarterTurns, flipped, angle, crop, aspect
         case exposure, highlights, shadows, brightness, contrast, blackPoint, saturation, vibrance, warmth, tint
-        case sharpness, vignette
+        case sharpness, vignette, trimStart, trimEnd, outputScale
     }
 
     static let fullCrop = CGRect(x: 0, y: 0, width: 1, height: 1)
@@ -103,6 +108,7 @@ struct EditRecipe: Codable, Equatable, Sendable {
 
     var isIdentity: Bool {
         ((quarterTurns % 4) + 4) % 4 == 0 && !flipped && !hasStraightening && !hasCrop && !hasColorChange
+            && trimStart == 0 && trimEnd == 0 && outputScale == 1
     }
 
     /// Rotates the displayed image 90° counter-clockwise, keeping the crop on the same content. The
@@ -164,6 +170,9 @@ extension EditRecipe {
         tint = try read(.tint, tint, in: -1...1)
         sharpness = try read(.sharpness, sharpness, in: 0...1)
         vignette = try read(.vignette, vignette, in: -1...1)
+        trimStart = max(0, try read(.trimStart, trimStart))
+        trimEnd = max(0, try read(.trimEnd, trimEnd))
+        outputScale = try read(.outputScale, outputScale, in: 0.1...1)
     }
 }
 

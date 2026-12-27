@@ -109,7 +109,7 @@ enum BackupService {
         /// otherwise the original) rather than taken from the manifest.
         var pixelWidth: Int
         var pixelHeight: Int
-        /// Read from the original, too. An edit is always a picture.
+        /// Read from the displayed file, including edited movies and animations.
         var kind = MediaKind.image
         var duration: Double = 0
     }
@@ -286,15 +286,16 @@ enum BackupService {
                     do {
                         let editedURL = PhotoFiles.editedURL(editedName)
                         try reader.extract(editedEntry, to: editedURL, protection: .complete, didCopy: advance)
-                        if let editedInfo = ImageFile.inspect(editedURL), !editedInfo.isTooLarge {
+                        if let editedInfo = MediaFile.inspectNow(editedURL), !editedInfo.isTooLarge,
+                               editedInfo.kind == info.kind || (info.kind == .animation && editedInfo.kind == .image) {
                             photo.editedFileName = editedName
                             photo.pixelWidth = editedInfo.pixelWidth
                             photo.pixelHeight = editedInfo.pixelHeight
-                            photo.kind = .image
-                            photo.duration = 0
+                            photo.kind = editedInfo.kind
+                            photo.duration = editedInfo.duration
                             restored[restored.count - 1] = photo
                         } else {
-                            // Not an image Library can keep: the photo comes back without its edit.
+                            // Restore the original on its own if the edit is unusable.
                             try? FileManager.default.removeItem(at: editedURL)
                             try checkWritable()
                         }

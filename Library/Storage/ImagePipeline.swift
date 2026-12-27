@@ -252,15 +252,22 @@ final class ImagePipeline: @unchecked Sendable {
     private static func firstFrame(of url: URL, maxPixel: Int) -> CGImage? {
         let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         generator.appliesPreferredTrackTransform = true
+        // A later key frame as a poster would jump backwards the moment playback starts.
+        generator.requestedTimeToleranceBefore = .zero
         generator.maximumSize = CGSize(width: max(1, maxPixel), height: max(1, maxPixel))
         let done = DispatchSemaphore(value: 0)
         let frame = OSAllocatedUnfairLock<CGImage?>(uncheckedState: nil)
-        generator.generateCGImageAsynchronously(for: .zero) { image, _, _ in
-            frame.withLockUnchecked { $0 = image }
-            done.signal()
+        // Some movies have a short empty edit before the first decodable sample.
+        for tolerance in [CMTime.zero, .positiveInfinity] {
+            generator.requestedTimeToleranceAfter = tolerance
+            generator.generateCGImageAsynchronously(for: .zero) { image, _, _ in
+                frame.withLockUnchecked { $0 = image }
+                done.signal()
+            }
+            done.wait()
+            if let first = frame.withLockUnchecked({ $0 }) { return first }
         }
-        done.wait()
-        return frame.withLockUnchecked { $0 }
+        return nil
     }
 
     static func downsample(_ url: URL, maxPixel: Int) -> CGImage? {

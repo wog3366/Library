@@ -63,7 +63,14 @@ actor AnimatedFrames {
 /// Shows the frames of a GIF one after the other, over and over, until it is stopped.
 @MainActor
 final class FrameAnimator {
+    struct Position: Equatable {
+        var index = 0
+        var remaining: Double?
+    }
+
     private var task: Task<Void, Never>?
+    private var until: CFTimeInterval?
+    private(set) var position = Position()
 
     var isRunning: Bool { task != nil }
 
@@ -72,16 +79,18 @@ final class FrameAnimator {
     }
 
     /// `show` gets each frame when its time has come. A GIF in the Photos app is copied first.
-    func start(_ ref: PhotoRef, maxPixel: Int, show: @escaping @MainActor (UIImage) -> Void) {
+    func start(_ ref: PhotoRef, maxPixel: Int, from start: Position = Position(), show: @escaping @MainActor (UIImage) -> Void) {
         stop()
-        task = Task {
+        position = start
+        task = Task { [weak self] in
             let file = ref.isOnDevice ? try? await DeviceFiles.shared.file(for: ref) : ref.fileURL
             guard let file, !Task.isCancelled else { return }
             let opening = Task.detached(priority: .userInitiated) { AnimatedFrames(url: file, maxPixel: maxPixel) }
             guard let frames = await opening.value else { return }
             let clock = ContinuousClock()
             var due = clock.now
-            var index = 0
+            var index = (0..<frames.count).contains(start.index) ? start.index : 0
+            var remaining = start.remaining
             while !Task.isCancelled {
                 guard let frame = await frames.frame(at: index) else {
                     // The file is damaged from here on: over again with the frames before.
@@ -91,9 +100,13 @@ final class FrameAnimator {
                 }
                 try? await Task.sleep(until: due, clock: clock)
                 guard !Task.isCancelled else { return }
+                let duration = min(frame.duration, remaining ?? frame.duration)
+                remaining = nil
+                self?.position = Position(index: index)
+                self?.until = CACurrentMediaTime() + duration
                 show(frame.image)
                 // Behind time (a large GIF), it goes on from now instead of hurrying after.
-                due = max(due, clock.now - .milliseconds(8)) + .seconds(frame.duration)
+                due = max(due, clock.now - .milliseconds(8)) + .seconds(duration)
                 index = (index + 1) % frames.count
             }
         }
@@ -102,5 +115,9 @@ final class FrameAnimator {
     func stop() {
         task?.cancel()
         task = nil
+        if let until {
+            position.remaining = max(0, until - CACurrentMediaTime())
+            self.until = nil
+        }
     }
 }

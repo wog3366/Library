@@ -7,6 +7,7 @@ enum SettingsKeys {
     static let deleteAfterImport = "deleteAfterImport"
     static let slideshowInterval = "slideshowInterval"
     static let gridColumns = "gridColumns"
+    static let readerPlayAll = "readerPlayAll"
     /// Columns of folder tiles on the home screen (pinch to change, like the photo grid).
     static let homeColumns = "homeColumns"
     /// `AppearanceMode` raw value.

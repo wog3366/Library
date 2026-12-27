@@ -329,7 +329,18 @@ final class ReaderTests: XCTestCase {
         return column.firstIndex { $0 < 128 }
     }
 
-    /// A GIF runs while it is on the screen, and of the videos the one nearest the middle plays.
+    func testPlaybackPositionsEvictTheFarthestItem() {
+        var positions = ReaderPositions()
+        let photos = refs(ReaderPositions.limit + 1)
+        for (index, ref) in photos.enumerated() {
+            positions.save(ref, index: index, seconds: Double(index + 1), frame: .init(index: index))
+        }
+        XCTAssertEqual(positions.take(photos[0]).seconds, 0)
+        XCTAssertEqual(positions.take(photos[1]).seconds, 2)
+        XCTAssertEqual(positions.take(photos[2]).frame.index, 2)
+    }
+
+    /// At the top the first animation wins. Farther down only the nearest movie or GIF runs.
     @MainActor
     func testWhatMovesMovesOnTheScreen() async throws {
         let gif = URL.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).gif")
@@ -339,22 +350,63 @@ final class ReaderTests: XCTestCase {
             PhotoRef(id: UUID(), folderID: UUID(), fileURL: file, originalURL: file, revision: 0, pixelWidth: width,
                      pixelHeight: height, addedAt: .now, takenAt: .now, hasEdit: false, kind: kind)
         }
+        defer { for file in [gif] + movies { try? FileManager.default.removeItem(at: file) } }
         let photos = [ref(gif, .animation, 480, 480), ref(movies[0], .video, 640, 360), ref(movies[1], .video, 640, 360)] + refs(20)
         let (reader, window) = try makeReader(photos)
         defer { window.isHidden = true }
         await waitUntil("the GIF runs") { pages(of: reader).first?.imageView.showsFrames == true }
-        await waitUntil("a video plays") { reader.video.time > 0 }
-        XCTAssertEqual(reader.video.photoID, photos[1].id, "nearer the middle than the other one")
-
+        XCTAssertTrue(reader.videos.isEmpty)
         reader.scrollViewWillBeginDragging(reader)
+        reader.contentOffset.y = 100
+        reader.layoutIfNeeded()
+        await waitUntil("a video plays") { (reader.videos[photos[1].id]?.time ?? 0) > 0.4 }
+        XCTAssertFalse(pages(of: reader)[0].imageView.runsFrames)
+        let stopped = try XCTUnwrap(reader.videos[photos[1].id]).time
+        XCTAssertEqual(reader.videos.count, 1)
+
         reader.contentOffset.y = 400
         reader.layoutIfNeeded()
-        await waitUntil("the other video plays") { reader.video.photoID == photos[2].id && reader.video.time > 0 }
+        await waitUntil("the other video plays") { (reader.videos[photos[2].id]?.time ?? 0) > 0 }
         XCTAssertNotNil(pages(of: reader)[1].imageView.image, "the one before is left on a frame")
 
         reader.contentOffset.y = 8000
         reader.layoutIfNeeded()
-        await waitUntil("nothing plays") { reader.video.photoID == nil }
+        await waitUntil("nothing plays") { reader.videos.isEmpty }
         XCTAssertFalse(pages(of: reader).contains { $0.imageView.runsFrames })
+        reader.contentOffset.y = 100
+        reader.layoutIfNeeded()
+        await waitUntil("the recycled movie resumes") { (reader.videos[photos[1].id]?.time ?? 0) > 0.01 }
+        XCTAssertGreaterThanOrEqual(reader.videos[photos[1].id]?.time ?? 0, stopped - 0.08)
+        reader.show([photos[1], photos[2], photos[0]] + refs(5), from: photos[1].id)
+        reader.layoutIfNeeded()
+        await waitUntil("plays the first item even if the second is closer") { reader.videos[photos[1].id] != nil }
+        let last = refs(5) + Array(photos.prefix(3))
+        reader.show(last, from: photos[2].id)
+        reader.layoutIfNeeded()
+        await waitUntil("plays the last video at the bottom") { (reader.videos[photos[2].id]?.time ?? 0) > 0 }
+        XCTAssertEqual(reader.videos.count, 1)
+
+        let kept = reader.videos[photos[2].id]
+        reader.playAll = true
+        reader.layoutIfNeeded()
+        await waitUntil("both videos and the partly visible GIF run") {
+            reader.videos.count == 2 && reader.videos.values.allSatisfy { $0.time > 0 && $0.isMuted }
+                && self.pages(of: reader).contains { $0.index == 5 && $0.imageView.runsFrames }
+        }
+        XCTAssertTrue(kept === reader.videos[photos[2].id])
+        let middleMovie = reader.videos[photos[1].id]
+        reader.scrollViewWillBeginDragging(reader)
+        reader.contentOffset.y = reader.layout.frame(at: 7).minY - reader.bounds.height
+        reader.layoutIfNeeded()
+        XCTAssertNil(reader.videos[photos[2].id], "even a page in the preload area must stop")
+        XCTAssertTrue(middleMovie === reader.videos[photos[1].id])
+        reader.playAll = false
+        reader.show(refs(5) + [photos[1], photos[2], photos[0]], from: photos[0].id)
+        reader.layoutIfNeeded()
+        await waitUntil("plays a GIF at the bottom") {
+            self.pages(of: reader).contains { $0.index == 7 && $0.imageView.runsFrames }
+        }
+        XCTAssertTrue(reader.videos.isEmpty)
+        reader.close()
     }
 }

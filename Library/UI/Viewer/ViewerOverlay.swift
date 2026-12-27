@@ -5,6 +5,7 @@ import SwiftUI
 struct ViewerOverlay: View {
     @Bindable var session: ViewerSession
     @Environment(AppModel.self) private var app
+    @Environment(DeviceLibrary.self) private var device
     @Environment(LibraryStore.self) private var library
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
@@ -12,6 +13,7 @@ struct ViewerOverlay: View {
     @State private var containerFrame: CGRect = .zero
     @State private var confirmingDelete = false
     @State private var editingPhoto: PhotoRef?
+    @State private var movingPhoto: PhotoRef?
 
     private var backgroundColor: Color {
         session.chromeVisible ? Color(.systemBackground) : Color.black
@@ -79,6 +81,16 @@ struct ViewerOverlay: View {
         .fullScreenCover(item: $editingPhoto) { photo in
             PhotoEditorView(photo: photo)
         }
+        .sheet(item: $movingPhoto) { photo in
+            MoveToFolderSheet(currentFolderID: photo.folderID, count: 1) { target in
+                if photo.isOnDevice {
+                    device.save([photo.id], to: target)
+                } else if photo.id == session.currentID {
+                    removeCurrent(movingTo: target)
+                }
+            }
+        }
+        .onChange(of: library.version) { session.folder.reload(from: library) }
         .onChange(of: session.folder.version) { keepCurrentPhotoValid() }
     }
 
@@ -207,34 +219,36 @@ struct ViewerOverlay: View {
     }
 
     private var bottomBar: some View {
-        GlassEffectContainer(spacing: 16) {
-            ZStack {
-                HStack(spacing: 12) {
-                    GlassIconButton(title: "書き出す", systemImage: "square.and.arrow.up",
-                                    symbolLift: GlassIconButton.shareSymbolLift) { export() }
-                        .accessibilityIdentifier("viewer.export")
-                    Spacer()
-                    if session.current?.isOnDevice == true {
-                        GlassIconButton(title: "非表示", systemImage: "eye.slash") { removeCurrent() }
-                            .accessibilityIdentifier("viewer.hide")
-                    } else {
-                        GlassIconButton(title: "削除", systemImage: "trash") { confirmingDelete = true }
-                            .accessibilityIdentifier("viewer.delete")
-                            // Attached to the button so the dialog points at it.
-                            .confirmationDialog(currentKind.deleteQuestion, isPresented: $confirmingDelete,
-                                                titleVisibility: .visible) {
-                                Button(currentKind.deleteButton, role: .destructive) { removeCurrent() }
-                                Button("キャンセル", role: .cancel) {}
-                            } message: {
-                                Text("Library から完全に削除されます。この操作は取り消せません。")
-                            }
-                    }
-                }
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 0) {
+                GlassIconButton(title: "書き出す", systemImage: "square.and.arrow.up",
+                                symbolLift: GlassIconButton.shareSymbolLift) { export() }
+                    .accessibilityIdentifier("viewer.export")
+                Spacer(minLength: 8)
                 GlassButtonGroup {
                     PlainIconButton(title: "スライドショー", systemImage: "play.fill") { play(shuffle: false) }
                         .accessibilityIdentifier("viewer.play")
                     PlainIconButton(title: "シャッフル再生", systemImage: "shuffle") { play(shuffle: true) }
                         .accessibilityIdentifier("viewer.shuffle")
+                }
+                Spacer(minLength: 8)
+                GlassIconButton(title: "フォルダへ移動", systemImage: "folder") { movingPhoto = session.current }
+                    .accessibilityIdentifier("viewer.move")
+                    .padding(.trailing, 10)
+                if session.current?.isOnDevice == true {
+                    GlassIconButton(title: "非表示", systemImage: "eye.slash") { removeCurrent() }
+                        .accessibilityIdentifier("viewer.hide")
+                } else {
+                    GlassIconButton(title: "削除", systemImage: "trash") { confirmingDelete = true }
+                        .accessibilityIdentifier("viewer.delete")
+                        // Attached to the button so the dialog points at it.
+                        .confirmationDialog(currentKind.deleteQuestion, isPresented: $confirmingDelete,
+                                            titleVisibility: .visible) {
+                            Button(currentKind.deleteButton, role: .destructive) { removeCurrent() }
+                            Button("キャンセル", role: .cancel) {}
+                        } message: {
+                            Text("Library から完全に削除されます。この操作は取り消せません。")
+                        }
                 }
             }
         }
@@ -255,16 +269,21 @@ struct ViewerOverlay: View {
     }
 
     /// Deletes the photo shown, or hides it in a folder of the Photos app.
-    private func removeCurrent() {
+    private func removeCurrent(movingTo target: UUID? = nil) {
         let photos = session.folder.photos
         guard let index = session.folder.index(of: session.currentID) else { return }
         let removing = photos[index]
         if photos.count > 1 {
             session.currentID = index + 1 < photos.count ? photos[index + 1].id : photos[index - 1].id
         }
-        library.deletePhotos([removing.id])
+        if let target {
+            library.movePhotos([removing.id], to: target)
+        } else {
+            library.deletePhotos([removing.id])
+        }
         session.folder.reload(from: library)
-        if photos.count <= 1 { dismissWithoutTarget() }
+        if session.folder.photos.isEmpty { dismissWithoutTarget() }
+        else if session.folder.index(of: removing.id) != nil { session.currentID = removing.id }
     }
 
     /// After the folder changes (delete, move, re-sort), keep showing a photo that still exists.

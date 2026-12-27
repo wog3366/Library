@@ -16,16 +16,28 @@ enum MediaFile {
     /// File name extensions AVFoundation plays (a video's file keeps one of them, or it would not open).
     static let movieExtensions: Set<String> = ["mp4", "m4v", "mov", "qt", "3gp", "3g2"]
 
-    /// The type to take from something picked or shared: the first picture or video in what its app
-    /// offers, as apps name the best one first. A Live Photo is a picture and a video, and its picture
-    /// is taken.
+    /// Keep the Photos picker's preferred format. A Live Photo is imported as a still.
     static func type(from provider: NSItemProvider) -> String? {
+        mediaTypes(from: provider).first
+    }
+
+    private static func mediaTypes(from provider: NSItemProvider) -> [String] {
         let types = provider.registeredTypeIdentifiers
-        let isLivePhoto = types.contains { $0.hasPrefix(UTType.livePhoto.identifier) }
-        return types.first {
+        let live = types.contains { $0.hasPrefix(UTType.livePhoto.identifier) }
+        return types.filter {
             guard let type = UTType($0) else { return false }
-            return type.conforms(to: .image) || (type.conforms(to: .movie) && !isLivePhoto)
+            return type.conforms(to: .image) || (!live && (type.conforms(to: .movie) || type.conforms(to: .video)))
         }
+    }
+
+    /// A share may offer a JPEG poster before the actual movie or animation.
+    static func shareTypes(from provider: NSItemProvider) -> [String] {
+        let types = mediaTypes(from: provider)
+        let motion = types.filter { name in
+            guard let type = UTType(name) else { return false }
+            return type.conforms(to: .movie) || type.conforms(to: .video) || type.conforms(to: .gif)
+        }
+        return motion.isEmpty ? types : motion
     }
 
     /// Facts about a picture or a video. Nil when the file is neither, or cannot be played here.

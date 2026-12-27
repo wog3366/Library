@@ -138,8 +138,22 @@ enum ShareSaver {
 
     /// Prefer the files. Some shares include both the original picture and its web address.
     static func jobs(for attachments: [NSItemProvider]) -> [Job] {
-        let media = attachments.filter { MediaFile.type(from: $0) != nil }
-        guard media.isEmpty else { return media.map { provider in { try await save(provider) } } }
+        let media = attachments.filter { !MediaFile.shareTypes(from: $0).isEmpty }
+        if !media.isEmpty {
+            return media.map { provider in
+                {
+                    do {
+                        try await SharedInbox.save(provider)
+                    } catch SharedInbox.StoreError.unreadable where provider.canLoadObject(ofClass: URL.self) {
+                        try await download(address(from: provider))
+                    }
+                }
+            }
+        }
+        let files = attachments.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
+        if !files.isEmpty {
+            return files.map { file in { try await SharedInbox.save(file) } }
+        }
         return attachments.filter { $0.canLoadObject(ofClass: URL.self) }.map { link in
             { try await download(address(from: link)) }
         }
@@ -149,7 +163,7 @@ enum ShareSaver {
         case noPicture
 
         var errorDescription: String? {
-            String(localized: "このページから保存できる画像が見つかりませんでした。画像だけを開いたページで共有してください。",
+            String(localized: "保存できる画像や動画が見つかりませんでした。元のファイルか、ファイルへの直接リンクを共有してください。",
                    bundle: AppLanguage.bundle)
         }
     }
@@ -173,13 +187,13 @@ enum ShareSaver {
         }
     }
 
-    /// Saves the picture or video at `address`. A picture that is a link is shared as what it leads to: from a page, the
-    /// picture is taken that the page names as its own.
+    /// Follow a shared page only once, preferring a movie or GIF to its still poster.
     private static func download(_ address: URL, mayBePage: Bool = true) async throws {
         guard PagePicture.isWebAddress(address) else { throw SharedInbox.StoreError.unreadable }
         let (file, response) = try await session.download(from: address)
         defer { try? FileManager.default.removeItem(at: file) }
-        guard let response = response as? HTTPURLResponse, 200..<300 ~= response.statusCode else {
+        guard let response = response as? HTTPURLResponse, 200..<300 ~= response.statusCode,
+              let finalURL = response.url, PagePicture.isWebAddress(finalURL) else {
             throw SharedInbox.StoreError.unreadable
         }
         let type = response.mimeType.flatMap { UTType(mimeType: $0) }
@@ -188,65 +202,23 @@ enum ShareSaver {
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
             let beginning = try handle.read(upToCount: 1 << 21) ?? Data()
-            guard let picture = PagePicture.address(in: String(decoding: beginning, as: UTF8.self), of: response.url ?? address) else {
-                throw PageError.noPicture
+            let candidates = PagePicture.candidates(in: String(decoding: beginning, as: UTF8.self), of: finalURL)
+            for candidate in candidates {
+                do {
+                    return try await download(candidate, mayBePage: false)
+                } catch let error as SharedInbox.StoreError where error != .unreadable {
+                    throw error
+                } catch {
+                    try Task.checkCancellation()
+                }
             }
-            return try await download(picture, mayBePage: false)
+            throw PageError.noPicture
         }
         if type?.conforms(to: .image) == true,
            let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes > SharedInbox.maxFileSize {
             throw SharedInbox.StoreError.tooLarge
         }
-        try await SharedInbox.keep(SharedInbox.copy(file, extension: type?.preferredFilenameExtension))
-    }
-
-    static func save(_ provider: NSItemProvider) async throws {
-        let type = MediaFile.type(from: provider) ?? UTType.image.identifier
-        do {
-            try await SharedInbox.keep(copyOfFile(of: provider, type: type))
-        } catch let error as SharedInbox.StoreError where error != .unreadable {
-            throw error
-        } catch {
-            try await saveLoadedItem(of: provider, type: type)
-        }
-    }
-
-    /// The file is only there until the closure returns, so it is copied inside it.
-    private static func copyOfFile(of provider: NSItemProvider, type: String) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-                continuation.resume(with: Result<URL, any Error> {
-                    guard let url else { throw error ?? SharedInbox.StoreError.unreadable }
-                    return try SharedInbox.copy(url)
-                })
-            }
-        }
-    }
-
-    private static func saveLoadedItem(of provider: NSItemProvider, type: String) async throws {
-        let item: NSSecureCoding? = try await withCheckedThrowingContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: type, options: nil) { item, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: item)
-                }
-            }
-        }
-        switch item {
-        case let url as URL where url.isFileURL:
-            let scoped = url.startAccessingSecurityScopedResource()
-            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            try await SharedInbox.keep(SharedInbox.copy(url))
-        case let data as Data:
-            try await SharedInbox.keep(SharedInbox.copy(data))
-        case let image as UIImage:
-            guard let data = image.heicData() ?? image.jpegData(compressionQuality: 0.92) else {
-                throw SharedInbox.StoreError.unreadable
-            }
-            try await SharedInbox.keep(SharedInbox.copy(data))
-        default:
-            throw SharedInbox.StoreError.unreadable
-        }
+        let ext = type?.preferredFilenameExtension ?? finalURL.pathExtension
+        try await SharedInbox.keep(SharedInbox.copy(file, extension: ext))
     }
 }

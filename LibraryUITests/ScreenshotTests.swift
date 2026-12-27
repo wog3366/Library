@@ -1099,6 +1099,66 @@ final class ScreenshotTests: XCTestCase {
         waitFor("folder.\(name)").tap()
     }
 
+    @MainActor
+    func testReaderMenuAndMove() {
+        launch(dark: false)
+        openFolder("旅行")
+        waitFor("grid.reader").tap()
+        let page = waitFor("reader.photo.0")
+        waitFor("reader.sort").tap()
+        let playAll = waitFor("reader.playAll")
+        XCTAssertEqual(playAll.label, "画面内すべての動画を再生")
+        snap("light-134-reader-play-all")
+        playAll.tap()
+        XCTAssertTrue(playAll.waitForNonExistence(timeout: 5))
+        let first = page.value as? String
+        page.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["フォルダへ移動"].firstMatch.waitForExistence(timeout: 8))
+        snap("light-131-reader-menu")
+        waitFor("reader.preview").tap()
+        let move = waitFor("viewer.move")
+        let trash = waitFor("viewer.delete")
+        XCTAssertLessThan(move.frame.maxX, trash.frame.minX)
+        snap("light-132-viewer-move")
+        move.tap()
+        waitFor("move.destination").tap()
+        XCTAssertTrue(element("move.destination").waitForNonExistence(timeout: 8))
+        waitFor("viewer.close").tap()
+        XCTAssertTrue(element("viewer.close").waitForNonExistence(timeout: 8))
+        waitFor("reader.scroll")
+        XCTAssertNotEqual(waitFor("reader.photo.0").value as? String, first)
+    }
+
+    @MainActor
+    func testEditVideosAndGIFs() {
+        launch(dark: false, arguments: ["-uiTestMedia"])
+        openFolder("動画とGIF")
+        waitFor("photo.6", timeout: 60)
+        for (index, name) in [(0, "movie"), (4, "gif")] {
+            waitFor("photo.\(index)").tap()
+            waitFor("viewer.edit").tap()
+            let start = waitFor("editor.start")
+            let end = waitFor("editor.end")
+            start.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.5))
+                .press(forDuration: 0.2, thenDragTo: start.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5)))
+            end.coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+                .press(forDuration: 0.2, thenDragTo: end.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            waitFor("editor.size").adjust(toNormalizedSliderPosition: 0.55)
+            waitFor("editor.revert")
+            waitFor("editor.preview").tap()
+            snap("light-133-\(name)-editor", settle: 0.3)
+            waitFor("editor.done").tap()
+            XCTAssertTrue(element("editor.done").waitForNonExistence(timeout: 60))
+            if index == 0 { waitFor("video.play") }
+            waitFor("viewer.edit").tap()
+            waitFor("editor.revert").tap()
+            waitFor("editor.done").tap()
+            XCTAssertTrue(element("editor.done").waitForNonExistence(timeout: 20))
+            waitFor("viewer.close").tap()
+            XCTAssertTrue(element("viewer.close").waitForNonExistence(timeout: 8))
+        }
+    }
+
     /// GIFs and videos are marked in the grid, where they stand still; in the viewer they move. The menu
     /// of the order also chooses the kinds that are shown.
     @MainActor
@@ -1568,8 +1628,7 @@ final class ScreenshotTests: XCTestCase {
         snap("light-102-lock-waits", settle: 0.5)
     }
 
-    /// "バックグラウンドで画面を隠す", without a passcode: in the app switcher Library is not to be seen, and in front again it
-    /// goes on where it was.
+    /// Without a passcode the cover waits for the trip home, and fades out on return.
     @MainActor
     func testHiddenInBackground() throws {
         launch(dark: false)
@@ -1585,11 +1644,12 @@ final class ScreenshotTests: XCTestCase {
         flip("lock.hides")
         snap("light-121-hidden-in-background", settle: 0.5)
 
-        for start in ["Library", "the home screen"] {
-            XCTAssertTrue(try isCoveredInAppSwitcher(), "from \(start)")
-            snap(start == "Library" ? "light-122-app-switcher-hidden" : "light-122b-app-switcher-hidden-later")
-            leaveAppSwitcher()
-        }
+        XCTAssertFalse(try isCoveredInAppSwitcher(), "still deciding whether to leave Library")
+        snap("light-122-app-switcher-visible", settle: 0)
+        leaveAppSwitcher()
+        XCTAssertTrue(try isCoveredInAppSwitcher(), "hidden after returning home")
+        snap("light-122b-app-switcher-hidden-later", settle: 0)
+        leaveAppSwitcher()
         app.activate()
         XCTAssertTrue(element("lock.cover").waitForNonExistence(timeout: 5))
         XCTAssertFalse(element("lock.screen").exists, "there is nothing to open")

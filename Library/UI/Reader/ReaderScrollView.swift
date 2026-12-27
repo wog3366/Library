@@ -9,6 +9,8 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     static let largestZoom: CGFloat = 5
     private static let doubleTapZoom: CGFloat = 2
 
+    var menu: (PhotoRef) -> [GridMenuItem] = { _ in [] }
+    var open: (PhotoRef) -> Void = { _ in }
     var onTap: () -> Void = {}
     /// A finger scrolls up the photos (true), or down.
     var onScroll: (Bool) -> Void = { _ in }
@@ -52,10 +54,21 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
     /// Even fading the bar changes the safe area. Moving the upper limit under the finger makes the photos jump.
     private var roomOfBar: CGFloat = 0
 
-    /// One video plays at a time, silently and over and over: the one nearest the middle of the screen.
-    let video = VideoPlayback(isSlideshow: true)
-    private var chosenVideo: UUID?
-    private var startingVideo: Task<Void, Never>?
+    /// Each visible movie has its own silent player. No player is retained with a saved position.
+    private(set) var videos: [UUID: VideoPlayback] = [:]
+    private var positions = ReaderPositions()
+    private var selected = Set<UUID>()
+    private var startingMedia: [UUID: Task<Void, Never>] = [:]
+    var playAll = false {
+        didSet { if playAll != oldValue { setNeedsLayout() } }
+    }
+    var playsMedia = true {
+        didSet {
+            guard playsMedia != oldValue else { return }
+            if playsMedia { setNeedsLayout() }
+            else { for id in Array(selected) { stopMedia(id) } }
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -100,8 +113,8 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
                 continue
             }
             if page.ref != photos[index] {
+                stopMedia(id, leaving: true)
                 page.show(photos[index])
-                if chosenVideo == id { chosenVideo = nil }
             }
             page.index = index
             page.accessibilityIdentifier = "reader.photo.\(index)"
@@ -112,8 +125,8 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     /// Stops what moves; the view is not used again.
     func close() {
-        startingVideo?.cancel()
-        video.stop()
+        playsMedia = false
+        positions = ReaderPositions()
         pages.values.forEach { $0.isOnScreen = false }
     }
 
@@ -155,7 +168,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         updatePages()
         updatePlace()
         updateEdgeEffect()
-        chooseVideo()
+        chooseMedia()
     }
 
     /// Over dark photos iOS darkens all there is under the bar, in landscape also the white page beside them. It does so
@@ -285,6 +298,8 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         // Lets UI tests follow a photo when the order changes (sample library only).
         if DebugSeeder.isRequested { page.accessibilityValue = ref.id.uuidString }
         #endif
+        page.menu = { [weak self] in self?.menu($0) ?? [] }
+        page.open = { [weak self] in self?.open($0) }
         page.onShape = { [weak self] id, shape in self?.found(shape, of: id) }
         pages[ref.id] = page
         return page
@@ -292,9 +307,8 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     private func recycle(_ page: ReaderPage) {
         if let id = page.ref?.id {
+            stopMedia(id, leaving: true)
             pages[id] = nil
-            if video.photoID == id { video.stop() }
-            if chosenVideo == id { chosenVideo = nil }
         }
         page.show(nil)
         page.removeFromSuperview()
@@ -327,39 +341,72 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         onCurrent(id)
     }
 
-    // MARK: - Videos
+    // MARK: - Playback
 
-    /// Picks the video nearest the middle of the screen, of those that are at least half in view. It starts
-    /// once it has been there for a moment, not while it rushes past.
-    private func chooseVideo() {
-        let zoom = zoomScale
-        let (top, bottom, middle) = (bounds.minY / zoom, bounds.maxY / zoom, bounds.midY / zoom)
+    private func chooseMedia() {
+        guard playsMedia else { return }
+        let top = bounds.minY / zoomScale
+        let bottom = bounds.maxY / zoomScale
+        let middle = (top + bottom) / 2
+        let atTop = contentOffset.y <= -contentInset.top + 1
+        let atBottom = bounds.maxY >= contentSize.height + contentInset.bottom - 1
+        let preferFirst = atTop && photos.first?.kind != .image
+        var needed = Set<UUID>()
         var nearest: (id: UUID, distance: CGFloat)?
         for page in pages.values where page.isOnScreen {
-            guard let ref = page.ref, ref.kind == .video else { continue }
+            guard let ref = page.ref, ref.kind != .image else { continue }
             let frame = layout.frame(at: page.index)
-            guard min(frame.maxY, bottom) - max(frame.minY, top) >= min(frame.height, bottom - top) / 2 else { continue }
+            let visible = min(frame.maxY, bottom) - max(frame.minY, top)
+            guard visible > 0 else { continue }
+            if playAll {
+                needed.insert(ref.id)
+                continue
+            }
+            if (preferFirst && page.index == 0) || (!preferFirst && atBottom && page.index == photos.count - 1) {
+                nearest = (ref.id, 0)
+                break
+            }
+            guard visible >= min(frame.height, bottom - top) / 2 else { continue }
             let distance = abs(frame.midY - middle)
             if distance < nearest?.distance ?? .infinity { nearest = (ref.id, distance) }
         }
-        guard nearest?.id != chosenVideo else { return }
-        chosenVideo = nearest?.id
-        startingVideo?.cancel()
-        startingVideo = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(150))
-            guard !Task.isCancelled else { return }
-            self?.playChosenVideo()
+        if let nearest { needed.insert(nearest.id) }
+        guard needed != selected else { return }
+        for id in selected.subtracting(needed) { stopMedia(id) }
+        for id in needed.subtracting(selected) { startMedia(id) }
+    }
+
+    private func startMedia(_ id: UUID) {
+        selected.insert(id)
+        // Ignore fleeting pages during a fast fling. Adding a neighbour never restarts a running page.
+        let delay = isMoving ? 120 : 0
+        startingMedia[id] = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+            guard !Task.isCancelled, let self, let page = pages[id], let ref = page.ref else { return }
+            startingMedia[id] = nil
+            let position = positions.take(ref)
+            if ref.kind == .video {
+                let video = VideoPlayback(isSlideshow: true)
+                videos[id] = video
+                video.start(ref, in: page.imageView.playerLayer, at: position.seconds)
+            } else {
+                page.startAnimation(from: position.frame)
+            }
         }
     }
 
-    private func playChosenVideo() {
-        if let id = video.photoID, id != chosenVideo {
-            pages[id]?.endVideo(at: video.freeze())
-            video.stop()
+    private func stopMedia(_ id: UUID, leaving: Bool = false) {
+        guard selected.remove(id) != nil else { return }
+        if let pending = startingMedia.removeValue(forKey: id) {
+            pending.cancel()
+            return
         }
-        if let chosenVideo, let page = pages[chosenVideo], let ref = page.ref {
-            video.start(ref, in: page.imageView.playerLayer)
-        }
+        let video = videos.removeValue(forKey: id)
+        defer { video?.stop() }
+        guard let page = pages[id], let ref = page.ref else { return }
+        page.imageView.stopFrames()
+        positions.save(ref, index: page.index, seconds: video?.resumeTime ?? 0, frame: page.imageView.framePosition)
+        if let video, !leaving { page.endVideo(at: page.isOnScreen ? video.freeze() : nil) }
     }
 
     // MARK: - Scrolling and zooming
@@ -460,5 +507,29 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         !(gestureRecognizer is UITapGestureRecognizer) || CACurrentMediaTime() - movedAt > 0.1
+    }
+}
+
+/// Nearby pages keep a timestamp or GIF frame, even if their view has already been recycled.
+struct ReaderPositions {
+    struct Position {
+        var index = 0
+        var seconds: Double = 0
+        var frame = FrameAnimator.Position()
+    }
+
+    static let limit = 12
+    private var saved: [String: Position] = [:]
+
+    mutating func save(_ ref: PhotoRef, index: Int, seconds: Double, frame: FrameAnimator.Position) {
+        saved[ref.cacheKey] = Position(index: index, seconds: seconds, frame: frame)
+        if saved.count > Self.limit,
+           let farthest = saved.max(by: { abs($0.value.index - index) < abs($1.value.index - index) }) {
+            saved[farthest.key] = nil
+        }
+    }
+
+    mutating func take(_ ref: PhotoRef) -> Position {
+        saved.removeValue(forKey: ref.cacheKey) ?? Position()
     }
 }

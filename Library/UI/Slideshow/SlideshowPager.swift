@@ -230,6 +230,7 @@ final class SlideshowPagerView: UIView {
     init(session: SlideshowSession) {
         self.session = session
         super.init(frame: .zero)
+        session.onPlaybackChange = { [weak self] in self?.updateAnimation() }
         backgroundColor = .black
         clipsToBounds = true
         addSubview(strip)
@@ -333,7 +334,13 @@ final class SlideshowPagerView: UIView {
     /// Plays the current photo when it is a video or a GIF, and stops the one shown before.
     private func updatePlayback() {
         let page = pages[1]
-        for other in pages where other !== page { other.imageView.stopFrames() }
+        for other in pages where other !== page {
+            other.imageView.stopFrames()
+            if let video = session?.video, let id = other.ref?.id, video.photoID == id,
+               other.convert(other.bounds, to: self).intersects(bounds) {
+                other.imageView.holdFrame(video.freeze())
+            }
+        }
         session?.isLoading = page.isLoading
         guard window != nil, let session, let ref = page.ref else {
             page.imageView.stopFrames()
@@ -342,10 +349,19 @@ final class SlideshowPagerView: UIView {
         }
         if ref.kind == .video {
             session.video.start(ref, in: page.imageView.playerLayer)
-            if session.isPaused { session.video.pause() }
+            if session.pausesMedia { session.video.pause() }
         } else {
             session.video.stop()
-            page.imageView.startFrames(maxPixel: maxPixel)
+            updateAnimation()
+        }
+    }
+
+    private func updateAnimation() {
+        let image = pages[1].imageView
+        if window == nil || session?.pausesMedia != false {
+            image.stopFrames()
+        } else {
+            image.startFrames(maxPixel: maxPixel)
         }
     }
 
@@ -406,7 +422,6 @@ final class SlideshowPagerView: UIView {
         guard let session else { return }
         // The slideshow stops at once, and after letting go the photo stays for a whole interval.
         session.isTouching = true
-        session.elapsed = 0
         // A change of photo SwiftUI has not passed on yet comes first.
         follow(preceding: session.preceding, current: session.current, upcoming: session.upcoming)
         stopFade()
@@ -865,8 +880,10 @@ final class SlidePageView: UIView {
     /// What is on screen, to fade out over the next photo. A video is not part of a snapshot: `frame` is
     /// the one it shows.
     func copyToFade(showing frame: UIImage?) -> UIView? {
-        guard let frame else { return snapshotView(afterScreenUpdates: false) }
+        // A UIKit snapshot can include the old poster under a player, or the just-recycled neighbour.
+        guard let frame = frame ?? imageView.image else { return nil }
         let copy = UIView(frame: bounds)
+        copy.backgroundColor = .black
         copy.clipsToBounds = true
         let picture = UIImageView(image: frame)
         picture.contentMode = imageView.contentMode

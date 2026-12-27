@@ -120,6 +120,9 @@ final class MediaTests: XCTestCase {
         let (jpeg, heic) = (UTType.jpeg.identifier, UTType.heic.identifier)
         XCTAssertEqual(MediaFile.type(from: offer(UTType.url.identifier, mp4, jpeg)), mp4, "a video and its thumbnail")
         XCTAssertEqual(MediaFile.type(from: offer(jpeg, mp4)), jpeg)
+        XCTAssertEqual(MediaFile.shareTypes(from: offer(jpeg, mp4)), [mp4])
+        XCTAssertEqual(MediaFile.shareTypes(from: offer(jpeg, UTType.gif.identifier)), [UTType.gif.identifier])
+        XCTAssertEqual(MediaFile.shareTypes(from: offer(UTType.livePhoto.identifier, mov, heic)), [heic])
         XCTAssertEqual(MediaFile.type(from: offer(UTType.gif.identifier)), UTType.gif.identifier)
         XCTAssertEqual(MediaFile.type(from: offer(UTType.livePhoto.identifier, mov, heic)), heic, "a Live Photo is a picture")
         XCTAssertEqual(MediaFile.type(from: offer("com.apple.live-photo-bundle", mov, jpeg)), jpeg)
@@ -128,6 +131,29 @@ final class MediaTests: XCTestCase {
 
     /// What the share extension leaves is in "未分類" the next time Library comes to the front: added now,
     /// not when it was filmed, so that it is the first one there.
+    @MainActor
+    func testShareKeepsTheMovieOrGIFInsteadOfThePoster() async throws {
+        let poster = SampleMedia.jpeg(SampleMedia.frame(0, of: 1, size: CGSize(width: 60, height: 40), hue: 0.2))
+        for file in [try gif(), try await video(seconds: 1)] {
+            let provider = NSItemProvider()
+            let type = try XCTUnwrap(UTType(filenameExtension: file.pathExtension))
+            let data = try Data(contentsOf: file)
+            for (kind, bytes) in [(UTType.jpeg, poster), (type, data)] {
+                provider.registerDataRepresentation(forTypeIdentifier: kind.identifier, visibility: .all) { reply in
+                    reply(bytes, nil)
+                    return nil
+                }
+            }
+            let before = Set(SharedInbox.pendingFiles())
+            try await SharedInbox.save(provider)
+            let added = Set(SharedInbox.pendingFiles()).subtracting(before)
+            defer { for copy in added { try? FileManager.default.removeItem(at: copy) } }
+            XCTAssertEqual(added.count, 1)
+            let copy = try XCTUnwrap(added.first)
+            XCTAssertEqual(try Data(contentsOf: copy), data)
+        }
+    }
+
     @MainActor
     func testSharedVideosReachTheLibrary() async throws {
         let store = try makeMemoryStore()
@@ -213,6 +239,77 @@ final class MediaTests: XCTestCase {
 
     // MARK: - Pictures of them
 
+    @MainActor
+    func testEditedMotionSurvivesBackupAndRevertsToTheUntouchedOriginal() async throws {
+        let source = try makeMemoryStore()
+        let target = try makeMemoryStore()
+        defer {
+            source.deletePhotos(source.allPhotoIDs())
+            target.deletePhotos(target.allPhotoIDs())
+        }
+        let folder = try XCTUnwrap(source.createFolder(named: "編集"))
+        let videoURL = try await video(seconds: 2, transform: Self.upright)
+        let gifURL = try gif(frames: 6, delay: 0.2)
+        let stored = [try await PhotoFiles.adoptMedia(videoURL, move: false),
+                      try await PhotoFiles.adoptMedia(gifURL, move: false)]
+        XCTAssertTrue(source.addPhotos(stored, to: folder))
+        for original in source.photos(in: folder) {
+            XCTAssertTrue(original.canBeEdited)
+            let before = try Data(contentsOf: original.originalURL)
+            let (input, timeline) = try await MotionRenderer.source(at: original.originalURL)
+            var recipe = EditRecipe()
+            recipe.trimStart = timeline.isMovie ? 0.5 : timeline.boundaries[1]
+            recipe.trimEnd = timeline.isMovie ? 1.5 : timeline.boundaries[5]
+            recipe.outputScale = 0.5
+            if !timeline.isMovie { recipe.rotateCounterclockwise() }
+            let (name, info) = try await MotionRenderer.render(original, recipe: recipe, timeline: timeline, originalSize: input.fullSize)
+            XCTAssertTrue(source.applyEdit(photoID: original.id, renderedFileName: name, recipe: recipe,
+                                           pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight, media: info))
+            let shown = try XCTUnwrap(source.photos(in: folder).first { $0.id == original.id })
+            XCTAssertEqual(shown.kind, original.kind)
+            XCTAssertNotEqual(shown.fileURL, shown.originalURL)
+            XCTAssertEqual(before, try Data(contentsOf: shown.originalURL))
+            XCTAssertEqual(source.editRecipe(for: shown.id), recipe)
+            if timeline.isMovie {
+                XCTAssertEqual(shown.duration, 1, accuracy: 0.12)
+                XCTAssertEqual([shown.pixelWidth, shown.pixelHeight], [90, 160])
+                let audio = try await AVURLAsset(url: shown.fileURL).loadTracks(withMediaType: .audio)
+                XCTAssertFalse(audio.isEmpty)
+                let image = await ImagePipeline.shared.displayImage(for: shown, maxPixel: 160)
+                assertUpright(try XCTUnwrap(image), "edited portrait movie")
+            } else {
+                XCTAssertEqual([shown.pixelWidth, shown.pixelHeight], [100, 150])
+                let animation = try XCTUnwrap(AnimatedFrames(url: shown.fileURL, maxPixel: 300))
+                XCTAssertEqual(animation.count, 4)
+                let frame = await animation.frame(at: 2)
+                XCTAssertEqual(frame?.duration ?? 0, 0.2, accuracy: 0.01)
+            }
+        }
+        let manifest = try LibraryStore.backupManifest(of: source.container, appVersion: "test")
+        let backup = URL.temporaryDirectory.appendingPathComponent("edited-\(UUID().uuidString).zip")
+        files.append(backup)
+        let restored = try await Task.detached {
+            try BackupService.write(manifest, to: backup) { _ in }
+            return try BackupService.read(at: backup, skipping: []) { _ in }
+        }.value
+        XCTAssertEqual(target.applyRestore(restored)?.photos, 2)
+        for edited in target.photos(in: folder) {
+            XCTAssertTrue(edited.hasEdit)
+            XCTAssertEqual(target.editRecipe(for: edited.id), source.editRecipe(for: edited.id))
+            let originalInfo = await MediaFile.inspect(edited.originalURL)
+            let info = try XCTUnwrap(originalInfo)
+            XCTAssertEqual(edited.kind, info.kind)
+            XCTAssertTrue(target.applyEdit(photoID: edited.id, renderedFileName: nil, recipe: nil,
+                                           pixelWidth: info.pixelWidth, pixelHeight: info.pixelHeight, media: info))
+            let reverted = try XCTUnwrap(target.photos(in: folder).first { $0.id == edited.id })
+            XCTAssertFalse(reverted.hasEdit)
+            XCTAssertEqual(reverted.kind, info.kind)
+            XCTAssertEqual(reverted.duration, info.duration, accuracy: 0.1)
+            XCTAssertEqual(reverted.pixelWidth, info.pixelWidth)
+            XCTAssertEqual(reverted.fileURL, edited.originalURL)
+        }
+    }
+
     func testTheGridShowsTheirFirstFrame() async throws {
         let turned = ref(try await video(seconds: 1, transform: Self.upright), .video, duration: 1)
         let moving = ref(try gif(), .animation)
@@ -270,8 +367,13 @@ final class MediaTests: XCTestCase {
         view.stopFrames()
         try await Task.sleep(for: .milliseconds(200))
         let last = view.image
+        let position = view.framePosition
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(view.image === last)
+        XCTAssertNotNil(position.remaining)
+        view.startFrames(maxPixel: 300)
+        await waitUntil("the animation resumes") { view.image !== last }
+        view.stopFrames()
 
         view.show(ref(try gif(), .image))
         view.startFrames(maxPixel: 300)
@@ -416,6 +518,64 @@ final class MediaTests: XCTestCase {
         playback.togglePlay()
         XCTAssertFalse(playback.isPlaying, "it can still be stopped")
         playback.stop()
+    }
+
+    @MainActor
+    func testMixedSlideshowPausesAtTheCurrentFrame() async throws {
+        let movie = ref(try await video(seconds: 6), .video, duration: 6)
+        let animation = ref(try gif(frames: 15, delay: 0.12), .animation)
+        let still = ref(try file(SampleMedia.jpeg(SampleMedia.frame(0, of: 1, size: CGSize(width: 200, height: 100), hue: 0.2)),
+                                 "jpeg"), .image)
+        let session = SlideshowSession(photos: [movie, still, animation], startIndex: 0, shuffle: false, intervalIndex: 0,
+                                       origin: .preset(returnsToStart: false))
+        let (holder, window) = try makeView(movie)
+        let pager = SlideshowPagerView(session: session)
+        pager.frame = CGRect(x: 0, y: 0, width: 300, height: 600)
+        holder.superview?.addSubview(pager)
+        defer {
+            pager.removeFromSuperview()
+            window.isHidden = true
+        }
+        @MainActor func showCurrent() {
+            pager.update(preceding: session.preceding, current: session.current, upcoming: session.upcoming,
+                         maxPixel: 480, zoomTenths: nil)
+            pager.layoutIfNeeded()
+        }
+        showCurrent()
+        await waitUntil("the video plays") { session.video.time > 0.5 }
+        XCTAssertFalse(session.tick(0.6))
+        session.isTouching = true
+        XCTAssertFalse(session.video.isPlaying)
+        try await Task.sleep(for: .milliseconds(150))
+        let stopped = session.video.time
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(session.video.time, stopped, accuracy: 0.07)
+        XCTAssertFalse(session.tick(5))
+        session.isTouching = false
+        XCTAssertEqual(session.elapsed, 0.6, accuracy: 0.001)
+        await waitUntil("the same movie resumes") { session.video.time > stopped + 0.1 }
+        session.advance(fade: 0.2)
+        showCurrent()
+        XCTAssertNil(session.video.photoID)
+        let pages = pager.subviews.flatMap(\.subviews).compactMap { $0 as? SlidePageView }
+        let photo = try XCTUnwrap(pages.first { $0.ref?.id == still.id })
+        XCTAssertTrue(photo.isFading)
+        await waitUntil("only the photograph remains") { !photo.isFading && photo.imageView.image != nil }
+        session.moveForward()
+        showCurrent()
+        let gif = try XCTUnwrap(pages.first { $0.ref?.id == animation.id })
+        await waitUntil("GIF appears") { gif.imageView.showsFrames }
+        session.isTouching = true
+        let paused = gif.imageView.image
+        XCTAssertFalse(gif.imageView.runsFrames)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertTrue(paused === gif.imageView.image)
+        session.isTouching = false
+        await waitUntil("GIF continues") { gif.imageView.runsFrames && gif.imageView.image !== paused }
+        session.moveForward()
+        showCurrent()
+        XCTAssertFalse(gif.imageView.runsFrames)
+        XCTAssertEqual(session.video.photoID, movie.id)
     }
 
     @MainActor

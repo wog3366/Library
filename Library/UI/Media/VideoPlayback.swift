@@ -46,6 +46,9 @@ final class VideoPlayback {
     @ObservationIgnored private var orientation = UIImage.Orientation.up
     /// A video of the Photos app is played while it still comes from iCloud; if that fails, it is copied whole first.
     @ObservationIgnored private var isStreaming = false
+    @ObservationIgnored private var startingTime: Double = 0
+    /// If the page leaves again before its first frame, keep the position we were still seeking to.
+    var resumeTime: Double { time > 0 ? time : startingTime }
     @ObservationIgnored private var isScrubbing = false
     @ObservationIgnored private var isSeeking = false
     @ObservationIgnored private var scrubTarget: Double?
@@ -62,8 +65,8 @@ final class VideoPlayback {
 
     /// Plays the video of `ref` in `layer`; one that was only suspended goes on. So does one whose
     /// page was replaced (the screen was turned), in the layer of the new page.
-    func start(_ ref: PhotoRef, in layer: AVPlayerLayer) {
-        if photoID == ref.id {
+    func start(_ ref: PhotoRef, in layer: AVPlayerLayer, at seconds: Double = 0) {
+        if self.ref == ref {
             if self.layer !== layer {
                 self.layer?.player = nil
                 self.layer = layer
@@ -77,12 +80,13 @@ final class VideoPlayback {
         self.layer = layer
         photoID = ref.id
         duration = ref.duration
+        startingTime = seconds.isFinite && seconds > 0 && (duration == 0 || seconds < duration) ? seconds : 0
         isPlaying = true
         isWaiting = true
         let muted = isSlideshow || !Self.soundOn
         isMuted = muted
         player.isMuted = muted
-        layer.player = player
+        // The new layer must never receive the old item's last buffered frame.
         observePlayer()
         loading = Task { [weak self] in
             await PlaybackAudio.use(sound: !muted)
@@ -107,8 +111,8 @@ final class VideoPlayback {
         if let timeObserver { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         player.pause()
-        player.replaceCurrentItem(with: nil)
         layer?.player = nil
+        player.replaceCurrentItem(with: nil)
         layer = nil
         ref = nil
         orientation = .up
@@ -122,6 +126,7 @@ final class VideoPlayback {
         isWaiting = false
         hasFailed = false
         time = 0
+        startingTime = 0
         duration = 0
         if !isMuted { PlaybackAudio.release() }
         isMuted = true
@@ -152,13 +157,24 @@ final class VideoPlayback {
     private func open(_ asset: AVAsset) {
         let item = AVPlayerItem(asset: asset)
         item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard self?.player.currentItem === item else { return }
             self?.itemStatusChanged()
         }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: item)
-            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.reachedEnd() }.store(in: &subscriptions)
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                if self?.player.currentItem === item { self?.reachedEnd() }
+            }.store(in: &subscriptions)
         NotificationCenter.default.publisher(for: .AVPlayerItemFailedToPlayToEndTime, object: item)
-            .receive(on: DispatchQueue.main).sink { [weak self] _ in self?.failed() }.store(in: &subscriptions)
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                if self?.player.currentItem === item { self?.failed() }
+            }.store(in: &subscriptions)
+        if startingTime > 0 {
+            let target = CMTime(seconds: startingTime, preferredTimescale: 600)
+            item.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        }
+        player.automaticallyWaitsToMinimizeStalling = isStreaming
         player.replaceCurrentItem(with: item)
+        layer?.player = player
         if isPlaying { player.play() }
         Task { [weak self] in
             let sounds = try? await asset.loadTracks(withMediaType: .audio)
@@ -201,8 +217,11 @@ final class VideoPlayback {
             .receive(on: DispatchQueue.main).sink { [weak self] _ in
                 if !AppLock.shared.isLocked { self?.resume() }
             }.store(in: &subscriptions)
+        let observed = ref
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] time in
-            MainActor.assumeIsolated { self?.timeChanged(time.seconds) }
+            MainActor.assumeIsolated {
+                if self?.ref == observed { self?.timeChanged(time.seconds) }
+            }
         }
     }
 
@@ -256,6 +275,7 @@ final class VideoPlayback {
     private func timeChanged(_ seconds: Double) {
         guard !isScrubbing, seconds.isFinite, player.currentItem != nil else { return }
         time = max(seconds, 0)
+        if time > 0 { startingTime = 0 }
     }
 
     private func reachedEnd() {
@@ -283,7 +303,7 @@ final class VideoPlayback {
             isWaiting = true
             return
         }
-        if duration > 0, time >= duration - 0.05 {
+        if duration > 0, time >= duration {
             time = 0
             player.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
         }
@@ -374,6 +394,10 @@ enum PlaybackAudio {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             queue.async {
                 let session = AVAudioSession.sharedInstance()
+                if session.category == (sound ? .playback : .ambient) {
+                    continuation.resume()
+                    return
+                }
                 if sound {
                     try? session.setCategory(.playback, mode: .moviePlayback)
                 } else {

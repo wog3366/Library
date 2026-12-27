@@ -38,7 +38,16 @@ final class SlideshowSession {
     /// pausing the slideshow.
     private(set) var isHeld = false
     // Set by the pager, read by the clock.
-    @ObservationIgnored var isTouching = false
+    @ObservationIgnored var isTouching = false {
+        didSet { if isTouching != oldValue { syncPlayback() } }
+    }
+    @ObservationIgnored var onPlaybackChange: (() -> Void)?
+    var pausesMedia: Bool { isTouching || isPaused || isHeld }
+
+    private func syncPlayback() {
+        if pausesMedia { video.pause() } else { video.play() }
+        onPlaybackChange?()
+    }
     #if DEBUG
     /// What the last swipes did, shown to the UI tests (`debug.gesture`) when a swipe goes wrong.
     var debugGesture = ""
@@ -154,8 +163,7 @@ final class SlideshowSession {
             sequence = SlideshowSequence(count: photos.count, shuffle: requested, start: currentIndex)
             refreshIndices()
         }
-        isPaused ? video.pause() : video.play()
-        elapsed = 0
+        syncPlayback()
         scheduleChromeHide()
     }
 
@@ -164,11 +172,11 @@ final class SlideshowSession {
         requested == shuffle && !isPaused
     }
 
-    /// Sharing or the delete confirmation keeps the photo on screen; afterwards it stays a whole interval.
+    /// Sharing or the delete confirmation holds the current position.
     func setHeld(_ held: Bool) {
         guard held != isHeld else { return }
         isHeld = held
-        elapsed = 0
+        syncPlayback()
         if held {
             chromeHideTask?.cancel()
         } else {

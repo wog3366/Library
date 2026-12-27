@@ -148,7 +148,7 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
             isAdjustingOffset = false
             scrollToCurrent()
             updatePlayback()
-        } else if newID != currentID {
+        } else if newID != currentID, !collectionView.isDragging, !collectionView.isDecelerating {
             currentID = newID
             scrollToCurrent()
             updatePlayback()
@@ -189,6 +189,9 @@ final class PhotoPagerView: UIView, UICollectionViewDataSource, UICollectionView
         let cell = playsMedia ? currentCell() : nil
         for other in collectionView.visibleCells.compactMap({ $0 as? ZoomCell }) where other !== cell {
             other.imageView.stopFrames()
+            if let id = other.photoID, video.photoID == id, other.frame.intersects(collectionView.bounds) {
+                other.imageView.holdFrame(video.freeze())
+            }
         }
         if let cell, let ref = cell.ref, ref.kind == .video {
             video.start(ref, in: cell.imageView.playerLayer)

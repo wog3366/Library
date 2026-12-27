@@ -30,8 +30,7 @@ struct PhotoRef: Identifiable, Hashable, Sendable {
     /// In the Photos app of this iPhone, not stored in Library.
     var isOnDevice: Bool { device != nil }
 
-    /// Only pictures stored in Library can be edited.
-    var canBeEdited: Bool { kind == .image && !isOnDevice }
+    var canBeEdited: Bool { !isOnDevice }
 
     var aspectRatio: CGFloat {
         guard pixelWidth > 0, pixelHeight > 0 else { return 1 }

@@ -174,7 +174,7 @@
 "%lld枚を保存しました" = "Gesicherte Fotos: %lld";
 "%lld枚は保存できませんでした。" = "%lld Fotos konnten nicht gesichert werden.";
 "保存できませんでした。" = "Konnte nicht gesichert werden.";
-"このページから保存できる画像が見つかりませんでした。画像だけを開いたページで共有してください。" = "Auf dieser Seite wurden keine sicherbaren Bilder gefunden. Teile eine Seite, die nur das Bild zeigt.";
+"保存できる画像や動画が見つかりませんでした。元のファイルか、ファイルへの直接リンクを共有してください。" = "Kein Bild oder Video zum Herunterladen gefunden. Teile die Originaldatei oder einen direkten Link dazu.";
 "日本語" = "日本語";
 "简体中文" = "简体中文";
 "繁體中文" = "繁體中文";
@@ -288,3 +288,8 @@
 "広告なし・枚数の制限なし" = "Ohne Werbung und Begrenzung";
 "見る" = "Ansehen";
 "プラン" = "Version";
+"長さとサイズ" = "Dauer und Größe";
+"開始" = "Start";
+"終了" = "Ende";
+"サイズ" = "Größe";
+"画面内すべての動画を再生" = "Alle sichtbaren Videos abspielen";

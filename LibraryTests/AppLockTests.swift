@@ -109,7 +109,7 @@ final class AppLockTests: XCTestCase {
         var seen: [String] = []
         lock.onChange = { seen.append(lock.isLocked ? "locked" : lock.isCovered ? "covered" : "open") }
         // The control center, or the app switcher, and back.
-        lock.cover()
+        lock.cover(inBackground: false)
         lock.cover()
         await lock.appeared().value
         XCTAssertEqual(seen, ["covered", "open"])
@@ -145,6 +145,10 @@ final class AppLockTests: XCTestCase {
         defaults.set(true, forKey: SettingsKeys.hidesInBackground)
         let lock = open()
         XCTAssertFalse(lock.isCovered, "not while it starts")
+        lock.cover(inBackground: false)
+        XCTAssertFalse(lock.isCovered, "the app switcher alone leaves the contents visible")
+        await lock.appeared().value
+        XCTAssertFalse(lock.isCovered)
         var seen: [Bool] = []
         lock.onChange = { seen.append(lock.isCovered) }
         lock.cover()
