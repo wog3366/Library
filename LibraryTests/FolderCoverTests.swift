@@ -67,31 +67,36 @@ final class FolderCoverTests: XCTestCase {
         let a = try XCTUnwrap(source.createFolder(named: "A"))
         let photos = try insertPhotos(2, in: a, store: source, start: 1_000_000)
         source.setCover(photos[0].id, for: a)
-        source.createPreset(name: "1", folderIDs: [a], shuffle: false, returnsToStart: true)
+        source.createPreset(name: "1", folderIDs: [a], shuffle: false, returnsToStart: true, verticalScroll: true)
         let preset = try XCTUnwrap(source.presets.first)
         XCTAssertTrue(preset.returnsToStart)
+        XCTAssertTrue(preset.verticalScroll)
         let manifest = try LibraryStore.backupManifest(of: source.container, appVersion: "test")
         XCTAssertEqual(manifest.folders.first { $0.id == a }?.coverPhotoID, photos[0].id)
         XCTAssertEqual(manifest.presets.first?.returnsToStart, true)
+        XCTAssertEqual(manifest.presets.first?.verticalScroll, true)
 
         let target = try makeStore()
         XCTAssertNotNil(target.applyRestore(BackupService.Restored(manifest: manifest, photos: [], failed: 0)))
         let folders = try target.container.mainContext.fetch(FetchDescriptor<Folder>())
         XCTAssertEqual(folders.first { $0.id == a }?.coverPhotoID, photos[0].id)
         XCTAssertEqual(target.presets.first?.returnsToStart, true)
+        XCTAssertEqual(target.presets.first?.verticalScroll, true)
 
         // A backup from before 1.0.6 has neither.
         let json = try JSONEncoder().encode(manifest)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with: json) as? [String: Any])
         object["folders"] = (object["folders"] as? [[String: Any]])?.map { $0.filter { $0.key != "coverPhotoID" } }
-        object["presets"] = (object["presets"] as? [[String: Any]])?.map { $0.filter { $0.key != "returnsToStart" } }
+        object["presets"] = (object["presets"] as? [[String: Any]])?.map { $0.filter { $0.key != "returnsToStart" && $0.key != "verticalScroll" } }
         let old = try JSONDecoder().decode(BackupManifest.self, from: JSONSerialization.data(withJSONObject: object))
         let fresh = try makeStore()
         XCTAssertNotNil(fresh.applyRestore(BackupService.Restored(manifest: old, photos: [], failed: 0)))
         XCTAssertEqual(fresh.presets.first?.returnsToStart, false)
+        XCTAssertEqual(fresh.presets.first?.verticalScroll, false)
 
         // Editing the slideshow changes it.
-        source.updatePreset(preset.id, name: "1", folderIDs: [a], shuffle: false, returnsToStart: false)
+        source.updatePreset(preset.id, name: "1", folderIDs: [a], shuffle: false, returnsToStart: false, verticalScroll: false)
         XCTAssertEqual(source.presets.first?.returnsToStart, false)
+        XCTAssertEqual(source.presets.first?.verticalScroll, false)
     }
 }

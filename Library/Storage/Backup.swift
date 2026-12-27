@@ -54,6 +54,7 @@ struct BackupManifest: Codable, Sendable {
         var sortIndex: Double?
         /// Whether it goes back to where it was started when it ends (1.0.6 and later).
         var returnsToStart: Bool?
+        var verticalScroll: Bool?
     }
 
     var format = BackupManifest.formatName

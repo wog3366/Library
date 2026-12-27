@@ -240,6 +240,68 @@ final class MediaTests: XCTestCase {
     // MARK: - Pictures of them
 
     @MainActor
+    func testMoviePreviewLoopsAndFollowsBothHandlesWithoutPausing() async throws {
+        let url = try await video(seconds: 3)
+        let preview = MotionPreview(url: url, timeline: MotionTimeline(duration: 3))
+        defer { preview.stop() }
+        let player = try XCTUnwrap(preview.player)
+        var recipe = EditRecipe()
+        recipe.trimStart = 0.4
+        recipe.trimEnd = 1.2
+        preview.play(recipe)
+        await waitUntil("movie runs through the selection") { (0.8..<1.2).contains(player.currentTime().seconds) }
+        await waitUntil("movie loops to the selected start") { (0.39..<0.7).contains(player.currentTime().seconds) }
+        recipe.trimEnd = 2.8
+        preview.show(recipe, end: true)
+        recipe.trimStart = 1.5
+        preview.show(recipe)
+        XCTAssertTrue(preview.playing)
+        await waitUntil("movie reaches the new end") { (2.1..<2.8).contains(player.currentTime().seconds) }
+        recipe.trimEnd = 1.95
+        preview.show(recipe, end: true)
+        XCTAssertTrue(preview.playing)
+        await waitUntil("the new shorter clip plays") { (1.6..<1.94).contains(player.currentTime().seconds) }
+        let limit = try XCTUnwrap(player.currentItem).forwardPlaybackEndTime
+        XCTAssertEqual(limit.seconds, 1.95, accuracy: 0.001)
+        preview.stop()
+        recipe.trimStart = 0.6
+        preview.show(recipe)
+        await waitUntil("the paused movie shows the handle") { abs(player.currentTime().seconds - 0.6) < 0.04 }
+        XCTAssertFalse(preview.playing)
+        XCTAssertEqual(player.rate, 0)
+    }
+
+    @MainActor
+    func testGIFPreviewLoopsAndFollowsTheSelection() async throws {
+        let url = try gif(frames: 8, delay: 0.16)
+        let (_, timeline) = try await MotionRenderer.source(at: url)
+        let preview = MotionPreview(url: url, timeline: timeline)
+        defer { preview.stop() }
+        var recipe = EditRecipe()
+        recipe.trimStart = timeline.boundaries[1]
+        recipe.trimEnd = timeline.boundaries[4]
+        preview.play(recipe)
+        await waitUntil("third frame") { preview.frameIndex == 3 }
+        await waitUntil("back to the first selected frame") { preview.frameIndex == 1 }
+        recipe.trimEnd = timeline.boundaries[7]
+        preview.show(recipe, end: true)
+        recipe.trimStart = timeline.boundaries[4]
+        preview.show(recipe)
+        XCTAssertTrue(preview.playing)
+        await waitUntil("new last frame") { preview.frameIndex == 6 }
+        recipe.trimEnd = timeline.boundaries[6]
+        preview.show(recipe, end: true)
+        await waitUntil("new first frame") { preview.frameIndex == 4 }
+        await waitUntil("still playing") { preview.frameIndex == 5 }
+        preview.stop()
+        preview.show(recipe)
+        await waitUntil("the paused GIF shows the handle") { preview.frameIndex == 4 }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(preview.frameIndex, 4)
+        XCTAssertFalse(preview.playing)
+    }
+
+    @MainActor
     func testEditedMotionSurvivesBackupAndRevertsToTheUntouchedOriginal() async throws {
         let source = try makeMemoryStore()
         let target = try makeMemoryStore()

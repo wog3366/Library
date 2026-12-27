@@ -123,6 +123,34 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
         setNeedsLayout()
     }
 
+    /// The viewer owns this picture until its closing animation lands back on the page.
+    var viewerID: UUID? {
+        didSet {
+            guard viewerID != oldValue else { return }
+            if let oldValue { pages[oldValue]?.imageView.isHidden = false }
+            if let viewerID { pages[viewerID]?.imageView.isHidden = true }
+            if oldValue != nil { revealID = viewerID }
+            setNeedsLayout()
+        }
+    }
+    private var revealID: UUID?
+
+    func pageFrame(for id: UUID) -> CGRect? {
+        guard let page = pages[id], page.isOnScreen, let window else { return nil }
+        return page.convert(page.bounds, to: window)
+    }
+
+    /// Follow horizontal paging behind the viewer. Leave an already visible photo where it was.
+    private func followViewer() {
+        guard let id = revealID else { return }
+        revealID = nil
+        guard let index = photos.firstIndex(where: { $0.id == id }), index < layout.count else { return }
+        let middle = layout.frame(at: index).midY * zoomScale
+        guard middle < bounds.minY + contentInset.top || middle > bounds.maxY - contentInset.bottom else { return }
+        startID = nil
+        contentOffset = clamped(CGPoint(x: contentOffset.x, y: middle - bounds.height / 2), at: zoomScale)
+    }
+
     /// Stops what moves; the view is not used again.
     func close() {
         playsMedia = false
@@ -165,6 +193,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
                 followBar()
             }
         }
+        followViewer()
         updatePages()
         updatePlace()
         updateEdgeEffect()
@@ -290,6 +319,7 @@ final class ReaderScrollView: UIScrollView, UIScrollViewDelegate, UIGestureRecog
             page.index = index
             page.frame = layout.frame(at: index)
             page.show(ref)
+            page.imageView.isHidden = ref.id == viewerID
             page.layoutIfNeeded()
             strip.addSubview(page)
         }

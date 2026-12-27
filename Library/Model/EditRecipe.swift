@@ -78,6 +78,7 @@ struct EditRecipe: Codable, Equatable, Sendable {
     // Seconds in the untouched original. Zero end means through the last frame.
     var trimStart = 0.0
     var trimEnd = 0.0
+    // Preserve the resolution of edits made with the size control in 1.3.2.
     var outputScale = 1.0
 
     enum CodingKeys: String, CodingKey {

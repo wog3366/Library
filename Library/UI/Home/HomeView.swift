@@ -12,6 +12,7 @@ struct HomeView: View {
     @AppStorage(SettingsKeys.folderSort) private var folderSortRaw = FolderSort.createdNewest.rawValue
     @AppStorage(SettingsKeys.homeColumns) private var storedColumns = 4
     @State private var showingSettings = false
+    @State private var reader: ReaderModel?
     @State private var nameAlert: NameAlert?
     @State private var nameText = ""
     @State private var deletingFolder: FolderSummary?
@@ -131,6 +132,7 @@ struct HomeView: View {
         .accessibilityIdentifier("home.scroll")
         .scrollDisabled(pinchBaseColumns != nil)
         .navigationTitle("Library")
+        .navigationDestination(item: $reader) { ReaderView(model: $0) }
         .toolbarTitleDisplayMode(.inlineLarge)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -287,6 +289,10 @@ struct HomeView: View {
         guard !photos.isEmpty else {
             library.alert = AppAlert(title: String(localized: "写真がありません"),
                                      message: String(localized: "「\(preset.name)」のフォルダに写真がありません。"))
+            return
+        }
+        if preset.verticalScroll {
+            reader = ReaderModel(preset: preset, photos: photos)
             return
         }
         app.startSlideshow(photos: photos, startID: nil, shuffle: preset.shuffle,
@@ -463,7 +469,7 @@ struct PresetChip: View {
     var body: some View {
         Button(action: onPlay) {
             HStack(spacing: 7) {
-                Image(systemName: preset.shuffle ? "shuffle" : "play.fill")
+                Image(systemName: preset.symbol)
                     .font(.footnote.weight(.bold))
                 Text(preset.name)
                     .font(.subheadline.weight(.semibold))

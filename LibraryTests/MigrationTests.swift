@@ -244,6 +244,7 @@ final class MigrationTests: XCTestCase {
         XCTAssertEqual(presets.map(\.name), ["旅行の写真"])
         XCTAssertEqual(presets.first?.folderIDs, [folderID])
         XCTAssertEqual(presets.first?.sortIndex, 0)
+        XCTAssertEqual(presets.first?.verticalScroll, false)
     }
 
     /// 1.1.0 and 1.2.0 could show a Google account. Its folders are gone; what was saved from them stays.

@@ -321,19 +321,19 @@ struct PhotoEditorView: View {
             Group {
                 if mode == .crop {
                     cropPanel
-                } else if let motion, let source {
-                    MotionControls(preview: motion, originalSize: source.fullSize, recipe: $recipe)
+                } else if let motion {
+                    MotionControls(preview: motion, recipe: $recipe)
                 } else {
                     adjustPanel
                 }
             }
-            .frame(height: 150)
+            .frame(height: mode == .adjust && motion != nil ? 104 : 150)
             .transition(.opacity)
 
             Picker("編集の種類", selection: modeBinding) {
                 ForEach(Mode.allCases) { mode in
                     if mode == .adjust, photo.kind != .image {
-                        Text("長さとサイズ").tag(mode)
+                        Text("長さ").tag(mode)
                     } else {
                         Text(mode.title).tag(mode)
                     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The photos of one folder as square thumbnails. Pinch to change between 1 and 10 columns.
-/// Long-press a photo for share / move / thumbnail / delete. In selection mode a sideways swipe selects
+/// Long-press a photo for share / edit / move / thumbnail / delete. In selection mode a sideways swipe selects
 /// a range. A long-pressed photo can be dragged (`ScrollViewGridInteractions`): with the "カスタム"
 /// order it is rearranged, with the others it only follows the finger and goes back, as in Photos.
 /// "縦スクロール" shows them whole, one under the other (`ReaderView`).
@@ -31,6 +31,7 @@ struct FolderGridView: View {
     @State private var showingImporter = false
     @State private var confirmingDelete = false
     @State private var menuDeleteID: UUID?
+    @State private var editing: PhotoRef?
     @State private var movingIDs = Set<UUID>()
     @State private var showingMoveSheet = false
     /// "縦スクロール", while it is open.
@@ -71,6 +72,9 @@ struct FolderGridView: View {
             .toolbar { toolbarContent }
             .navigationDestination(item: $reader) { ReaderView(model: $0) }
             .photoImporter(isPresented: $showingImporter, folderID: folderID, library: library)
+            .fullScreenCover(item: $editing) { photo in
+                PhotoEditorView(photo: photo)
+            }
             .sheet(isPresented: $showingMoveSheet) {
                 MoveToFolderSheet(currentFolderID: folderID, count: movingIDs.count) { target in
                     move(movingIDs, to: target)
@@ -312,13 +316,8 @@ struct FolderGridView: View {
             .accessibilityAction(named: "列を増やす") { applyColumns(min(columns + 1, 10), keeping: ref.id, at: 0.5) }
             .accessibilityActions {
                 if !selecting {
-                    Button("共有") { share(ref.id) }
-                    Button("フォルダへ移動") { startMove(ref.id) }
-                    Button("サムネイルに設定") { library.setCover(ref.id, for: folderID) }
-                    if source == nil {
-                        Button("削除") { menuDeleteID = ref.id }
-                    } else {
-                        Button("非表示") { library.deletePhotos([ref.id]) }
+                    ForEach(photoMenu(ref.id), id: \.title) { item in
+                        Button(item.title, action: item.action)
                     }
                 }
                 if isCustomOrder && !selecting {
@@ -358,8 +357,9 @@ struct FolderGridView: View {
 
     /// The long-press menu of one photo.
     private func photoMenu(_ id: UUID) -> [GridMenuItem] {
-        GridMenuItem.photo(id: id, folderID: folderID, isOnDevice: source != nil, library: library,
-                           onShare: { share(id) }, onMove: { startMove(id) }, onDelete: { menuDeleteID = id })
+        guard let photo = model.photo(id: id) else { return [] }
+        return GridMenuItem.photo(photo, library: library, onEdit: { editing = photo },
+                                  onShare: { share(id) }, onMove: { startMove(id) }, onDelete: { menuDeleteID = id })
     }
 
     private func share(_ id: UUID) {
@@ -840,19 +840,25 @@ struct FolderRow: View {
 
 extension GridMenuItem {
     @MainActor
-    static func photo(id: UUID, folderID: UUID, isOnDevice: Bool, library: LibraryStore,
+    static func photo(_ photo: PhotoRef, library: LibraryStore, onEdit: @escaping () -> Void,
                       onShare: @escaping () -> Void, onMove: @escaping () -> Void,
                       onDelete: @escaping () -> Void) -> [GridMenuItem] {
-        let remove = !isOnDevice
-            ? GridMenuItem(title: String(localized: "削除"), systemImage: "trash", isDestructive: true) { onDelete() }
-            : GridMenuItem(title: String(localized: "非表示"), systemImage: "eye.slash") { library.deletePhotos([id]) }
-        return [
-            GridMenuItem(title: String(localized: "共有"), systemImage: "square.and.arrow.up") { onShare() },
-            GridMenuItem(title: String(localized: "フォルダへ移動"), systemImage: "folder") { onMove() },
-            GridMenuItem(title: String(localized: "サムネイルに設定"), systemImage: "pin") {
-                library.setCover(id, for: folderID)
-            },
-            remove,
-        ]
+        var items = [GridMenuItem(title: String(localized: "共有"), systemImage: "square.and.arrow.up", action: onShare)]
+        if photo.canBeEdited {
+            items.append(GridMenuItem(title: String(localized: "編集"), systemImage: "slider.horizontal.3", action: onEdit))
+        }
+        items.append(GridMenuItem(title: String(localized: "フォルダへ移動"), systemImage: "folder", action: onMove))
+        items.append(GridMenuItem(title: String(localized: "サムネイルに設定"), systemImage: "pin") {
+            library.setCover(photo.id, for: photo.folderID)
+        })
+        if photo.isOnDevice {
+            items.append(GridMenuItem(title: String(localized: "非表示"), systemImage: "eye.slash") {
+                library.deletePhotos([photo.id])
+            })
+        } else {
+            items.append(GridMenuItem(title: String(localized: "削除"), systemImage: "trash",
+                                      isDestructive: true, action: onDelete))
+        }
+        return items
     }
 }

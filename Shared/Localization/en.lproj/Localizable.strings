@@ -288,8 +288,8 @@
 "広告なし・枚数の制限なし" = "No ads, no photo limit";
 "見る" = "View";
 "プラン" = "Plan";
-"長さとサイズ" = "Duration & Size";
+"長さ" = "Duration";
 "開始" = "Start";
 "終了" = "End";
-"サイズ" = "Size";
+"縦スクロールで開く" = "Open in Vertical Scroll";
 "画面内すべての動画を再生" = "Play All Visible Videos";

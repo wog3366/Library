@@ -27,6 +27,8 @@ final class ReaderPage: UIView {
     private var loading: Task<Void, Never>?
     /// Photos of the Photos app only, once one has to be waited for.
     private var status: DeviceStatusView?
+    private var menuVisible = false
+    private var pendingAction: (() -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -147,10 +149,12 @@ extension ReaderPage: UIContextMenuInteractionDelegate {
                                 configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard let ref else { return nil }
         let items = menu(ref)
-        let frame = imageView.image
+        let frame = imageView.image ?? ImagePipeline.shared.bestCachedImage(for: ref)
         return UIContextMenuConfiguration(identifier: ref.id.uuidString as NSString, previewProvider: {
             let controller = UIViewController()
             let image = UIImageView(image: frame)
+            // UIKit enlarges this very view on commit. Match the full-screen viewer, including its margins.
+            image.backgroundColor = .systemBackground
             image.contentMode = .scaleAspectFit
             image.isAccessibilityElement = true
             image.accessibilityLabel = ref.accessibilityDescription
@@ -158,19 +162,44 @@ extension ReaderPage: UIContextMenuInteractionDelegate {
             controller.preferredContentSize = ViewerGeometry.fitRect(aspect: ref.aspectRatio(shownIn: frame),
                                                                      in: CGRect(x: 0, y: 0, width: 420, height: 580)).size
             return controller
-        }) { _ in
+        }) { [weak self] _ in
             UIMenu(children: items.map { item in
                 UIAction(title: item.title, image: UIImage(systemName: item.systemImage),
-                         attributes: item.isDestructive ? .destructive : []) { _ in item.action() }
+                         attributes: item.isDestructive ? .destructive : []) { [weak self] _ in
+                    if let self, self.menuVisible { self.pendingAction = item.action }
+                    else { item.action() }
+                }
             })
         }
+    }
+
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                willDisplayMenuFor configuration: UIContextMenuConfiguration,
+                                animator: (any UIContextMenuInteractionAnimating)?) {
+        menuVisible = true
+    }
+
+    // Present editors, sheets and alerts only once the menu has finished leaving.
+    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                willEndFor configuration: UIContextMenuConfiguration,
+                                animator: (any UIContextMenuInteractionAnimating)?) {
+        let finish = { [weak self] in
+            guard let self else { return }
+            self.menuVisible = false
+            let action = self.pendingAction
+            self.pendingAction = nil
+            action?()
+        }
+        if let animator { animator.addCompletion(finish) } else { finish() }
     }
 
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                 willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration,
                                 animator: any UIContextMenuInteractionCommitAnimating) {
         guard let ref, (configuration.identifier as? NSString) == ref.id.uuidString as NSString else { return }
-        animator.preferredCommitStyle = .dismiss
-        animator.addCompletion { [open] in open(ref) }
+        // Install the pager underneath the expanding preview. Waiting for dismissal would
+        // briefly show the scroll view again and then cut to the full-screen photo.
+        animator.preferredCommitStyle = .pop
+        animator.addAnimations { [open] in open(ref) }
     }
 }

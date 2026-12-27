@@ -110,6 +110,8 @@ final class SlideshowPreset {
     /// When it ends: true goes back to the screen it was started from, false (the default, and older
     /// slideshows) opens the photo it ended on. Added in 1.0.6.
     var returnsToStart: Bool = false
+    /// Older presets keep starting the slideshow.
+    var verticalScroll: Bool = false
 
     init(id: UUID = UUID(), name: String, folderIDs: [UUID], shuffle: Bool, createdAt: Date = .now) {
         self.id = id

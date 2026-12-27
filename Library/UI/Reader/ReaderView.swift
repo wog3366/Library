@@ -6,26 +6,56 @@ import SwiftUI
 @MainActor
 @Observable
 final class ReaderModel: Hashable {
-    /// The grid it was opened from, which is told the photo shown to be there on the way back.
-    let grid: FolderPhotosModel
+    @MainActor
+    enum Source {
+        case folder(FolderPhotosModel)
+        case preset(PresetSummary)
+
+        var id: UUID {
+            switch self {
+            case .folder(let grid): grid.folderID
+            case .preset(let preset): preset.id
+            }
+        }
+    }
+
+    let source: Source
+    @ObservationIgnored weak var scrollView: ReaderScrollView?
     private(set) var photos: [PhotoRef]
-    /// Nil once they were shuffled.
+    /// Nil uses each folder's own order, or a temporary shuffle.
     private(set) var sort: PhotoSort?
+    private var shuffled = false
     /// Rises with every change of the photos, and `arrangements` with every order chosen.
     private(set) var version = 0
     private(set) var arrangements = 0
     let startID: UUID?
 
     init(grid: FolderPhotosModel, sort: PhotoSort) {
-        self.grid = grid
+        source = .folder(grid)
         self.sort = sort
         photos = grid.photos
         startID = grid.firstVisibleID
     }
 
+    init(preset: PresetSummary, photos: [PhotoRef]) {
+        source = .preset(preset)
+        sort = nil
+        startID = nil
+        shuffled = preset.shuffle
+        self.photos = preset.shuffle ? photos.shuffled() : photos
+    }
+
+    private func fetch(from library: LibraryStore) -> [PhotoRef] {
+        switch source {
+        case .folder(let grid): library.photos(in: grid.folderID, sort: sort)
+        case .preset(let preset): library.photos(inFolders: preset.folderIDs, sort: sort)
+        }
+    }
+
     func arrange(by sort: PhotoSort, from library: LibraryStore) {
         self.sort = sort
-        photos = library.photos(in: grid.folderID, sort: sort)
+        shuffled = false
+        photos = fetch(from: library)
         version += 1
         arrangements += 1
     }
@@ -33,6 +63,7 @@ final class ReaderModel: Hashable {
     /// Deals a new order every time.
     func shuffle() {
         sort = nil
+        shuffled = true
         photos.shuffle()
         version += 1
         arrangements += 1
@@ -40,8 +71,8 @@ final class ReaderModel: Hashable {
 
     /// Photos came, went or changed. A shuffled order stays, with the new ones at its end.
     func reload(from library: LibraryStore) {
-        var fresh = library.photos(in: grid.folderID, sort: sort)
-        if sort == nil {
+        var fresh = fetch(from: library)
+        if shuffled {
             let byID = Dictionary(fresh.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
             let known = Set(photos.map(\.id))
             fresh = photos.compactMap { byID[$0.id] } + fresh.filter { !known.contains($0.id) }
@@ -66,6 +97,7 @@ struct ReaderView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(AppModel.self) private var app
     @Environment(DeviceLibrary.self) private var device
+    @State private var editing: PhotoRef?
     @State private var moving: PhotoRef?
     @State private var deleting: PhotoRef?
     @Environment(\.dismiss) private var dismiss
@@ -75,14 +107,16 @@ struct ReaderView: View {
 
     var body: some View {
         ReaderPhotos(model: model, version: model.version, showsBar: chromeVisible,
-                     playsMedia: app.viewer == nil && app.slideshow == nil && scenePhase == .active && !AppLock.shared.isLocked,
+                     viewerID: app.viewer?.currentID,
+                     playsMedia: editing == nil && app.viewer == nil && app.slideshow == nil
+                         && scenePhase == .active && !AppLock.shared.isLocked,
                      playAll: playAll,
                      menu: menu, open: open,
                      onTap: { showChrome(!chromeVisible) }, onScroll: { showChrome($0) })
         .ignoresSafeArea()
         // The same without the buttons: between the photos it would flicker with every turn of the scrolling.
         .background(Color(.systemBackground), ignoresSafeAreaEdges: .all)
-        .navigationTitle(library.folder(id: model.grid.folderID)?.name ?? "")
+        .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(removing: .title)
         .toolbar {
@@ -90,10 +124,6 @@ struct ReaderView: View {
                 Menu {
                     Section("並び順") {
                         ForEach(sorts.filter { $0 != .random }) { sortToggle($0) }
-                    }
-                    Section {
-                        Toggle("画面内すべての動画を再生", isOn: $playAll)
-                            .accessibilityIdentifier("reader.playAll")
                     }
                 } label: {
                     Label("並び順", systemImage: "line.3.horizontal.decrease")
@@ -106,6 +136,9 @@ struct ReaderView: View {
                 }
                 .accessibilityIdentifier("reader.shuffle")
             }
+        }
+        .fullScreenCover(item: $editing, onDismiss: { model.reload(from: library) }) { photo in
+            PhotoEditorView(photo: photo)
         }
         .sheet(item: $moving) { photo in
             MoveToFolderSheet(currentFolderID: photo.folderID, count: 1) { folder in
@@ -122,7 +155,8 @@ struct ReaderView: View {
             Text("Library から完全に削除されます。この操作は取り消せません。")
         }
         // Also when it goes back to the home screen at once, where the photo grid does not notice.
-        .onDisappear { app.isReading = false }
+        .onAppear { app.isReading = true }
+        .onDisappear { if editing == nil { app.isReading = false } }
         .statusBarHidden(!chromeVisible)
         .persistentSystemOverlays(chromeVisible ? .automatic : .hidden)
         .onChange(of: library.version) {
@@ -132,12 +166,13 @@ struct ReaderView: View {
     }
 
     private func menu(_ photo: PhotoRef) -> [GridMenuItem] {
-        GridMenuItem.photo(id: photo.id, folderID: photo.folderID, isOnDevice: photo.isOnDevice, library: library,
+        GridMenuItem.photo(photo, library: library, onEdit: { editing = photo },
                            onShare: { ExportService.share([photo], library: library) },
                            onMove: { moving = photo }, onDelete: { deleting = photo })
     }
 
     private func open(_ photo: PhotoRef) {
+        guard app.viewer == nil else { return }
         app.openViewer(folder: FolderPhotosModel(reader: model), photoID: photo.id, animated: false)
     }
 
@@ -146,7 +181,19 @@ struct ReaderView: View {
         withAnimation(.easeInOut(duration: 0.2)) { chromeVisible = isVisible }
     }
 
-    private var sorts: [PhotoSort] { library.folder(id: model.grid.folderID)?.photoSorts ?? PhotoSort.allCases }
+    private var title: String {
+        switch model.source {
+        case .folder(let grid): library.folder(id: grid.folderID)?.name ?? ""
+        case .preset(let preset): preset.name
+        }
+    }
+
+    private var sorts: [PhotoSort] {
+        switch model.source {
+        case .folder(let grid): library.folder(id: grid.folderID)?.photoSorts ?? PhotoSort.allCases
+        case .preset: PhotoSort.allCases.filter { $0 != .custom }
+        }
+    }
 
     private func sortToggle(_ sort: PhotoSort) -> some View {
         Toggle(sort.title, isOn: Binding(get: { model.sort == sort },
@@ -158,6 +205,7 @@ private struct ReaderPhotos: UIViewControllerRepresentable {
     let model: ReaderModel
     let version: Int
     let showsBar: Bool
+    let viewerID: UUID?
     let playsMedia: Bool
     let playAll: Bool
     let menu: (PhotoRef) -> [GridMenuItem]
@@ -175,13 +223,17 @@ private struct ReaderPhotos: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> ReaderController {
         let controller = ReaderController()
         controller.photos.accessibilityIdentifier = "reader.scroll"
-        controller.photos.onCurrent = { [grid = model.grid] in grid.readerPhotoID = $0 }
+        model.scrollView = controller.photos
+        if case .folder(let grid) = model.source {
+            controller.photos.onCurrent = { grid.readerPhotoID = $0 }
+        }
         return controller
     }
 
     func updateUIViewController(_ controller: ReaderController, context: Context) {
         controller.showBar(showsBar)
         let view = controller.photos
+        view.viewerID = viewerID
         view.playAll = playAll
         view.playsMedia = playsMedia
         view.menu = menu
@@ -225,6 +277,12 @@ private final class ReaderController: UIViewController {
             self.photos.showsBar = shows
             self.bar?.alpha = shows ? 1 : 0
         }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        // Returning from the editor also restores the way the bar was before it opened.
+        if !photos.showsBar { navigationController?.navigationBar.alpha = 0 }
     }
 
     /// The screen it goes back to has the same bar, unless the swipe is not carried through.

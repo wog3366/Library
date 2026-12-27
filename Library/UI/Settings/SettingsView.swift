@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Settings, in this order: Library Pro (not in the owner's own Library), 表示, ライブラリ, 連携,
 /// パスコードロック, カスタムスライドショー, スライドショー (a page of its own, so that its sliders are not touched by mistake
-/// while scrolling), バックアップ, 情報.
+/// while scrolling), 縦スクロール, バックアップ, 情報.
 struct SettingsView: View {
     @Environment(LibraryStore.self) private var library
     @Environment(DeviceLibrary.self) private var device
@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(SettingsKeys.deleteAfterImport) private var deleteAfterImport = false
     @AppStorage(SettingsKeys.appearance) private var appearanceRaw = AppearanceMode.system.rawValue
     @AppStorage(SettingsKeys.shareDestination) private var shareDestinationRaw = ""
+    @AppStorage(SettingsKeys.readerPlayAll) private var readerPlayAll = false
     @State private var creatingPreset = false
     @State private var permissionMessage: String?
     @State private var backup = BackupController()
@@ -135,6 +136,11 @@ struct SettingsView: View {
                         Text("スライドショー")
                     }
                     .accessibilityIdentifier("settings.slideshow")
+                }
+
+                Section("縦スクロール") {
+                    Toggle("画面内すべての動画を再生", isOn: $readerPlayAll)
+                        .accessibilityIdentifier("settings.readerPlayAll")
                 }
 
                 BackupSection(backup: backup)
@@ -298,7 +304,7 @@ struct PresetRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: preset.shuffle ? "shuffle" : "play.fill")
+            Image(systemName: preset.symbol)
                 .font(.footnote.weight(.bold))
                 .foregroundStyle(Color.libraryAccent)
                 .frame(width: 28, height: 28)
@@ -326,6 +332,7 @@ struct PresetEditorView: View {
     @State private var selected: Set<UUID>
     @State private var shuffle: Bool
     @State private var returnsToStart: Bool
+    @State private var verticalScroll: Bool
     @State private var confirmingDelete = false
 
     init(preset: PresetSummary?, isSheet: Bool) {
@@ -335,6 +342,7 @@ struct PresetEditorView: View {
         _selected = State(initialValue: Set(preset?.folderIDs ?? []))
         _shuffle = State(initialValue: preset?.shuffle ?? true)
         _returnsToStart = State(initialValue: preset?.returnsToStart ?? false)
+        _verticalScroll = State(initialValue: preset?.verticalScroll ?? false)
     }
 
     private var folders: [FolderSummary] {
@@ -353,12 +361,16 @@ struct PresetEditorView: View {
                     .accessibilityIdentifier("preset.name")
             }
             Section {
+                Toggle("縦スクロールで開く", isOn: $verticalScroll)
+                    .accessibilityIdentifier("preset.verticalScroll")
                 Toggle("シャッフル再生", isOn: $shuffle)
-                Picker("終了したとき", selection: $returnsToStart) {
-                    Text("その写真を開く").tag(false)
-                    Text("元の画面に戻る").tag(true)
+                if !verticalScroll {
+                    Picker("終了したとき", selection: $returnsToStart) {
+                        Text("その写真を開く").tag(false)
+                        Text("元の画面に戻る").tag(true)
+                    }
+                    .accessibilityIdentifier("preset.whenEnded")
                 }
-                .accessibilityIdentifier("preset.whenEnded")
             }
             Section {
                 ForEach(folders) { folder in
@@ -415,9 +427,10 @@ struct PresetEditorView: View {
         let ordered = folders.map(\.id).filter { selected.contains($0) }
         if let preset {
             library.updatePreset(preset.id, name: name, folderIDs: ordered, shuffle: shuffle,
-                                 returnsToStart: returnsToStart)
+                                 returnsToStart: returnsToStart, verticalScroll: verticalScroll)
         } else {
-            library.createPreset(name: name, folderIDs: ordered, shuffle: shuffle, returnsToStart: returnsToStart)
+            library.createPreset(name: name, folderIDs: ordered, shuffle: shuffle,
+                                 returnsToStart: returnsToStart, verticalScroll: verticalScroll)
         }
         dismiss()
     }

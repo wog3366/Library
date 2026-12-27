@@ -64,6 +64,9 @@ struct PresetSummary: Identifiable, Hashable {
     let shuffle: Bool
     /// Ends on the screen it was started from instead of the photo it ended on.
     var returnsToStart = false
+    var verticalScroll = false
+
+    var symbol: String { verticalScroll ? "rectangle.grid.1x2" : (shuffle ? "shuffle" : "play.fill") }
 }
 
 struct ImportProgress: Equatable {
@@ -222,7 +225,7 @@ final class LibraryStore {
         let all = (try? context.fetch(FetchDescriptor<SlideshowPreset>(sortBy: order))) ?? []
         presets = all.map {
             PresetSummary(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle,
-                          returnsToStart: $0.returnsToStart)
+                          returnsToStart: $0.returnsToStart, verticalScroll: $0.verticalScroll)
         }
     }
 
@@ -237,9 +240,9 @@ final class LibraryStore {
     }
 
     /// Photos of several folders, folder by folder (used by custom slideshows).
-    func photos(inFolders folderIDs: [UUID]) -> [PhotoRef] {
+    func photos(inFolders folderIDs: [UUID], sort: PhotoSort? = nil) -> [PhotoRef] {
         var seen = Set<UUID>()
-        return folderIDs.filter { seen.insert($0).inserted }.flatMap { photos(in: $0) }
+        return folderIDs.filter { seen.insert($0).inserted }.flatMap { photos(in: $0, sort: sort) }
     }
 
     func editRecipe(for photoID: UUID) -> EditRecipe? {
@@ -502,11 +505,13 @@ final class LibraryStore {
 
     // MARK: - Slideshows
 
-    func createPreset(name rawName: String, folderIDs: [UUID], shuffle: Bool, returnsToStart: Bool = false) {
+    func createPreset(name rawName: String, folderIDs: [UUID], shuffle: Bool,
+                      returnsToStart: Bool = false, verticalScroll: Bool = false) {
         let name = Self.cleanName(rawName)
         guard !name.isEmpty, !folderIDs.isEmpty else { return }
         let preset = SlideshowPreset(name: name, folderIDs: folderIDs, shuffle: shuffle)
         preset.returnsToStart = returnsToStart
+        preset.verticalScroll = verticalScroll
         // A new slideshow comes last.
         let last = ((try? context.fetch(FetchDescriptor<SlideshowPreset>())) ?? []).map(\.sortIndex).max()
         preset.sortIndex = last.map { $0 + 1 } ?? 0
@@ -529,13 +534,15 @@ final class LibraryStore {
         commit()
     }
 
-    func updatePreset(_ id: UUID, name rawName: String, folderIDs: [UUID], shuffle: Bool, returnsToStart: Bool = false) {
+    func updatePreset(_ id: UUID, name rawName: String, folderIDs: [UUID], shuffle: Bool,
+                      returnsToStart: Bool = false, verticalScroll: Bool = false) {
         let name = Self.cleanName(rawName)
         guard !name.isEmpty, !folderIDs.isEmpty, let preset = presetModel(id) else { return }
         preset.name = name
         preset.folderIDs = folderIDs
         preset.shuffle = shuffle
         preset.returnsToStart = returnsToStart
+        preset.verticalScroll = verticalScroll
         commit()
     }
 
@@ -580,7 +587,7 @@ final class LibraryStore {
             presets: presets.map {
                 BackupManifest.PresetRecord(id: $0.id, name: $0.name, folderIDs: $0.folderIDs, shuffle: $0.shuffle,
                                             createdAt: $0.createdAt, sortIndex: $0.sortIndex,
-                                            returnsToStart: $0.returnsToStart)
+                                            returnsToStart: $0.returnsToStart, verticalScroll: $0.verticalScroll)
             }
         )
     }
@@ -659,6 +666,7 @@ final class LibraryStore {
                                          createdAt: record.createdAt)
             if let sortIndex = record.sortIndex, sortIndex.isFinite { preset.sortIndex = sortIndex }
             preset.returnsToStart = record.returnsToStart ?? false
+            preset.verticalScroll = record.verticalScroll ?? false
             context.insert(preset)
             newPresets += 1
         }

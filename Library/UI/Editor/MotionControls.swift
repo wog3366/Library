@@ -1,7 +1,9 @@
 import AVFoundation
+import Combine
 import SwiftUI
 
-/// Previews the original at the handle being dragged, or plays just the selected range.
+/// The play button alone changes playback while trimming. Both kinds of media follow the
+/// latest handle positions, looping within the same range that will be exported.
 @MainActor
 @Observable
 final class MotionPreview {
@@ -10,15 +12,26 @@ final class MotionPreview {
     private let frames: AnimatedFrames?
     private(set) var image: CGImage?
     private(set) var playing = false
+    @ObservationIgnored private var selection: Range<Double>
+    @ObservationIgnored private var atEnd: AnyCancellable?
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var indexes = 0..<0
+    @ObservationIgnored private(set) var frameIndex: Int?
 
     init(url: URL, timeline: MotionTimeline) {
         self.timeline = timeline
+        selection = 0..<timeline.duration
         if timeline.isMovie {
             let player = AVPlayer(url: url)
             player.isMuted = true
+            player.actionAtItemEnd = .none
             self.player = player
             frames = nil
+            atEnd = NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: player.currentItem)
+                .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                    guard let self, self.playing else { return }
+                    self.seek(to: self.selection.lowerBound)
+                }
         } else {
             player = nil
             frames = AnimatedFrames(url: url, maxPixel: EditRenderer.previewMaxPixel)
@@ -26,33 +39,58 @@ final class MotionPreview {
     }
 
     func stop() {
+        playing = false
         task?.cancel()
         task = nil
         player?.pause()
-        playing = false
     }
 
-    func show(_ recipe: EditRecipe, end: Bool = false, play: Bool = false) {
-        stop()
+    func play(_ recipe: EditRecipe) {
+        playing = true
+        show(recipe, restart: true)
+    }
+
+    /// While paused, show the frame at the handle. While playing, leave the playhead alone
+    /// unless it has just been trimmed out, in which case wrap to the new start.
+    func show(_ recipe: EditRecipe, end: Bool = false, restart: Bool = false) {
         let range = timeline.range(recipe)
-        playing = play
+        selection = range
         if let player {
-            let last = max(range.lowerBound, range.upperBound - 1.0 / 30)
-            let time = CMTime(seconds: end ? last : range.lowerBound, preferredTimescale: 60000)
             player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: range.upperBound, preferredTimescale: 60000)
-            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
-            if play { player.play() }
+            if playing {
+                if restart || !range.contains(player.currentTime().seconds) { seek(to: range.lowerBound) }
+            } else {
+                let last = max(range.lowerBound, range.upperBound - 1.0 / 30)
+                seek(to: end ? last : range.lowerBound)
+            }
         } else if let frames {
-            let indexes = timeline.frameRange(start: range.lowerBound, end: range.upperBound)
-            task = Task { [weak self] in
-                for index in (end ? indexes.upperBound - 1 : indexes.lowerBound)..<indexes.upperBound {
-                    guard let frame = await frames.frame(at: index), !Task.isCancelled else { return }
-                    self?.image = frame.image.cgImage
-                    if !play { break }
-                    try? await Task.sleep(for: .seconds(frame.duration))
-                    if Task.isCancelled { return }
-                }
-                self?.playing = false
+            indexes = timeline.frameRange(start: range.lowerBound, end: range.upperBound)
+            if playing, !restart, let frameIndex, indexes.contains(frameIndex) { return }
+            draw(frames, from: !playing && end ? indexes.upperBound - 1 : indexes.lowerBound)
+        }
+    }
+
+    private func seek(to seconds: Double) {
+        let time = CMTime(seconds: seconds, preferredTimescale: 60000)
+        player?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+        if playing { player?.play() }
+    }
+
+    private func draw(_ frames: AnimatedFrames, from first: Int) {
+        task?.cancel()
+        task = Task { [weak self] in
+            var index = first
+            while !Task.isCancelled {
+                guard let self else { return }
+                if !self.indexes.contains(index) { index = self.indexes.lowerBound }
+                guard let frame = await frames.frame(at: index), !Task.isCancelled else { return }
+                // A handle may have crossed this frame while it was decoding.
+                guard self.indexes.contains(index) else { continue }
+                self.image = frame.image.cgImage
+                self.frameIndex = index
+                guard self.playing else { return }
+                try? await Task.sleep(for: .seconds(frame.duration))
+                index += 1
             }
         }
     }
@@ -72,49 +110,27 @@ struct EditorMovie: UIViewRepresentable {
 
 struct MotionControls: View {
     let preview: MotionPreview
-    let originalSize: CGSize
     @Binding var recipe: EditRecipe
 
     private var timeline: MotionTimeline { preview.timeline }
     private var range: Range<Double> { timeline.range(recipe) }
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 12) {
-                GlassIconButton(title: preview.playing ? "一時停止" : "再生",
-                                systemImage: preview.playing ? "pause.fill" : "play.fill", size: 44) {
-                    if preview.playing { preview.stop() } else { preview.show(recipe, play: true) }
-                }
-                .accessibilityIdentifier("editor.preview")
-                VStack(spacing: 4) {
-                    handle(end: false)
-                    handle(end: true)
-                }
+        HStack(spacing: 12) {
+            GlassIconButton(title: preview.playing ? "一時停止" : "再生",
+                            systemImage: preview.playing ? "pause.fill" : "play.fill", size: 44) {
+                if preview.playing { preview.stop() } else { preview.play(recipe) }
             }
-            let size = timeline.outputSize(originalSize, recipe: recipe)
-            HStack(spacing: 10) {
-                Text("サイズ")
-                Slider(value: $recipe.outputScale, in: 0.1...1, step: 0.05)
-                    .accessibilityLabel("サイズ")
-                    .accessibilityIdentifier("editor.size")
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(verbatim: "\(Int((recipe.outputScale * 100).rounded()))%")
-                    Text(verbatim: "\(Int(size.width)) × \(Int(size.height))")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(minWidth: 84, alignment: .trailing)
+            .accessibilityIdentifier("editor.preview")
+            VStack(spacing: 8) {
+                handle(end: false)
+                handle(end: true)
             }
         }
         .monospacedDigit()
         .font(.subheadline.weight(.medium))
         .lineLimit(1)
         .minimumScaleFactor(0.7)
-        .onDisappear { preview.stop() }
-        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime,
-                                                         object: preview.player?.currentItem)) { _ in
-            if preview.player != nil { preview.stop() }
-        }
     }
 
     private func handle(end: Bool) -> some View {

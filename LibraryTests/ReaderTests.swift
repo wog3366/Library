@@ -120,6 +120,37 @@ final class ReaderTests: XCTestCase {
         XCTAssertEqual(reader.photos.map(\.id), store.photos(in: folder).map(\.id))
     }
 
+    @MainActor
+    func testVerticalPresetKeepsAllItsFoldersWhenEditingAndShuffling() throws {
+        let (store, a) = try makeFolder(8)
+        let b = try XCTUnwrap(store.createFolder(named: "B"))
+        add(4, to: b, store: store, from: 2_000_000)
+        store.createPreset(name: "AB", folderIDs: [a, b], shuffle: false)
+        let presetID = try XCTUnwrap(store.presets.first?.id)
+        store.updatePreset(presetID, name: "AB", folderIDs: [a, b], shuffle: false, verticalScroll: true)
+        let preset = try XCTUnwrap(store.presets.first)
+        XCTAssertTrue(preset.verticalScroll)
+        let photos = store.photos(inFolders: preset.folderIDs)
+        let reader = ReaderModel(preset: preset, photos: photos)
+        let viewer = FolderPhotosModel(reader: reader)
+        XCTAssertEqual(reader.photos, store.photos(in: a) + store.photos(in: b))
+        XCTAssertEqual(viewer.photos, photos)
+        add(1, to: a, store: store, from: 3_000_000)
+        viewer.reload(from: store)
+        XCTAssertEqual(viewer.photos, store.photos(in: a) + store.photos(in: b))
+        reader.arrange(by: .addedOldest, from: store)
+        XCTAssertEqual(reader.photos, store.photos(in: a, sort: .addedOldest) + store.photos(in: b, sort: .addedOldest))
+
+        reader.shuffle()
+        let shuffled = reader.photos.map(\.id)
+        let opened = FolderPhotosModel(reader: reader)
+        store.deletePhotos([shuffled[2]])
+        opened.reload(from: store)
+        XCTAssertEqual(opened.photos.map(\.id), shuffled.filter { $0 != shuffled[2] })
+        XCTAssertEqual(opened.photos, reader.photos)
+        XCTAssertEqual(store.folder(id: b)?.photoSort, .addedNewest)
+    }
+
     /// It begins at the first photo that shows below the bar of the grid.
     @MainActor
     func testItBeginsWhereTheGridIs() throws {
@@ -168,6 +199,29 @@ final class ReaderTests: XCTestCase {
     @MainActor
     private func pages(of reader: ReaderScrollView) -> [ReaderPage] {
         reader.subviews.flatMap(\.subviews).compactMap { $0 as? ReaderPage }.sorted { $0.index < $1.index }
+    }
+
+    @MainActor
+    func testClosingTheViewerCanLandOnThePageItReached() throws {
+        let photos = refs(24)
+        let (reader, window) = try makeReader(photos)
+        defer { window.isHidden = true }
+        let first = try XCTUnwrap(reader.pageFrame(for: photos[0].id))
+        reader.viewerID = photos[0].id
+        reader.layoutIfNeeded()
+        XCTAssertEqual(reader.pageFrame(for: photos[0].id), first)
+        XCTAssertTrue(try XCTUnwrap(pages(of: reader).first).imageView.isHidden)
+        reader.viewerID = photos[17].id
+        reader.layoutIfNeeded()
+        let frame = try XCTUnwrap(reader.pageFrame(for: photos[17].id))
+        XCTAssertEqual(frame.midY, reader.convert(reader.bounds, to: window).midY, accuracy: 1)
+        XCTAssertNil(reader.pageFrame(for: photos[0].id))
+        let destination = try XCTUnwrap(pages(of: reader).first { $0.index == 17 })
+        XCTAssertTrue(destination.imageView.isHidden)
+        reader.viewerID = nil
+        XCTAssertFalse(destination.imageView.isHidden)
+        XCTAssertEqual(reader.pageFrame(for: photos[17].id), frame)
+        reader.close()
     }
 
     /// The photo in the middle of the screen.

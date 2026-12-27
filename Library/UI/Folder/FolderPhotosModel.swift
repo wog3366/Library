@@ -28,7 +28,7 @@ final class FolderPhotosModel {
     @ObservationIgnored private weak var reader: ReaderModel?
 
     convenience init(reader: ReaderModel) {
-        self.init(folderID: reader.grid.folderID)
+        self.init(folderID: reader.source.id)
         self.reader = reader
         apply(reader.photos)
     }
@@ -86,6 +86,7 @@ final class FolderPhotosModel {
 
     /// Where the photo's cell is on screen (global coordinates), even if it is scrolled away.
     func cellFrame(for id: UUID) -> CGRect? {
+        if let reader { return reader.scrollView?.pageFrame(for: id) }
         guard let index = indexByID[id], gridFrame.width > 0 else { return nil }
         return metrics.frame(at: index, origin: gridFrame.origin)
     }
