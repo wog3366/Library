@@ -152,7 +152,6 @@ extension ReaderPage: UIContextMenuInteractionDelegate {
             let controller = UIViewController()
             let image = UIImageView(image: frame)
             image.contentMode = .scaleAspectFit
-            image.accessibilityIdentifier = "reader.preview"
             image.isAccessibilityElement = true
             image.accessibilityLabel = ref.accessibilityDescription
             controller.view = image

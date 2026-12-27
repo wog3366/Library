@@ -170,7 +170,7 @@ final class VideoPlayback {
             }.store(in: &subscriptions)
         if startingTime > 0 {
             let target = CMTime(seconds: startingTime, preferredTimescale: 600)
-            item.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+            item.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero, completionHandler: nil)
         }
         player.automaticallyWaitsToMinimizeStalling = isStreaming
         player.replaceCurrentItem(with: item)

@@ -1115,7 +1115,8 @@ final class ScreenshotTests: XCTestCase {
         page.press(forDuration: 1.2)
         XCTAssertTrue(app.buttons["フォルダへ移動"].firstMatch.waitForExistence(timeout: 8))
         snap("light-131-reader-menu")
-        waitFor("reader.preview").tap()
+        // UIKit exposes the menu's preview by its system label, without the image's identifier.
+        waitFor("プレビュー").tap()
         let move = waitFor("viewer.move")
         let trash = waitFor("viewer.delete")
         XCTAssertLessThan(move.frame.maxX, trash.frame.minX)
