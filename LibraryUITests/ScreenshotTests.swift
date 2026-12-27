@@ -388,8 +388,11 @@ final class ScreenshotTests: XCTestCase {
         let byIdentifier = element(identifier)
         let byLabel = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
         let list = app.collectionViews.firstMatch
+        // With the longer form, the first scroll back can leave the appearance picker
+        // under the sheet's navigation bar. XCTest still calls that row hittable.
+        let top = isAbove ? waitFor("settings.done").frame.maxY : 0
         func found() -> XCUIElement? {
-            [byIdentifier, byLabel].first { $0.exists && $0.isHittable }
+            [byIdentifier, byLabel].first { $0.exists && $0.isHittable && (!isAbove || $0.frame.minY > top) }
         }
         let (start, end) = isAbove ? (0.3, 0.85) : (0.85, 0.3)
         var attempts = 0
@@ -564,7 +567,9 @@ final class ScreenshotTests: XCTestCase {
         app.navigationBars.buttons["BackButton"].firstMatch.tap()
 
         reveal("settings.appearance", label: "外観モード", isAbove: true).tap()
-        app.buttons["ダーク"].firstMatch.tap()
+        let dark = app.buttons["ダーク"].firstMatch
+        XCTAssertTrue(dark.waitForExistence(timeout: 5))
+        dark.tap()
         snap("light-25-settings-dark")
         waitFor("settings.done").tap()
         snap("light-26-home-dark")

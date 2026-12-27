@@ -14,6 +14,7 @@ final class MotionPreview {
     private(set) var playing = false
     @ObservationIgnored private var selection: Range<Double>
     @ObservationIgnored private var atEnd: AnyCancellable?
+    @ObservationIgnored private var seekTarget: Double?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var indexes = 0..<0
     @ObservationIgnored private(set) var frameIndex: Int?
@@ -24,12 +25,12 @@ final class MotionPreview {
         if timeline.isMovie {
             let player = AVPlayer(url: url)
             player.isMuted = true
-            player.actionAtItemEnd = .none
+            player.automaticallyWaitsToMinimizeStalling = false
             self.player = player
             frames = nil
             atEnd = NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime, object: player.currentItem)
                 .receive(on: DispatchQueue.main).sink { [weak self] _ in
-                    guard let self, self.playing else { return }
+                    guard let self, self.playing, self.seekTarget == nil else { return }
                     self.seek(to: self.selection.lowerBound)
                 }
         } else {
@@ -42,6 +43,7 @@ final class MotionPreview {
         playing = false
         task?.cancel()
         task = nil
+        seekTarget = nil
         player?.pause()
     }
 
@@ -56,12 +58,14 @@ final class MotionPreview {
         let range = timeline.range(recipe)
         selection = range
         if let player {
-            player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: range.upperBound, preferredTimescale: 60000)
-            if playing {
-                if restart || !range.contains(player.currentTime().seconds) { seek(to: range.lowerBound) }
-            } else {
+            let position = seekTarget ?? player.currentTime().seconds
+            if !playing {
                 let last = max(range.lowerBound, range.upperBound - 1.0 / 30)
                 seek(to: end ? last : range.lowerBound)
+            } else if restart || !range.contains(position) {
+                seek(to: range.lowerBound)
+            } else if seekTarget == nil {
+                setEnd(on: player)
             }
         } else if let frames {
             indexes = timeline.frameRange(start: range.lowerBound, end: range.upperBound)
@@ -70,10 +74,32 @@ final class MotionPreview {
         }
     }
 
+    private func setEnd(on player: AVPlayer) {
+        player.currentItem?.forwardPlaybackEndTime = CMTime(seconds: selection.upperBound, preferredTimescale: 60000)
+    }
+
+    /// An end moved behind the playhead can leave AVPlayer parked at the limit. Seek without
+    /// the old limit, then restore the latest end and resume only after the seek completes.
     private func seek(to seconds: Double) {
-        let time = CMTime(seconds: seconds, preferredTimescale: 60000)
-        player?.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
-        if playing { player?.play() }
+        guard let player else { return }
+        let pending = seekTarget != nil
+        seekTarget = seconds
+        guard !pending else { return }
+        player.pause()
+        player.currentItem?.forwardPlaybackEndTime = .invalid
+        task = Task { [weak self] in
+            while !Task.isCancelled, let target = self?.seekTarget {
+                let time = CMTime(seconds: target, preferredTimescale: 60000)
+                _ = await player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero)
+                guard let self, !Task.isCancelled else { return }
+                // A moving handle may already have replaced this target.
+                guard self.seekTarget == target else { continue }
+                self.seekTarget = nil
+                self.setEnd(on: player)
+                if self.playing { player.play() }
+                return
+            }
+        }
     }
 
     private func draw(_ frames: AnimatedFrames, from first: Int) {
