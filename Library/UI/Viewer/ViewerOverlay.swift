@@ -232,23 +232,24 @@ struct ViewerOverlay: View {
                         .accessibilityIdentifier("viewer.shuffle")
                 }
                 Spacer(minLength: 8)
-                GlassIconButton(title: "フォルダへ移動", systemImage: "folder") { movingPhoto = session.current }
-                    .accessibilityIdentifier("viewer.move")
-                    .padding(.trailing, 10)
-                if session.current?.isOnDevice == true {
-                    GlassIconButton(title: "非表示", systemImage: "eye.slash") { removeCurrent() }
-                        .accessibilityIdentifier("viewer.hide")
-                } else {
-                    GlassIconButton(title: "削除", systemImage: "trash") { confirmingDelete = true }
-                        .accessibilityIdentifier("viewer.delete")
-                        // Attached to the button so the dialog points at it.
-                        .confirmationDialog(currentKind.deleteQuestion, isPresented: $confirmingDelete,
-                                            titleVisibility: .visible) {
-                            Button(currentKind.deleteButton, role: .destructive) { removeCurrent() }
-                            Button("キャンセル", role: .cancel) {}
-                        } message: {
-                            Text("Library から完全に削除されます。この操作は取り消せません。")
-                        }
+                GlassButtonGroup {
+                    PlainIconButton(title: "フォルダへ移動", systemImage: "folder") { movingPhoto = session.current }
+                        .accessibilityIdentifier("viewer.move")
+                    if session.current?.isOnDevice == true {
+                        PlainIconButton(title: "非表示", systemImage: "eye.slash") { removeCurrent() }
+                            .accessibilityIdentifier("viewer.hide")
+                    } else {
+                        PlainIconButton(title: "削除", systemImage: "trash") { confirmingDelete = true }
+                            .accessibilityIdentifier("viewer.delete")
+                            // Attached to the button so the dialog points at it.
+                            .confirmationDialog(currentKind.deleteQuestion, isPresented: $confirmingDelete,
+                                                titleVisibility: .visible) {
+                                Button(currentKind.deleteButton, role: .destructive) { removeCurrent() }
+                                Button("キャンセル", role: .cancel) {}
+                            } message: {
+                                Text("Library から完全に削除されます。この操作は取り消せません。")
+                            }
+                    }
                 }
             }
         }

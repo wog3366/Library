@@ -1,13 +1,12 @@
 import SwiftUI
 
-/// What is seen of Library while it is locked: nothing of its photos. Over a background of its own is what the lock
-/// screen of iOS has, the padlock and the keys.
+/// Only the padlock and keys are visible while Library is locked.
 struct LockScreen: View {
     let lock: AppLock
 
     var body: some View {
         ZStack(alignment: .top) {
-            background
+            Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
                 .contentShape(.rect)
                 // Without the keys, a touch asks again: Face ID was called off, or the iPhone was still locked.
@@ -26,7 +25,6 @@ struct LockScreen: View {
                     .transition(.opacity)
             }
         }
-        .foregroundStyle(.white)
         .animation(lock.asksPasscode ? .easeOut(duration: 0.25) : nil, value: lock.asksPasscode)
         .animation(.default, value: lock.isLocked)
     }
@@ -36,18 +34,5 @@ struct LockScreen: View {
         return PasscodeEntry.Biometry(name: name, symbol: lock.biometricsSymbol) {
             Task { await lock.askBiometrics() }
         }
-    }
-
-    /// The violet of Library, as at night.
-    private var background: some View {
-        MeshGradient(width: 3, height: 3, points: [
-            [0, 0], [0.5, 0], [1, 0],
-            [0, 0.45], [0.6, 0.4], [1, 0.55],
-            [0, 1], [0.45, 1], [1, 1],
-        ], colors: [
-            Color(red: 0.10, green: 0.08, blue: 0.24), Color(red: 0.17, green: 0.13, blue: 0.40), Color(red: 0.09, green: 0.10, blue: 0.27),
-            Color(red: 0.24, green: 0.16, blue: 0.50), Color(red: 0.31, green: 0.25, blue: 0.68), Color(red: 0.14, green: 0.17, blue: 0.44),
-            Color(red: 0.07, green: 0.05, blue: 0.17), Color(red: 0.15, green: 0.10, blue: 0.33), Color(red: 0.06, green: 0.06, blue: 0.16),
-        ])
     }
 }

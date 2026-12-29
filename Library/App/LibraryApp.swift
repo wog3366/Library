@@ -53,7 +53,7 @@ struct LibraryApp: App {
                         .environment(AppLock.shared)
                         .environment(pro)
                         .environment(app)
-                        .preferredColorScheme(colorScheme)
+                        .preferredColorScheme(AppearanceMode.preferredScheme(for: appearanceRaw))
                 case .failure(let error):
                     // iOS may have started Library ahead of time, while the iPhone was locked and nothing could be
                     // read. Now that it is seen, once more.
@@ -67,14 +67,6 @@ struct LibraryApp: App {
             }
             .tint(.libraryAccent)
         }
-    }
-
-    /// The appearance chosen in Settings ("外観モード"); UI tests may force dark.
-    private var colorScheme: ColorScheme? {
-        #if DEBUG
-        if let forced = DebugSeeder.forcedColorScheme { return forced }
-        #endif
-        return (AppearanceMode(rawValue: appearanceRaw) ?? .system).colorScheme
     }
 }
 

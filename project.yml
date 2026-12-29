@@ -69,6 +69,7 @@ targets:
     sources:
       - path: LibraryTests
       - path: LibraryShare/PagePicture.swift
+      - path: LibraryShare/XPost.swift
     dependencies:
       - target: Library
     settings:

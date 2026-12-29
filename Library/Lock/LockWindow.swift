@@ -48,8 +48,10 @@ final class LockWindow: UIWindow {
         guard current == nil else { return }
         let window = LockWindow(windowScene: scene)
         window.windowLevel = .alert + 1
-        window.overrideUserInterfaceStyle = .dark
-        window.tintColor = .white
+        let appearance = UserDefaults.standard.string(forKey: SettingsKeys.appearance)
+        if let scheme = AppearanceMode.preferredScheme(for: appearance) {
+            window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+        }
         let screen = UIHostingController(rootView: LockScreen(lock: lock))
         // For VoiceOver there is nothing behind it.
         screen.view.accessibilityViewIsModal = true

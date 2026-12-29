@@ -58,7 +58,7 @@ final class AppLock {
     /// "バックグラウンドで画面を隠す", which counts while there is no passcode: with one, Library is always hidden.
     private var hidesInBackground: Bool { defaults.bool(forKey: SettingsKeys.hidesInBackground) }
     /// How many digits the passcode has.
-    var length: Int { record?.passcode.length ?? 6 }
+    var length: Int { record?.passcode.length ?? 4 }
     var failures: Int { record?.failures ?? 0 }
 
     // MARK: - Locking

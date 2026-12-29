@@ -41,9 +41,10 @@ final class ShareViewController: UIViewController {
         ])
         host.didMove(toParent: self)
 
-        let attachments = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
+        let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
         model.onFinished = { [weak self] in self?.close() }
-        model.run(ShareSaver.jobs(for: attachments))
+        model.run(ShareSaver.jobs(for: items.flatMap { $0.attachments ?? [] },
+                                  text: items.compactMap { $0.attributedContentText?.string }.joined(separator: " ")))
     }
 
     override func viewIsAppearing(_ animated: Bool) {
@@ -136,26 +137,47 @@ final class ShareModel {
 enum ShareSaver {
     typealias Job = () async throws -> Void
 
-    /// Prefer the files. Some shares include both the original picture and its web address.
-    static func jobs(for attachments: [NSItemProvider]) -> [Job] {
+    /// Some apps put a post link and a preview in separate providers. Keep real files first.
+    static func jobs(for attachments: [NSItemProvider], text: String) -> [Job] {
         let media = attachments.filter { !MediaFile.shareTypes(from: $0).isEmpty }
-        if !media.isEmpty {
-            return media.map { provider in
-                {
-                    do {
-                        try await SharedInbox.save(provider)
-                    } catch SharedInbox.StoreError.unreadable where provider.canLoadObject(ofClass: URL.self) {
-                        try await download(address(from: provider))
-                    }
+        let files = media.isEmpty ? attachments.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) } : media
+        let links = attachments.filter {
+            $0.registeredTypeIdentifiers.contains(UTType.url.identifier) ||
+                ($0.canLoadObject(ofClass: URL.self) && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
+        }
+        let caption = text.isEmpty ? nil : XPost.link(in: text)
+        let plain = attachments.first { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }
+        if files.isEmpty, links.count > 1 {
+            return links.map { link in { try await download(address(from: link)) } }
+        }
+        func sharedLink() async throws -> URL {
+            if links.count == 1, let link = links.first, let url = try? await address(from: link),
+               PagePicture.isWebAddress(url) { return url }
+            if let caption { return caption }
+            if let plain { return try await postAddress(from: plain) }
+            throw SharedInbox.StoreError.unreadable
+        }
+        if files.isEmpty {
+            guard !links.isEmpty || caption != nil || plain != nil else { return [] }
+            return [{ try await download(sharedLink()) }]
+        }
+        return files.map { provider in
+            {
+                // An X video or GIF can arrive as just a poster and a post URL.
+                if files.count == 1, let type = MediaFile.shareTypes(from: provider).first.flatMap({ UTType($0) }),
+                   type.conforms(to: .image), !type.conforms(to: .gif),
+                   let url = try? await sharedLink(), let post = XPost(url) {
+                    let urls = try await post.candidates()
+                    if post.wantsVideo || urls.first?.host == "video.twimg.com" { return try await downloadFirst(urls) }
+                }
+                do {
+                    try await SharedInbox.save(provider)
+                } catch SharedInbox.StoreError.unreadable {
+                    if files.count == 1 { return try await download(sharedLink()) }
+                    guard provider.canLoadObject(ofClass: URL.self) else { throw SharedInbox.StoreError.unreadable }
+                    try await download(address(from: provider))
                 }
             }
-        }
-        let files = attachments.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
-        if !files.isEmpty {
-            return files.map { file in { try await SharedInbox.save(file) } }
-        }
-        return attachments.filter { $0.canLoadObject(ofClass: URL.self) }.map { link in
-            { try await download(address(from: link)) }
         }
     }
 
@@ -187,9 +209,38 @@ enum ShareSaver {
         }
     }
 
+    private static func postAddress(from provider: NSItemProvider) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, error in
+                let text = item as? String ?? (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
+                if let text, let link = XPost.link(in: text) {
+                    continuation.resume(returning: link)
+                } else {
+                    continuation.resume(throwing: error ?? PageError.noPicture)
+                }
+            }
+        }
+    }
+
+    private static func downloadFirst(_ candidates: [URL]) async throws {
+        for candidate in candidates {
+            do {
+                return try await download(candidate, mayBePage: false)
+            } catch let error as SharedInbox.StoreError where error != .unreadable {
+                throw error
+            } catch let error as CocoaError where error.code == .fileWriteOutOfSpace {
+                throw error
+            } catch {
+                try Task.checkCancellation()
+            }
+        }
+        throw PageError.noPicture
+    }
+
     /// Follow a shared page only once, preferring a movie or GIF to its still poster.
     private static func download(_ address: URL, mayBePage: Bool = true) async throws {
         guard PagePicture.isWebAddress(address) else { throw SharedInbox.StoreError.unreadable }
+        if mayBePage, let post = XPost(address) { return try await downloadFirst(post.candidates()) }
         let (file, response) = try await session.download(from: address)
         defer { try? FileManager.default.removeItem(at: file) }
         guard let response = response as? HTTPURLResponse, 200..<300 ~= response.statusCode,
@@ -199,26 +250,19 @@ enum ShareSaver {
         let type = response.mimeType.flatMap { UTType(mimeType: $0) }
         if type?.conforms(to: .html) == true {
             guard mayBePage else { throw PageError.noPicture }
+            if let post = XPost(finalURL) { return try await downloadFirst(post.candidates()) }
             let handle = try FileHandle(forReadingFrom: file)
             defer { try? handle.close() }
             let beginning = try handle.read(upToCount: 1 << 21) ?? Data()
-            let candidates = PagePicture.candidates(in: String(decoding: beginning, as: UTF8.self), of: finalURL)
-            for candidate in candidates {
-                do {
-                    return try await download(candidate, mayBePage: false)
-                } catch let error as SharedInbox.StoreError where error != .unreadable {
-                    throw error
-                } catch {
-                    try Task.checkCancellation()
-                }
-            }
-            throw PageError.noPicture
+            try await downloadFirst(PagePicture.candidates(in: String(decoding: beginning, as: UTF8.self), of: finalURL))
+            return
         }
         if type?.conforms(to: .image) == true,
            let bytes = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes > SharedInbox.maxFileSize {
             throw SharedInbox.StoreError.tooLarge
         }
         let ext = type?.preferredFilenameExtension ?? finalURL.pathExtension
-        try await SharedInbox.keep(SharedInbox.copy(file, extension: ext))
+        let movie = address.host == "video.twimg.com" && address.pathExtension.lowercased() == "mp4"
+        try await SharedInbox.keep(SharedInbox.copy(file, extension: movie ? "mp4" : ext), requested: movie ? .mpeg4Movie : nil)
     }
 }

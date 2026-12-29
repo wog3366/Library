@@ -252,7 +252,7 @@ struct FolderGridView: View {
     private func cellImage(for ref: PhotoRef) -> some View {
         let isSelected = selection.contains(ref.id)
         let isShownInViewer = app.viewer?.folder === model && app.viewer?.currentID == ref.id
-        let markSize = min(24, max(14, CGFloat(pixelSide) / displayScale * 0.28))
+        let markSize = min(21.5, max(14, CGFloat(pixelSide) / displayScale * 0.24))
         // As in Photos: only a selected photo is marked, and it darkens a little.
         return PhotoThumbnailView(ref: ref, pixelSide: pixelSide)
             .aspectRatio(1, contentMode: .fit)
@@ -262,13 +262,18 @@ struct FolderGridView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if selecting && isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: markSize, weight: .semibold))
-                        .symbolRenderingMode(.palette)
-                        .foregroundStyle(Color.white, Color.libraryAccent)
-                        .background(Circle().fill(Color.white).padding(-1.5))
-                        .shadow(color: .black.opacity(0.3), radius: 2)
-                        .padding(5)
+                    Image(systemName: "checkmark")
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundStyle(.white)
+                        .frame(width: markSize * 0.45, height: markSize * 0.45)
+                        .frame(width: markSize, height: markSize)
+                        .background {
+                            Circle().fill(.white)
+                            Circle().fill(Color.libraryAccent).padding(1.5)
+                        }
+                        .padding(6)
+                        .accessibilityHidden(true)
                 }
             }
             .opacity(isShownInViewer || menuPhotoID == ref.id ? 0 : (draggingID == ref.id ? 0.35 : 1))

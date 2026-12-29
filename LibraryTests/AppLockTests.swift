@@ -334,6 +334,15 @@ final class AppLockTests: XCTestCase {
         XCTAssertFalse(lock.usesBiometrics)
     }
 
+    func testPasscodeDefaultsToFourDigitsUnlessAlreadySet() throws {
+        let lock = open()
+        XCTAssertEqual(lock.length, 4)
+        try lock.setPasscode("123456")
+        XCTAssertEqual(open().length, 6)
+        try lock.turnOff()
+        XCTAssertEqual(open().length, 4)
+    }
+
     func testChangingThePasscodeAndTurningItOff() async throws {
         let lock = try await openWithPasscode(faceID: true)
         XCTAssertEqual(lock.check("000000"), .wrong)

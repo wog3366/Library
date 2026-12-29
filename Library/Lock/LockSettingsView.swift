@@ -106,7 +106,7 @@ struct PasscodeSheet: View {
                     .transition(.push(from: .trailing))
             }
             .safeAreaInset(edge: .bottom) { options }
-            .background(Color(uiColor: .systemGroupedBackground), ignoresSafeAreaEdges: .all)
+            .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: .all)
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -142,7 +142,7 @@ struct PasscodeSheet: View {
     /// How long the new passcode is. Its place is kept in the other steps, so that the keys stay where they are.
     private var options: some View {
         Menu("パスコードオプション") {
-            ForEach([6, 4], id: \.self) { count in
+            ForEach([4, 6], id: \.self) { count in
                 Button(count == 6 ? "6桁の数字コード" : "4桁の数字コード") {
                     message = nil
                     withAnimation { length = count }

@@ -1154,7 +1154,12 @@ final class ScreenshotTests: XCTestCase {
         waitFor("プレビュー").tap()
         let move = waitFor("viewer.move")
         let trash = waitFor("viewer.delete")
-        XCTAssertLessThan(move.frame.maxX, trash.frame.minX)
+        XCTAssertEqual(move.frame.maxX, trash.frame.minX, accuracy: 1)
+        XCTAssertEqual(move.frame.midY, trash.frame.midY, accuracy: 1)
+        for button in [move, trash] {
+            XCTAssertGreaterThanOrEqual(button.frame.width, 44)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44)
+        }
         snap("light-132-viewer-move")
         move.tap()
         waitFor("move.destination").tap()
@@ -1615,7 +1620,12 @@ final class ScreenshotTests: XCTestCase {
         snap("light-95-lock-off", settle: 0.5)
         element("lock.turnOn").tap()
         waitForLabel("新しいパスコードを入力", of: waitFor("passcode.title"))
+        XCTAssertEqual(waitFor("passcode.dots").value as? String, "0 / 4")
         snap("light-96-passcode-new")
+        waitFor("passcode.options").tap()
+        tapInMenu("6桁の数字コード")
+        let six = expectation(for: NSPredicate(format: "value == '0 / 6'"), evaluatedWith: element("passcode.dots"))
+        XCTAssertEqual(XCTWaiter().wait(for: [six], timeout: 5), .completed)
         typePasscode("123456")
         waitForLabel("新しいパスコードを確認", of: element("passcode.title"))
         typePasscode("123450")
@@ -1643,6 +1653,7 @@ final class ScreenshotTests: XCTestCase {
         waitForLabel("パスコードを入力", of: waitFor("passcode.title"))
         XCTAssertFalse(change.isHittable, "the settings are behind the lock")
         snap("light-100-locked")
+        XCTAssertGreaterThan(try brightness(of: CGRect(x: 0.03, y: 0.15, width: 0.16, height: 0.12)), 0.85)
         typePasscode("000000")
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(element("passcode.dots").value as? String, "0 / 6", "a wrong passcode is emptied")
@@ -1747,7 +1758,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// Face ID unlocks Library by itself; when it does not know the face, there is the passcode.
     @MainActor
-    func testFaceID() {
+    func testFaceID() throws {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         SimulatedFaceID.enroll()
         launch(dark: true)
@@ -1755,10 +1766,6 @@ final class ScreenshotTests: XCTestCase {
         waitFor("settings.done")
         reveal("settings.lock", label: "パスコードロック").tap()
         waitFor("lock.turnOn").tap()
-        waitFor("passcode.options").tap()
-        let four = app.buttons["4桁の数字コード"].firstMatch
-        XCTAssertTrue(four.waitForExistence(timeout: 5))
-        four.tap()
         XCTAssertEqual(waitFor("passcode.dots").value as? String, "0 / 4")
         snap("dark-103-passcode-new")
         typePasscode("2580")
@@ -1803,6 +1810,7 @@ final class ScreenshotTests: XCTestCase {
         waitFor("passcode.dots")
         XCTAssertTrue(element("passcode.biometrics").exists, "Face ID can be tried again")
         snap("dark-107-after-face-id")
+        XCTAssertLessThan(try brightness(of: CGRect(x: 0.03, y: 0.15, width: 0.16, height: 0.12)), 0.10)
         typePasscode("2580")
         XCTAssertTrue(element("lock.screen").waitForNonExistence(timeout: 5))
 

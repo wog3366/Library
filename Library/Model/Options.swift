@@ -50,6 +50,14 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Both the library and the separate lock window use the same appearance.
+    static func preferredScheme(for rawValue: String?) -> ColorScheme? {
+        #if DEBUG
+        if let forced = DebugSeeder.forcedColorScheme { return forced }
+        #endif
+        return rawValue.flatMap { AppearanceMode(rawValue: $0) }?.colorScheme
+    }
+
     var colorScheme: ColorScheme? {
         switch self {
         case .system: return nil
