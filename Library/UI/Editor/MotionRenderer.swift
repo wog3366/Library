@@ -125,15 +125,23 @@ enum MotionRenderer {
         let shown = CGRect(origin: .zero, size: natural).applying(orientation).standardized
         let canvas = recipe.cropSpace(for: shown.size).canvasSize
         let crop = recipe.crop
+        var region = crop.applying(CGAffineTransform(scaleX: canvas.width, y: canvas.height))
+        // Align the crop to whole pixels. Scaling a fractional crop to even dimensions
+        // would interpolate the entire frame, including pixels well away from the edges.
+        if recipe.angle == 0, recipe.outputScale == 1,
+           size.width <= canvas.width, size.height <= canvas.height {
+            let x = min(canvas.width - size.width, max(0, (region.midX - size.width / 2).rounded()))
+            let y = min(canvas.height - size.height, max(0, (region.midY - size.height / 2).rounded()))
+            region = CGRect(origin: CGPoint(x: x, y: y), size: size)
+        }
         return orientation
             .concatenating(CGAffineTransform(translationX: -shown.midX, y: -shown.midY))
             .concatenating(CGAffineTransform(rotationAngle: CGFloat(recipe.quarterTurns) * .pi / 2))
             .concatenating(CGAffineTransform(scaleX: recipe.flipped ? -1 : 1, y: 1))
             .concatenating(CGAffineTransform(rotationAngle: recipe.angle * .pi / 180))
-            .concatenating(CGAffineTransform(translationX: (0.5 - crop.minX) * canvas.width,
-                                             y: (0.5 - crop.minY) * canvas.height))
-            .concatenating(CGAffineTransform(scaleX: size.width / (canvas.width * crop.width),
-                                             y: size.height / (canvas.height * crop.height)))
+            .concatenating(CGAffineTransform(translationX: canvas.width / 2 - region.minX,
+                                             y: canvas.height / 2 - region.minY))
+            .concatenating(CGAffineTransform(scaleX: size.width / region.width, y: size.height / region.height))
     }
 
     private static func animation(_ url: URL, to output: URL, recipe: EditRecipe, size: CGSize,

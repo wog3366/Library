@@ -301,6 +301,25 @@ final class MediaTests: XCTestCase {
         XCTAssertFalse(preview.playing)
     }
 
+    func testFractionalVideoCropsKeepSourcePixels() {
+        let source = CGSize(width: 1920, height: 1080)
+        let timeline = MotionTimeline(duration: 1)
+        for turns in 0..<4 {
+            var recipe = EditRecipe()
+            recipe.quarterTurns = turns
+            recipe.flipped = turns % 2 == 1
+            recipe.crop = CGRect(x: 0.1237, y: 0.2153, width: 0.8763, height: 0.7847)
+            let size = timeline.outputSize(source, recipe: recipe)
+            let transform = MotionRenderer.transform(from: source, orientation: .identity, recipe: recipe, to: size)
+            let pixels = CGRect(origin: .zero, size: size).applying(transform.inverted())
+            XCTAssertEqual(pixels.minX, pixels.minX.rounded(), accuracy: 0.00001)
+            XCTAssertEqual(pixels.minY, pixels.minY.rounded(), accuracy: 0.00001)
+            XCTAssertEqual(pixels.width, turns % 2 == 0 ? size.width : size.height, accuracy: 0.00001)
+            XCTAssertEqual(pixels.height, turns % 2 == 0 ? size.height : size.width, accuracy: 0.00001)
+            XCTAssertTrue(CGRect(origin: .zero, size: source).insetBy(dx: -0.001, dy: -0.001).contains(pixels))
+        }
+    }
+
     @MainActor
     func testEditedMotionSurvivesBackupAndRevertsToTheUntouchedOriginal() async throws {
         let source = try makeMemoryStore()

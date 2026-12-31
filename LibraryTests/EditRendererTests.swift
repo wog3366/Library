@@ -90,6 +90,12 @@ final class EditRendererTests: XCTestCase {
         }
     }
 
+    func testRoundingAtTheRightEdgeKeepsTheRequestedPixelCount() {
+        let image = CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let crop = CGRect(x: 0.125, y: 0, width: 0.875, height: 1)
+        XCTAssertEqual(EditRenderer.crop(image, to: crop).extent, CGRect(x: 0, y: 0, width: 88, height: 100))
+    }
+
     func testCropUsesTopLeftOrigin() throws {
         let pattern = try makePattern()
         let output = EditRenderer.crop(CIImage(cgImage: pattern), to: CGRect(x: 1.0 / 3.0, y: 0, width: 2.0 / 3.0, height: 0.5))

@@ -91,8 +91,13 @@ enum EditRenderer {
                           y: extent.minY + (1 - normalized.maxY) * extent.height,
                           width: normalized.width * extent.width,
                           height: normalized.height * extent.height)
-        let pixelRect = CGRect(x: rect.minX.rounded(), y: rect.minY.rounded(),
-                               width: max(rect.width.rounded(), 1), height: max(rect.height.rounded(), 1))
+        // Rounding the origin and width independently can lose a pixel at the far
+        // edge and make the GIF renderer stretch the remaining pixels back out.
+        let width = min(extent.width, max(rect.width.rounded(), 1))
+        let height = min(extent.height, max(rect.height.rounded(), 1))
+        let pixelRect = CGRect(x: min(rect.minX.rounded(), extent.maxX - width),
+                               y: min(rect.minY.rounded(), extent.maxY - height),
+                               width: width, height: height)
         return image.cropped(to: pixelRect.intersection(extent)).translatedToOrigin()
     }
 
@@ -278,7 +283,7 @@ enum EditRenderer {
         let quality = CIImageRepresentationOption(rawValue: kCGImageDestinationLossyCompressionQuality as String)
         do {
             try fullContext.writeHEIFRepresentation(of: output, to: destination, format: .RGBA8,
-                                                    colorSpace: colorSpace, options: [quality: 0.9])
+                                                    colorSpace: colorSpace, options: [quality: recipe.hasCrop ? 0.97 : 0.9])
         } catch {
             try? FileManager.default.removeItem(at: destination)
             throw error
