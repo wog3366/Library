@@ -24,6 +24,18 @@ struct RootView: View {
             // The banner stays where it is while a folder is named.
             .ignoresSafeArea(showsBanner ? .keyboard : [], edges: .bottom)
 
+            #if DEBUG
+            // Drive the native share sheet with a post URL, without a file or a signed-in account.
+            if DebugSeeder.isRequested, let post = UserDefaults.standard.string(forKey: "uiTestXPost"),
+               let url = URL(string: post) {
+                Button("Share post") {
+                    let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+                    UIApplication.shared.topViewController?.present(sheet, animated: true)
+                }
+                .accessibilityIdentifier("debug.sharePost")
+            }
+            #endif
+
             if let viewer = app.viewer {
                 ViewerOverlay(session: viewer)
                     .id(ObjectIdentifier(viewer))

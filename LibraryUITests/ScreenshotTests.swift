@@ -1350,6 +1350,34 @@ final class ScreenshotTests: XCTestCase {
         return other.descendants(matching: .any).matching(entry).firstMatch
     }
 
+    /// Live test, opt in with [test-x]. The public posts contain a video alongside
+    /// a photo and a silent looping MP4 respectively. The host supplies just a URL.
+    @MainActor
+    func testXPostShareExtension() {
+        for (kind, id) in [("video", "1577855540407197696"), ("gif", "1182059967408271361")] {
+            launch(dark: false, arguments: ["-uiTestXPost", "https://x.com/i/status/\(id)?s=46"])
+            waitFor("debug.sharePost").tap()
+            let entry = libraryEntry(in: app)
+            XCTAssertTrue(entry.waitForExistence(timeout: 25))
+            entry.tap()
+            guard entry.waitForNonExistence(timeout: 65) else {
+                snap("x-\(kind)-error")
+                XCTFail("The share extension did not finish for \(kind)")
+                return
+            }
+            XCUIDevice.shared.press(.home)
+            app.activate()
+            waitForLabel("未分類、4枚", of: waitFor("folder.未分類"))
+            openFolder("未分類")
+            let item = waitFor("photo.0")
+            XCTAssertTrue(item.label.hasPrefix("動画"), item.label)
+            item.tap()
+            waitForChange(of: waitFor("video.time"), from: "0:00", timeout: 20)
+            snap("x-\(kind)-playing", settle: 0)
+            app.terminate()
+        }
+    }
+
     /// Safari shares a picture as its address, and one that is a link as the page it leads to: the picture comes from there.
     @MainActor
     func testPicturesComeInFromSafari() throws {

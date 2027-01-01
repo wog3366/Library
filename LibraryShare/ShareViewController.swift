@@ -146,7 +146,7 @@ enum ShareSaver {
                 ($0.canLoadObject(ofClass: URL.self) && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
         }
         let caption = text.isEmpty ? nil : XPost.link(in: text)
-        let plain = attachments.first { $0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) }
+        let texts = attachments.filter { $0.hasItemConformingToTypeIdentifier(UTType.text.identifier) }
         if files.isEmpty, links.count > 1 {
             return links.map { link in { try await download(address(from: link)) } }
         }
@@ -154,11 +154,13 @@ enum ShareSaver {
             if links.count == 1, let link = links.first, let url = try? await address(from: link),
                PagePicture.isWebAddress(url) { return url }
             if let caption { return caption }
-            if let plain { return try await postAddress(from: plain) }
+            for provider in texts {
+                if let post = await XPost.sharedLink(from: provider) { return post }
+            }
             throw SharedInbox.StoreError.unreadable
         }
         if files.isEmpty {
-            guard !links.isEmpty || caption != nil || plain != nil else { return [] }
+            guard !links.isEmpty || caption != nil || !texts.isEmpty else { return [] }
             return [{ try await download(sharedLink()) }]
         }
         return files.map { provider in
@@ -199,27 +201,12 @@ enum ShareSaver {
     }()
 
     private static func address(from link: NSItemProvider) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            _ = link.loadObject(ofClass: URL.self) { url, error in
-                continuation.resume(with: Result<URL, any Error> {
-                    guard let url else { throw error ?? SharedInbox.StoreError.unreadable }
-                    return url
-                })
-            }
+        let address: URL? = await withCheckedContinuation { continuation in
+            _ = link.loadObject(ofClass: URL.self) { url, _ in continuation.resume(returning: url) }
         }
-    }
-
-    private static func postAddress(from provider: NSItemProvider) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
-            provider.loadItem(forTypeIdentifier: UTType.plainText.identifier, options: nil) { item, error in
-                let text = item as? String ?? (item as? Data).flatMap { String(data: $0, encoding: .utf8) }
-                if let text, let link = XPost.link(in: text) {
-                    continuation.resume(returning: link)
-                } else {
-                    continuation.resume(throwing: error ?? PageError.noPicture)
-                }
-            }
-        }
+        if let address, PagePicture.isWebAddress(address) { return address }
+        if let post = await XPost.sharedLink(from: link) { return post }
+        throw SharedInbox.StoreError.unreadable
     }
 
     private static func downloadFirst(_ candidates: [URL]) async throws {

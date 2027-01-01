@@ -22,6 +22,40 @@ final class XPostTests: XCTestCase {
         XCTAssertNil(XPost.link(in: "https://example.org/post"))
     }
 
+    func testShareSheetPostTextAndBytes() async throws {
+        let caption = "Video https://x.com/i/status/123?s=46"
+        let bytes = NSItemProvider()
+        bytes.registerDataRepresentation(forTypeIdentifier: "public.utf8-plain-text", visibility: .all) { complete in
+            complete(Data(caption.utf8), nil)
+            return nil
+        }
+        for provider in [NSItemProvider(object: caption as NSString), bytes] {
+            let address = await XPost.sharedLink(from: provider)
+            XCTAssertEqual(address.flatMap { XPost($0) }?.id, "123")
+        }
+    }
+
+    @MainActor
+    func testWidgetMediaWithoutResourceTimingsOrSecondRequest() async throws {
+        let view = WKWebView()
+        let script = """
+        const location = new URL('https://platform.twitter.com/embed/Tweet.html?id=123');
+        class XMLHttpRequest extends EventTarget {
+            send() {
+                this.status = 200;
+                this.responseURL = 'https://cdn.syndication.twimg.com/tweet-result?id=123';
+                this.responseText = JSON.stringify({id_str:'123',mediaDetails:[{type:'video',video_info:{
+                    variants:[{content_type:'video/mp4',url:'https://video.twimg.com/sample.mp4'}]
+                }}]});
+                this.dispatchEvent(new Event('load'));
+            }
+        }
+        """ + "\n" + XPost.observeMedia + "\nnew XMLHttpRequest().send();\n" + XPost.readMedia
+        let result = try await view.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page)
+        let data = Data(try XCTUnwrap(result as? String).utf8)
+        XCTAssertEqual(try post("https://x.com/i/status/123").candidates(in: data).first?.lastPathComponent, "sample.mp4")
+    }
+
     func testPostVideoQualitiesAndSpecificMedia() throws {
         let data = Data("""
         {"id_str":"123","mediaDetails":[

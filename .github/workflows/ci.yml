@@ -89,6 +89,12 @@ jobs:
         run: |
           set -o pipefail
           SELECT=()
+          # Only the live public-post check depends on X. Run it in tours on [test-x] pushes.
+          if git log -1 --pretty=%B | grep -Fq '[test-x]'; then
+            TOURS="$TOURS testXPostShareExtension"
+          elif [ "${{ matrix.shard }}" = rest ]; then
+            SELECT+=("-skip-testing:LibraryUITests/ScreenshotTests/testXPostShareExtension")
+          fi
           case "${{ matrix.shard }}" in
             tours) for t in $TOURS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;
             flows) for t in $FLOWS; do SELECT+=("-only-testing:LibraryUITests/ScreenshotTests/$t"); done ;;

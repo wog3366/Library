@@ -1,5 +1,6 @@
 import Foundation
 import WebKit
+import UniformTypeIdentifiers
 
 /// A shared public post. The ordinary page has no video links in its HTML.
 struct XPost {
@@ -31,6 +32,29 @@ struct XPost {
         guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
         return detector.matches(in: text, range: NSRange(text.startIndex..., in: text))
             .compactMap(\.url).first { XPost($0) != nil }
+    }
+
+    /// Read the exact representations advertised by the share sheet. Some providers
+    /// vend UTF-8 bytes or attributed text even when URL loading returns nil.
+    static func sharedLink(from provider: NSItemProvider) async -> URL? {
+        for identifier in provider.registeredTypeIdentifiers {
+            guard let type = UTType(identifier), type == .url || type.conforms(to: .text) else { continue }
+            let url: URL? = await withCheckedContinuation { continuation in
+                provider.loadItem(forTypeIdentifier: identifier, options: nil) { item, _ in
+                    let text: String?
+                    switch item {
+                    case let url as URL: text = url.absoluteString
+                    case let string as String: text = string
+                    case let value as NSAttributedString: text = value.string
+                    case let data as Data: text = String(data: data, encoding: .utf8)
+                    default: text = nil
+                    }
+                    continuation.resume(returning: text.flatMap { XPost.link(in: $0) })
+                }
+            }
+            if let url { return url }
+        }
+        return nil
     }
 
     private struct Post: Decodable {
@@ -95,6 +119,8 @@ struct XPost {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.mediaTypesRequiringUserActionForPlayback = .all
+        configuration.userContentController.addUserScript(WKUserScript(
+            source: Self.observeMedia, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 360, height: 480), configuration: configuration)
         defer { view.stopLoading() }
         view.load(URLRequest(url: embed, timeoutInterval: 12))
@@ -108,14 +134,35 @@ struct XPost {
         return []
     }
 
+    // Use the public post the widget already loaded. The request may not appear
+    // in WebKit's resource timings, and a second request can fail independently.
+    static let observeMedia = """
+    (() => {
+        if (location.origin !== 'https://platform.twitter.com' || location.pathname !== '/embed/Tweet.html') return;
+        const send = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.send = function(...args) {
+            this.addEventListener('load', () => {
+                if (this.status !== 200 || !this.responseURL.startsWith('https://cdn.syndication.twimg.com/tweet-result?')) return;
+                try {
+                    const post = this.responseType === 'json' ? this.response : JSON.parse(this.responseText);
+                    if (post.id_str !== new URL(location.href).searchParams.get('id')) return;
+                    window.libraryPostMedia = JSON.stringify({id_str: post.id_str, mediaDetails: post.mediaDetails});
+                } catch {}
+            }, {once: true});
+            return send.apply(this, args);
+        };
+    })();
+    """
+
     static let readMedia = """
+    if (window.libraryPostMedia) return window.libraryPostMedia;
     const resource = performance.getEntriesByType('resource').find(entry =>
         entry.name.startsWith('https://cdn.syndication.twimg.com/tweet-result?'));
     if (!resource) return null;
     const response = await fetch(resource.name, {
         credentials: 'omit', cache: 'force-cache', signal: AbortSignal.timeout(5000)
     }).catch(() => null);
-    if (!response?.ok) return '{}';
+    if (!response?.ok) return window.libraryPostMedia || '{}';
     const post = await response.json();
     return JSON.stringify({ id_str: post.id_str, mediaDetails: post.mediaDetails });
     """
